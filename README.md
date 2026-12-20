@@ -1,4 +1,9 @@
-# Chatforce
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/lockup-dark.svg">
+    <img alt="Chatforce" src="assets/brand/lockup-light.svg" width="300">
+  </picture>
+</h1>
 
 **An AI team that works out of a Discord server.** You give orders in a channel, the way you would to a small company. A Manager takes the order and hands it to a lead, who plans the work, splits it into tasks and assigns them to the team: a designer, a frontend developer, a backend developer, DevOps, QA. Each one is its own Claude Code agent with its own role, memory and sessions. They talk to each other in the project channels, track their work on a shared task board, and report back when it is done.
 

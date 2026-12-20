@@ -6,7 +6,7 @@ the visual system that follows from them. The source of truth for every value is
 ## Direction
 
 The Discord desktop client, one to one in anatomy and density, measured from the owner's own client (which runs at
-about 82% scale). Chatforce's character comes from three things only: the hi-vis orange accent, the chat-bubble
+about 82% scale). Chatforce's character comes from three things only: the hi-vis orange accent, the Crescendo
 mark, and agent-native mappings of Discord's furniture (live runs as voice rooms, tasks as a forum channel, tool
 calls as slash-command rows). Never Discord's logo, name, blurple or proprietary font.
 
@@ -77,6 +77,16 @@ Open Peeps faces (Pablo Stanley, CC0) rendered by DiceBear in the browser. Nothi
   part being picked; hovering a tile previews it in the profile card; the selected tile has a 2px accent ring with
   a 2px gap. A strip shows the look at 40, 32, 24 and 16px.
 - **Fallback**: if the renderer can't load, initials on the same background stand in.
+
+## Logo
+
+The Crescendo mark: a chat bubble whose three typing dots grow from left to right, a conversation turning into
+work. The source files and usage rules live in `assets/brand/` at the repository root.
+
+- In HQ it is a single `currentColor` path in the `cf-mark` sprite symbol: orange on the login card, on the rail's
+  direct-messages button and in the title bar of those pages, and ink when that button is selected.
+- The favicon is the orange tile with the mark drawn larger (72% of the tile) so it still reads at 16px;
+  `apple-touch-icon.png` is the full-bleed square version, which the OS rounds itself.
 
 ## Icons
 
