@@ -1,0 +1,76 @@
+# Product
+
+<!-- impeccable:product-schema 1 -->
+
+## Platform
+
+web
+
+## Users
+
+One owner: the person who runs a company whose employees are all Claude Code agents (lead, PM, designer, frontend,
+backend, devops, QA and so on) on one server. The owner gives the orders; the agents do the work and talk to each other.
+
+Use scene (assumed, not confirmed): a laptop as the main screen with the HQ tab left open during the day, a phone for
+quick checks away from the desk. Usually a dim room or an office in the evening, next to Discord.
+
+## Product Purpose
+
+HQ is where the owner watches the agent team work without reading raw logs. Four jobs, all equally important:
+
+1. See who is working on what right now (which agent is running, in which project, since when).
+2. Read the conversation between agents (orders, reports, blockers).
+3. See each project's task board, blocked tasks first.
+4. Message an agent directly.
+
+Success: within a few seconds the owner knows the team's state and what needs a decision.
+
+## Positioning
+
+Not a generic chat app and not a project dashboard: the content is agent work as it happens (live run logs with the
+model's text, the tools it called and their results) next to the team's conversation and task boards.
+
+## Operating Context
+
+- Real data from the agent system, read-only: `workspace/team.json`, `agents/_running.json`, `agents/_edges.jsonl`,
+  `agents/<key>/live/*.jsonl`, `projects/<slug>/project.json`, web chat `agents/<key>/chat/*.jsonl`.
+- The owner's messages go out through the chat bridge outbox (`tools/webchat.mjs`).
+- Interface language: English by default, Indonesian with `HQ_LANG=id`.
+
+## Capabilities and Constraints
+
+- Real volume: about 25 members (some with `agent:false`, who can't be messaged), about 7 active projects out of 50,
+  thousands of messages between agents, run logs of hundreds of steps.
+- Message text in `_edges.jsonl` is cut at about 140 characters at the source.
+- Message kinds between agents: `msg` (a normal message) and `wake` (the manager wakes an agent up to work).
+- Task statuses: `todo`, `doing`, `blocked`, `done` (other values can appear).
+- Stack: a dependency-free Bun server plus vanilla HTML, CSS and JS in one container, password login.
+
+## Brand Commitments
+
+Name: Chatforce. The home server carries the company name from `workspace/config.json`.
+
+Binding (owner, 2026-12-20): "buat sama persis seperti discord, tp tetep punya karakter" (make it exactly like
+Discord, but keep its own character), with a screenshot of the owner's own Discord desktop client as the reference.
+HQ follows the Discord desktop client's anatomy and density one to one: title bar, server rail, channel sidebar with
+categories, cozy messages, member list, user panel, composer. Character comes from Chatforce's own mark and accent,
+and from agent-native mappings (live runs as voice rooms and streams, tasks as a forum channel, tool calls as
+slash-command rows), never from Discord's logo, name or proprietary font.
+
+Earlier binding (owner, 2026-12-20): small, compact text ("teksnya kecil-kecil, semuanya compact"); the owner's
+Discord runs at roughly 82% scale, and HQ matches that scale.
+
+Rejected: a first Discord clone with robot avatars, emoji in names, rainbow name colors and badges everywhere was
+called "AI slop". Don't go back to that visual language.
+
+## Evidence on Hand
+
+All content is real agent-system data. Avatars in `team.json` are dicebear robot URLs, rejected as visual language;
+member names can carry an emoji suffix, which the server strips. No photos or other assets.
+
+## Product Principles
+
+1. The team's state reads at a glance: who is working, what is stuck, what needs the owner.
+2. Show agent work as it is (real data), never summarized into decorative numbers.
+3. Calm when the team is idle, clear when something happens.
+4. Member and project names are the primary identifiers.

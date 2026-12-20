@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#1e1f22">
+<meta name="theme-color" content="#27282c">
 <meta name="color-scheme" content="dark">
 <title>Chatforce</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -14,10 +14,10 @@
 <body>
 <div id="login" class="login" hidden>
   <form class="login-card" id="login-form" novalidate>
-    <p class="login-brand" id="login-brand">Chatforce</p>
-    <h1 id="login-title">Log in</h1>
-    <p class="login-sub" id="login-sub">Watch your agent team at work.</p>
-    <label for="pw" id="pw-label">Password</label>
+    <p class="login-mark"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#cf-mark"/></svg><span id="login-brand">Chatforce</span></p>
+    <h1 id="login-title">Welcome back</h1>
+    <p class="login-sub" id="login-sub">Your agent team is at work.</p>
+    <label for="pw"><span id="pw-label">Password</span> <i aria-hidden="true">*</i></label>
     <input id="pw" type="password" autocomplete="current-password" required>
     <p class="login-err" id="login-err" role="alert"></p>
     <button type="submit" id="login-btn">Log in</button>
@@ -25,33 +25,52 @@
 </div>
 
 <div id="app" class="app" hidden>
-  <nav class="rail" id="rail" aria-label="Projects"></nav>
-
-  <aside class="sidebar" id="sidebar" aria-label="Channels">
-    <header class="side-head" id="side-head"></header>
-    <div class="side-scroll" id="channels"></div>
-    <footer class="me">
-      <span class="av av-24 owner" id="me-initial" aria-hidden="true">O<span class="st online"></span></span>
-      <span class="me-text"><b id="me-name">Owner</b><small>Online</small></span>
-      <button class="icon-btn" id="logout" type="button" title="Log out" aria-label="Log out"></button>
-    </footer>
-  </aside>
-
-  <main class="main">
-    <header class="topbar">
-      <button class="icon-btn only-mobile" id="nav-toggle" type="button" aria-label="Open the channel list"></button>
-      <h1 class="topbar-title" id="topbar-title"></h1>
-      <p class="topbar-topic" id="topbar-topic"></p>
-      <button class="icon-btn on" id="members-toggle" type="button" title="Member list" aria-label="Member list" aria-pressed="true"></button>
-    </header>
-    <div class="content">
-      <section class="channel" id="channel"></section>
-      <aside class="members" id="members" aria-label="Members"></aside>
+  <header class="titlebar">
+    <p class="tb-title" id="tb-title"></p>
+    <p class="tb-right" id="tb-status" role="status"></p>
+  </header>
+  <div class="frame">
+    <nav class="rail" id="rail" aria-label="Servers"></nav>
+    <div class="panel">
+      <aside class="sidebar" id="sidebar" aria-label="Channels">
+        <header class="side-head" id="side-head"></header>
+        <div class="side-scroll" id="channels"></div>
+      </aside>
+      <main class="main">
+        <header class="topbar">
+          <button class="icon-btn only-mobile" id="nav-toggle" type="button" aria-label="Open the channel list"></button>
+          <h1 class="topbar-title" id="topbar-title"></h1>
+          <p class="topbar-topic" id="topbar-topic"></p>
+          <div class="topbar-tools" id="topbar-tools">
+            <button class="icon-btn on" id="members-toggle" type="button" aria-pressed="true"></button>
+            <div class="search" id="search">
+              <input id="q" type="search" autocomplete="off" spellcheck="false">
+            </div>
+          </div>
+        </header>
+        <div class="content">
+          <section class="channel" id="channel"></section>
+          <aside class="members" id="members"></aside>
+        </div>
+      </main>
     </div>
-  </main>
+    <section class="userpanel" id="userpanel">
+      <span class="av av-32" id="me-av" aria-hidden="true">O<span class="st online"></span></span>
+      <span class="up-text"><b id="me-name">Owner</b><small id="me-sub">Online</small></span>
+      <button class="icon-btn" id="logout" type="button"></button>
+    </section>
+  </div>
   <div class="scrim" id="scrim"></div>
-  <div class="popout" id="popout" role="dialog" aria-label="Profile" hidden></div>
+  <div class="popout" id="popout" role="dialog" hidden></div>
+  <div class="menu" id="menu" role="menu" hidden></div>
+  <div class="tip" id="tip" role="tooltip" hidden></div>
 </div>
+
+<svg class="sprite" width="0" height="0" aria-hidden="true">
+  <symbol id="cf-mark" viewBox="0 0 24 24">
+    <path fill="currentColor" fill-rule="evenodd" d="M6.2 3.5h11.6a3.7 3.7 0 0 1 3.7 3.7v7.1a3.7 3.7 0 0 1-3.7 3.7h-5.4l-4.6 3.5c-.5.4-1.2 0-1.2-.6v-2.9h-.4a3.7 3.7 0 0 1-3.7-3.7V7.2a3.7 3.7 0 0 1 3.7-3.7ZM8 9.3a1.55 1.55 0 1 0 0 3.1 1.55 1.55 0 0 0 0-3.1Zm4 0a1.55 1.55 0 1 0 0 3.1 1.55 1.55 0 0 0 0-3.1Zm4 0a1.55 1.55 0 1 0 0 3.1 1.55 1.55 0 0 0 0-3.1Z"/>
+  </symbol>
+</svg>
 <script src="/i18n.js"></script>
 <script src="/app.js"></script>
 </body>

@@ -207,11 +207,14 @@ function tasksOf(slug) {
   };
 }
 
-function feed(project) {
-  const out = [];
+// _edges.jsonl parsed once per change; feed() and the unread index read from the same list.
+let edgeCache = { st: null, list: [] };
+function edges() {
+  const st = stamp(EDGES);
+  if (edgeCache.st === st) return edgeCache.list;
+  const list = [];
   for (const e of parseLines(readTail(EDGES, 1_500_000))) {
-    if (project && e.project !== project) continue;
-    out.push({
+    list.push({
       at: e.at,
       from: String(e.from ?? "?"),
       to: e.to ? String(e.to) : null,
@@ -220,7 +223,38 @@ function feed(project) {
       text: String(e.text ?? "").slice(0, 4000),
     });
   }
-  return out.slice(-400);
+  edgeCache = { st, list };
+  return list;
+}
+function feed(project) {
+  const list = project ? edges().filter((e) => e.project === project) : edges();
+  return list.slice(-400);
+}
+
+// Latest activity per channel, for unread markers: the team feed, each project's chat, and each agent's replies in a DM.
+const chatFile = (key) => join(AGENTS, key, "chat", `${chatIdOf(key)}.jsonl`);
+const dmLastCache = new Map();
+function dmLast(key) {
+  const f = chatFile(key);
+  const st = stamp(f);
+  const c = dmLastCache.get(key);
+  if (c && c.st === st) return c.at;
+  let at = null;
+  for (const e of parseLines(readTail(f, 64_000))) if (e.from !== "founder" && e.from !== "owner" && e.at) at = e.at;
+  dmLastCache.set(key, { st, at });
+  return at;
+}
+function activity() {
+  const projects = {};
+  let all = null;
+  for (const e of edges()) {
+    if (!e.at) continue;
+    if (!all || e.at > all) all = e.at;
+    if (e.project && (!projects[e.project] || e.at > projects[e.project])) projects[e.project] = e.at;
+  }
+  const dms = {};
+  for (const m of members()) if (m.agent) dms[m.key] = dmLast(m.key);
+  return { all, projects, dms };
 }
 
 function runsOf(project, limit = 12) {
@@ -425,8 +459,11 @@ async function api(req, url) {
   if (!validSession(req)) return json({ error: PASSWORD ? MSG.login : MSG.noPassword, login: !!PASSWORD }, 401);
 
   if (path === "/api/state" && req.method === "GET") {
-    const v = Bun.hash([stamp(teamFile()), stamp(RUNNING), stamp(PROJECTS), stamp(OUTBOX), ...listDir(PROJECTS).map((s) => stamp(join(PROJECTS, s, "project.json")))].join("|")).toString(36);
-    return versioned(req, v, () => ({ members: members(), running: running(), projects: projects(), bridge: bridgeStatus() }));
+    const chats = members()
+      .filter((x) => x.agent)
+      .map((x) => stamp(chatFile(x.key)));
+    const v = Bun.hash([stamp(teamFile()), stamp(RUNNING), stamp(PROJECTS), stamp(OUTBOX), stamp(EDGES), ...chats, ...listDir(PROJECTS).map((s) => stamp(join(PROJECTS, s, "project.json")))].join("|")).toString(36);
+    return versioned(req, v, () => ({ members: members(), running: running(), projects: projects(), bridge: bridgeStatus(), activity: activity() }));
   }
   if (path === "/api/feed" && req.method === "GET") {
     const p = url.searchParams.get("project");
@@ -462,7 +499,7 @@ async function api(req, url) {
   if (m) {
     const who = members().find((x) => x.key === m[1]);
     if (!who) return json({ error: MSG.noMember }, 404);
-    const f = join(AGENTS, m[1], "chat", `${chatIdOf(m[1])}.jsonl`);
+    const f = chatFile(m[1]);
     if (req.method === "GET") {
       const act = running().some((x) => x.agent === m[1]);
       return versioned(req, `${stamp(f)}|${act}|${stamp(OUTBOX)}`, () => ({ messages: chatOf(m[1]), working: act, canChat: who.agent, bridge: bridgeStatus() }));
