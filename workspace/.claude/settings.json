@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(bun tools/discord.mjs:*)",
+      "Bash(bun tools/agent.mjs:*)",
+      "Bash(bun tools/board.mjs:*)",
+      "Read",
+      "Glob",
+      "Grep"
+    ],
+    "deny": [
+      "Read(~/.claude/channels/*/.env)",
+      "Read(~/.claude/.credentials.json)",
+      "Read(~/.config/chatforce/secrets.env)"
+    ]
+  }
+}

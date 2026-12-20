@@ -1,0 +1,31 @@
+# HQ on its own, next to an agent container that is already running (redeploying HQ never restarts the agents).
+# AGENT_VOLUME is the agent container's home volume, e.g. "chatforce_agent_home".
+services:
+  hq:
+    build: .
+    restart: unless-stopped
+    environment:
+      - HQ_PASSWORD=${HQ_PASSWORD:?Set HQ_PASSWORD}
+      - HQ_LANG=${HQ_LANG:-en}
+      - HQ_BRAND=${HQ_BRAND:-}
+      - HQ_COMPANY=${HQ_COMPANY:-}
+      - HQ_OWNER=${HQ_OWNER:-}
+      - HQ_INSECURE_COOKIE=${HQ_INSECURE_COOKIE:-}
+    volumes:
+      - type: volume
+        source: agent_home
+        target: /data
+        read_only: true
+      - type: volume
+        source: agent_home
+        target: /outbox
+        volume:
+          subpath: ${OUTBOX_SUBPATH:-hq-outbox}
+    expose:
+      - "3000"
+    mem_limit: 256m
+
+volumes:
+  agent_home:
+    external: true
+    name: ${AGENT_VOLUME:?Set AGENT_VOLUME to the agent container's home volume}

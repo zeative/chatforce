@@ -1,0 +1,524 @@
+#!/usr/bin/env bun
+// Chatforce HQ: a Discord-style window into the agent team.
+// Reads the agents' home folder (mounted read-only) and sends the owner's messages through the chat bridge outbox.
+//
+//   DATA_DIR      the agents' home, read-only (default /data): workspace/team.json, agents/, projects/
+//   OUTBOX_DIR    the chat bridge outbox, writable (default /outbox), read by tools/webchat.mjs
+//   HQ_PASSWORD   login password (empty = every API call is refused)
+//   HQ_LANG       interface language: en (default) or id
+//   HQ_BRAND      product name shown in the title (default Chatforce)
+//   HQ_COMPANY    name of the home server (default: company in workspace/config.json)
+//   HQ_OWNER      how the owner is called (default: owner.title in workspace/config.json)
+//   HQ_INSECURE_COOKIE=1   drop the Secure cookie flag when HQ is served over plain http
+//   PORT          default 3000
+import { readFileSync, statSync, readdirSync, openSync, readSync, closeSync, writeFileSync, renameSync, unlinkSync, existsSync } from "node:fs";
+import { join, extname } from "node:path";
+import { createHmac, timingSafeEqual, randomUUID } from "node:crypto";
+
+const DATA = process.env.DATA_DIR || "/data";
+const OUTBOX = process.env.OUTBOX_DIR || "/outbox";
+const PASSWORD = process.env.HQ_PASSWORD || "";
+const PORT = Number(process.env.PORT) || 3000;
+const LANG = process.env.HQ_LANG === "id" ? "id" : "en";
+const SECURE = process.env.HQ_INSECURE_COOKIE ? "" : " Secure;";
+const PUB = join(import.meta.dir, "public");
+const AGENTS = join(DATA, "agents");
+const PROJECTS = join(DATA, "projects");
+const CONFIG = join(DATA, "workspace", "config.json");
+// team.json; layouts/karyawan.json is the older name of the same file.
+const TEAM = [join(DATA, "workspace", "team.json"), join(DATA, "workspace", "layouts", "karyawan.json")];
+const EDGES = join(AGENTS, "_edges.jsonl");
+const RUNNING = join(AGENTS, "_running.json");
+const SESSION_DAYS = 7;
+const CHAT_PER_HOUR = 10;
+const CHAT_PER_DAY = 80;
+
+const MSG = {
+  en: {
+    noPassword: "HQ_PASSWORD is not set on the server.",
+    tooMany: "Too many attempts. Try again in 15 minutes.",
+    wrong: "Wrong password.",
+    login: "Please log in.",
+    badProject: "invalid project",
+    noProject: "project not found",
+    noRun: "run not found",
+    noMember: "member not found",
+    badOrigin: "Invalid origin.",
+    noWebChat: (n) => `${n} doesn't take messages from the web.`,
+    length: "A message must be 1–2000 characters.",
+    hourLimit: `Limit of ${CHAT_PER_HOUR} messages per hour to this member reached.`,
+    dayLimit: `Limit of ${CHAT_PER_DAY} messages per day reached.`,
+    outbox: "The chat bridge outbox can't be written to.",
+    notFound: "not found",
+    server: "Server error.",
+  },
+  id: {
+    noPassword: "HQ_PASSWORD belum diset di server.",
+    tooMany: "Terlalu banyak percobaan. Coba lagi 15 menit lagi.",
+    wrong: "Password salah.",
+    login: "Perlu login.",
+    badProject: "proyek tidak valid",
+    noProject: "proyek tidak ada",
+    noRun: "run tidak ada",
+    noMember: "karyawan tidak ada",
+    badOrigin: "Origin tidak valid.",
+    noWebChat: (n) => `${n} tidak menerima chat dari web.`,
+    length: "Pesan harus 1–2000 huruf.",
+    hourLimit: `Batas ${CHAT_PER_HOUR} pesan/jam ke karyawan ini.`,
+    dayLimit: `Batas ${CHAT_PER_DAY} pesan/hari tercapai.`,
+    outbox: "Outbox jembatan chat tidak bisa ditulis.",
+    notFound: "tidak ada",
+    server: "Kesalahan server.",
+  },
+}[LANG];
+
+// ---------- files ----------
+const stamp = (p) => {
+  try {
+    const s = statSync(p);
+    return `${Math.floor(s.mtimeMs)}:${s.size}`;
+  } catch {
+    return "0";
+  }
+};
+const jsonCache = new Map();
+function readJSON(p) {
+  const st = stamp(p);
+  const c = jsonCache.get(p);
+  if (c && c.st === st) return c.v;
+  let v = null;
+  try {
+    v = JSON.parse(readFileSync(p, "utf8"));
+  } catch {}
+  jsonCache.set(p, { st, v });
+  return v;
+}
+function readTail(p, maxBytes) {
+  let fd;
+  try {
+    fd = openSync(p, "r");
+    const size = statSync(p).size;
+    const start = Math.max(0, size - maxBytes);
+    const buf = Buffer.alloc(size - start);
+    readSync(fd, buf, 0, buf.length, start);
+    let s = buf.toString("utf8");
+    if (start > 0) s = s.slice(s.indexOf("\n") + 1);
+    return s;
+  } catch {
+    return "";
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+const parseLines = (s) => {
+  const out = [];
+  for (const l of s.split("\n")) {
+    if (!l.trim()) continue;
+    try {
+      out.push(JSON.parse(l));
+    } catch {}
+  }
+  return out;
+};
+const dirCache = new Map();
+function listDir(p) {
+  const st = stamp(p);
+  const c = dirCache.get(p);
+  if (c && c.st === st) return c.v;
+  let v = [];
+  try {
+    v = readdirSync(p);
+  } catch {}
+  dirCache.set(p, { st, v });
+  return v;
+}
+const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const RUNFILE = /^[0-9TZ-]+__[a-z0-9-]+\.jsonl$/;
+const teamFile = () => TEAM.find((f) => existsSync(f)) ?? TEAM[0];
+
+// ---------- data ----------
+function meta() {
+  const c = readJSON(CONFIG) || {};
+  const brand = process.env.HQ_BRAND || "Chatforce";
+  return {
+    brand,
+    lang: LANG,
+    company: process.env.HQ_COMPANY || c.company || brand,
+    owner: process.env.HQ_OWNER || c.owner?.title || (LANG === "id" ? "Pemilik" : "Owner"),
+  };
+}
+
+function members() {
+  const k = readJSON(teamFile()) || {};
+  return Object.entries(k).map(([key, v]) => {
+    const full = String(v?.name ?? key);
+    const m = full.match(/^(.+?)\s+([^\s\p{L}\p{N}]+)$/u);
+    const role = String(v?.role ?? "");
+    return {
+      key,
+      name: m ? m[1] : full,
+      emoji: m ? m[2] : "",
+      role: role.length > 220 ? `${role.slice(0, 217)}…` : role,
+      agent: v?.agent === true,
+      model: typeof v?.model === "string" ? v.model : null,
+    };
+  });
+}
+const memberKeys = () => new Set(members().map((m) => m.key));
+
+function running() {
+  const r = readJSON(RUNNING) || {};
+  return Object.entries(r).map(([k, v]) => {
+    const [agent, project] = k.split("@");
+    const live = String(v?.live ?? "");
+    return { agent, project: project || "general", since: v?.since ?? null, file: live.split("/").pop() || null };
+  });
+}
+
+function projects() {
+  const out = [];
+  for (const slug of listDir(PROJECTS)) {
+    if (!SLUG.test(slug)) continue;
+    const p = readJSON(join(PROJECTS, slug, "project.json"));
+    if (!p || !Array.isArray(p.tasks)) continue;
+    const counts = {};
+    for (const t of p.tasks) counts[t.status] = (counts[t.status] || 0) + 1;
+    out.push({ slug, name: String(p.name ?? slug), status: String(p.status ?? "active"), created: p.created ?? null, counts });
+  }
+  return out;
+}
+
+function tasksOf(slug) {
+  const p = readJSON(join(PROJECTS, slug, "project.json"));
+  if (!p) return null;
+  return {
+    slug,
+    name: String(p.name ?? slug),
+    status: p.status,
+    tasks: (p.tasks || []).map((t) => ({
+      id: t.id,
+      owner: t.owner,
+      title: String(t.title ?? ""),
+      status: String(t.status ?? "todo"),
+      deps: Array.isArray(t.deps) ? t.deps : [],
+      note: t.note ? String(t.note).slice(0, 400) : null,
+      updated: t.updated ?? null,
+    })),
+  };
+}
+
+function feed(project) {
+  const out = [];
+  for (const e of parseLines(readTail(EDGES, 1_500_000))) {
+    if (project && e.project !== project) continue;
+    out.push({
+      at: e.at,
+      from: String(e.from ?? "?"),
+      to: e.to ? String(e.to) : null,
+      kind: e.kind === "wake" ? "wake" : "msg",
+      project: e.project ?? null,
+      text: String(e.text ?? "").slice(0, 4000),
+    });
+  }
+  return out.slice(-400);
+}
+
+function runsOf(project, limit = 12) {
+  const all = [];
+  const act = running();
+  for (const agent of memberKeys()) {
+    for (const f of listDir(join(AGENTS, agent, "live"))) {
+      if (!RUNFILE.test(f)) continue;
+      const proj = f.slice(f.indexOf("__") + 2, -6);
+      if (project && proj !== project) continue;
+      all.push({ agent, project: proj, file: f, startedAt: f.slice(0, f.indexOf("__")) });
+    }
+  }
+  all.sort((a, b) => (a.file < b.file ? 1 : -1));
+  const isRunning = (r) => act.some((x) => x.agent === r.agent && x.file === r.file);
+  const live = all.filter(isRunning).map((r) => ({ ...r, running: true }));
+  const done = all.filter((r) => !isRunning(r)).slice(0, limit).map((r) => ({ ...r, running: false }));
+  return [...live, ...done];
+}
+
+// A run's stream-json log becomes a list of compact items, parsed incrementally (a log can be several MB).
+const runCache = new Map();
+const clip = (s, n) => (s.length > n ? `${s.slice(0, n)}\n… (+${s.length - n})` : s);
+function toolSummary(input) {
+  if (!input || typeof input !== "object") return "";
+  const pick = input.command ?? input.file_path ?? input.path ?? input.pattern ?? input.url ?? input.query ?? input.description ?? input.prompt;
+  return typeof pick === "string" ? pick.slice(0, 300) : JSON.stringify(input).slice(0, 300);
+}
+function parseRun(path) {
+  let c = runCache.get(path);
+  let size;
+  try {
+    size = statSync(path).size;
+  } catch {
+    return null;
+  }
+  if (!c || size < c.offset) c = { offset: 0, rest: "", items: [], tools: new Map(), partial: "", meta: {} };
+  if (size > c.offset) {
+    const fd = openSync(path, "r");
+    const buf = Buffer.alloc(size - c.offset);
+    readSync(fd, buf, 0, buf.length, c.offset);
+    closeSync(fd);
+    c.offset = size;
+    const parts = (c.rest + buf.toString("utf8")).split("\n");
+    c.rest = parts.pop() ?? "";
+    for (const l of parts) {
+      if (!l) continue;
+      let ev;
+      try {
+        ev = JSON.parse(l);
+      } catch {
+        continue;
+      }
+      if (ev.type === "cf_start" || ev.type === "zl_start") {
+        c.meta = { agent: ev.agent, project: ev.project, at: ev.at };
+        c.items.push({ t: "start", at: ev.at, tasks: (ev.tasks || []).map((x) => (typeof x === "object" ? { id: x.id, title: x.title } : x)) });
+      } else if (ev.type === "stream_event") {
+        const d = ev.event?.delta;
+        if (ev.event?.type === "content_block_delta" && d?.type === "text_delta") c.partial += d.text;
+      } else if (ev.type === "assistant") {
+        c.partial = "";
+        for (const b of ev.message?.content ?? []) {
+          if (b.type === "text" && b.text?.trim()) c.items.push({ t: "text", text: clip(b.text, 6000) });
+          else if (b.type === "tool_use") {
+            const item = { t: "tool", name: String(b.name), sum: toolSummary(b.input), input: clip(JSON.stringify(b.input, null, 2), 3000), out: null, err: false };
+            c.tools.set(b.id, item);
+            c.items.push(item);
+          }
+        }
+      } else if (ev.type === "user") {
+        const content = ev.message?.content;
+        if (!Array.isArray(content)) continue;
+        for (const b of content) {
+          if (b.type !== "tool_result") continue;
+          const item = c.tools.get(b.tool_use_id);
+          if (!item) continue;
+          const raw = typeof b.content === "string" ? b.content : (b.content || []).map((x) => (x.type === "text" ? x.text : `[${x.type}]`)).join("\n");
+          item.out = clip(raw, 2500);
+          item.err = !!b.is_error;
+          c.tools.delete(b.tool_use_id);
+        }
+      } else if (ev.type === "result") {
+        c.items.push({ t: "result", ok: ev.subtype === "success", ms: ev.duration_ms ?? null, turns: ev.num_turns ?? null, cost: ev.total_cost_usd ?? null });
+      } else if (ev.type === "cf_end" || ev.type === "zl_end") {
+        c.items.push({ t: "end", code: ev.code ?? null, at: ev.at });
+      }
+    }
+    if (c.items.length > 1500) c.items = c.items.slice(-1000);
+  }
+  runCache.set(path, c);
+  if (runCache.size > 60) runCache.delete(runCache.keys().next().value);
+  return c;
+}
+
+// Owner ⇄ agent chat (jsonl written by the chat bridge: whole messages or streamed chunks).
+const chatIdOf = (key) => `hq-owner-${key}`;
+function chatOf(key) {
+  const lines = parseLines(readTail(join(AGENTS, key, "chat", `${chatIdOf(key)}.jsonl`), 800_000));
+  const out = [];
+  const streams = new Map();
+  for (const e of lines) {
+    const from = e.from === "founder" ? "owner" : String(e.from ?? "");
+    if (e.stream) {
+      let m = streams.get(e.stream);
+      if (!m) {
+        m = { from, text: "", at: e.at };
+        streams.set(e.stream, m);
+        out.push(m);
+      }
+      m.text += String(e.delta ?? "");
+    } else if (typeof e.text === "string") out.push({ from, text: e.text.slice(0, 6000), at: e.at });
+  }
+  return out.slice(-300);
+}
+
+function bridgeStatus() {
+  let pending = 0;
+  let stale = false;
+  try {
+    for (const f of readdirSync(OUTBOX)) {
+      if (!f.endsWith(".json")) continue;
+      pending++;
+      if (Date.now() - statSync(join(OUTBOX, f)).mtimeMs > 20_000) stale = true;
+    }
+  } catch {
+    return { ok: false, reason: "outbox" };
+  }
+  return { ok: !stale, pending, reason: stale ? "bridge" : null };
+}
+
+// ---------- auth ----------
+const sessKey = () => createHmac("sha256", PASSWORD).update("chatforce-hq-session-v1").digest();
+const sign = (exp) => createHmac("sha256", sessKey()).update(`owner.${exp}`).digest("hex");
+function validSession(req) {
+  if (!PASSWORD) return false;
+  const m = (req.headers.get("cookie") || "").match(/(?:^|;\s*)hq_session=(\d+)\.([a-f0-9]{64})/);
+  if (!m || Number(m[1]) < Date.now()) return false;
+  const a = Buffer.from(m[2], "hex");
+  const b = Buffer.from(sign(m[1]), "hex");
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+const fails = new Map();
+let globalFails = [];
+const WINDOW = 15 * 60_000;
+function loginBlocked(ip) {
+  const now = Date.now();
+  globalFails = globalFails.filter((t) => now - t < WINDOW);
+  const f = (fails.get(ip) || []).filter((t) => now - t < WINDOW);
+  fails.set(ip, f);
+  return f.length >= 5 || globalFails.length >= 30;
+}
+const eqPass = (x) => timingSafeEqual(createHmac("sha256", "cmp").update(String(x)).digest(), createHmac("sha256", "cmp").update(PASSWORD).digest());
+
+// ---------- http ----------
+const HEADERS = {
+  "X-Robots-Tag": "noindex, nofollow",
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "same-origin",
+  "X-Frame-Options": "DENY",
+  "Content-Security-Policy":
+    "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+};
+const json = (data, status = 200, extra = {}) =>
+  new Response(JSON.stringify(data), { status, headers: { ...HEADERS, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...extra } });
+// Versioned replies: the client sends ?v=<last version>; when nothing changed the answer is just {same:true}.
+function versioned(req, v, make) {
+  if (new URL(req.url).searchParams.get("v") === v) return json({ v, same: true });
+  return json({ v, data: make() });
+}
+
+const MIME = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".woff2": "font/woff2", ".svg": "image/svg+xml", ".png": "image/png" };
+const STATIC = new Map();
+for (const f of readdirSync(PUB, { recursive: true })) {
+  const p = join(PUB, String(f));
+  try {
+    if (statSync(p).isFile()) STATIC.set(`/${String(f).replaceAll("\\", "/")}`, p);
+  } catch {}
+}
+
+const sent = new Map(); // key → [timestamps]
+let sentDay = { day: "", n: 0 };
+
+async function api(req, url) {
+  const path = url.pathname;
+  const ip = req.headers.get("cf-connecting-ip") || req.headers.get("x-forwarded-for")?.split(",")[0].trim() || "local";
+
+  if (path === "/api/meta" && req.method === "GET") return json(meta());
+  if (path === "/api/login" && req.method === "POST") {
+    if (!PASSWORD) return json({ error: MSG.noPassword }, 503);
+    if (loginBlocked(ip)) return json({ error: MSG.tooMany }, 429);
+    const body = await req.json().catch(() => ({}));
+    if (!eqPass(body?.password ?? "")) {
+      fails.get(ip).push(Date.now());
+      globalFails.push(Date.now());
+      return json({ error: MSG.wrong }, 401);
+    }
+    fails.delete(ip);
+    const exp = Date.now() + SESSION_DAYS * 86_400_000;
+    return json({ ok: true }, 200, { "Set-Cookie": `hq_session=${exp}.${sign(exp)}; HttpOnly;${SECURE} SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}` });
+  }
+  if (path === "/api/logout" && req.method === "POST") return json({ ok: true }, 200, { "Set-Cookie": `hq_session=; HttpOnly;${SECURE} SameSite=Lax; Path=/; Max-Age=0` });
+  if (!validSession(req)) return json({ error: PASSWORD ? MSG.login : MSG.noPassword, login: !!PASSWORD }, 401);
+
+  if (path === "/api/state" && req.method === "GET") {
+    const v = Bun.hash([stamp(teamFile()), stamp(RUNNING), stamp(PROJECTS), stamp(OUTBOX), ...listDir(PROJECTS).map((s) => stamp(join(PROJECTS, s, "project.json")))].join("|")).toString(36);
+    return versioned(req, v, () => ({ members: members(), running: running(), projects: projects(), bridge: bridgeStatus() }));
+  }
+  if (path === "/api/feed" && req.method === "GET") {
+    const p = url.searchParams.get("project");
+    if (p && !SLUG.test(p)) return json({ error: MSG.badProject }, 400);
+    return versioned(req, stamp(EDGES), () => feed(p));
+  }
+  let m = path.match(/^\/api\/board\/([a-z0-9-]+)$/);
+  if (m && req.method === "GET") {
+    if (!SLUG.test(m[1])) return json({ error: MSG.badProject }, 400);
+    const d = tasksOf(m[1]);
+    if (!d) return json({ error: MSG.noProject }, 404);
+    return versioned(req, stamp(join(PROJECTS, m[1], "project.json")), () => d);
+  }
+  if (path === "/api/runs" && req.method === "GET") {
+    const p = url.searchParams.get("project");
+    if (p && !SLUG.test(p)) return json({ error: MSG.badProject }, 400);
+    const runs = runsOf(p, p ? 10 : 20);
+    return versioned(req, `${stamp(RUNNING)}|${runs.map((r) => r.file).join(",")}`, () => runs);
+  }
+  m = path.match(/^\/api\/run\/([a-z0-9-]+)\/([^/]+)$/);
+  if (m && req.method === "GET") {
+    if (!memberKeys().has(m[1]) || !RUNFILE.test(m[2])) return json({ error: MSG.noRun }, 404);
+    const f = join(AGENTS, m[1], "live", m[2]);
+    const act = running().some((x) => x.agent === m[1] && x.file === m[2]);
+    const v = `${stamp(f)}|${act}`;
+    if (url.searchParams.get("v") === v) return json({ v, same: true });
+    const c = parseRun(f);
+    if (!c) return json({ error: MSG.noRun }, 404);
+    const items = c.items.slice(-500);
+    return json({ v, data: { agent: m[1], file: m[2], meta: c.meta, running: act, partial: act ? c.partial.slice(-4000) : "", items, trimmed: c.items.length - items.length } });
+  }
+  m = path.match(/^\/api\/dm\/([a-z0-9-]+)$/);
+  if (m) {
+    const who = members().find((x) => x.key === m[1]);
+    if (!who) return json({ error: MSG.noMember }, 404);
+    const f = join(AGENTS, m[1], "chat", `${chatIdOf(m[1])}.jsonl`);
+    if (req.method === "GET") {
+      const act = running().some((x) => x.agent === m[1]);
+      return versioned(req, `${stamp(f)}|${act}|${stamp(OUTBOX)}`, () => ({ messages: chatOf(m[1]), working: act, canChat: who.agent, bridge: bridgeStatus() }));
+    }
+    if (req.method === "POST") {
+      const origin = req.headers.get("origin");
+      if (!origin || new URL(origin).host !== url.host) return json({ error: MSG.badOrigin }, 403);
+      if (!who.agent) return json({ error: MSG.noWebChat(who.name) }, 400);
+      const body = await req.json().catch(() => null);
+      const text = String(body?.text ?? "").trim();
+      if (!text || text.length > 2000) return json({ error: MSG.length }, 400);
+      const now = Date.now();
+      const list = (sent.get(who.key) || []).filter((t) => now - t < 3_600_000);
+      if (list.length >= CHAT_PER_HOUR) return json({ error: MSG.hourLimit }, 429);
+      const day = new Date(now).toISOString().slice(0, 10);
+      if (sentDay.day !== day) sentDay = { day, n: 0 };
+      if (sentDay.n >= CHAT_PER_DAY) return json({ error: MSG.dayLimit }, 429);
+      const id = randomUUID();
+      const tmp = join(OUTBOX, `.${id}.tmp`);
+      try {
+        writeFileSync(tmp, JSON.stringify({ chatId: chatIdOf(who.key), to: who.key, text, at: new Date(now).toISOString() }), { mode: 0o660 });
+        renameSync(tmp, join(OUTBOX, `${id}.json`));
+      } catch {
+        try {
+          unlinkSync(tmp);
+        } catch {}
+        return json({ error: MSG.outbox }, 503);
+      }
+      list.push(now);
+      sent.set(who.key, list);
+      sentDay.n++;
+      return json({ ok: true, id }, 202);
+    }
+  }
+  return json({ error: MSG.notFound }, 404);
+}
+
+Bun.serve({
+  port: PORT,
+  idleTimeout: 30,
+  async fetch(req) {
+    const url = new URL(req.url);
+    if (url.pathname === "/healthz") return new Response("ok");
+    if (url.pathname.startsWith("/api/")) {
+      try {
+        return await api(req, url);
+      } catch (e) {
+        console.error(e);
+        return json({ error: MSG.server }, 500);
+      }
+    }
+    const file = STATIC.get(url.pathname === "/" ? "/index.html" : url.pathname) ?? (extname(url.pathname) ? null : STATIC.get("/index.html"));
+    if (!file) return new Response("Not found", { status: 404, headers: HEADERS });
+    return new Response(Bun.file(file), {
+      headers: { ...HEADERS, "Content-Type": MIME[extname(file)] || "application/octet-stream", "Cache-Control": file.endsWith(".html") ? "no-cache" : "public, max-age=300" },
+    });
+  },
+});
+console.log(`Chatforce HQ on :${PORT} · data ${DATA} · outbox ${OUTBOX} · ${LANG}`);

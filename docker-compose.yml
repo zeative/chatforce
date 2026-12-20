@@ -1,0 +1,48 @@
+# Chatforce: the agent team and the HQ web app.
+#   docker compose up -d --build
+# Set DISCORD_BOT_TOKEN, DISCORD_GUILD_ID and HQ_PASSWORD in a .env file next to this one (see .env.example).
+services:
+  chatforce:
+    build: .
+    restart: unless-stopped
+    init: true
+    environment:
+      - DISCORD_BOT_TOKEN=${DISCORD_BOT_TOKEN:-}
+      - DISCORD_GUILD_ID=${DISCORD_GUILD_ID:-}
+      # No permission prompts: the container is the sandbox (non-root, no Docker socket).
+      - CLAUDE_SKIP_PERMISSIONS=1
+    volumes:
+      - agent_home:/home/agent
+    stop_grace_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: ${AGENT_MEMORY:-8G}
+
+  hq:
+    build: ./hq
+    restart: unless-stopped
+    depends_on:
+      - chatforce
+    environment:
+      - HQ_PASSWORD=${HQ_PASSWORD:?Set HQ_PASSWORD in .env}
+      - HQ_LANG=${HQ_LANG:-en}
+      # Behind plain http (no TLS proxy) the session cookie must not be marked Secure.
+      - HQ_INSECURE_COOKIE=${HQ_INSECURE_COOKIE:-}
+    volumes:
+      # HQ reads the agents' home read-only; the only thing it can write is the chat outbox.
+      - type: volume
+        source: agent_home
+        target: /data
+        read_only: true
+      - type: volume
+        source: agent_home
+        target: /outbox
+        volume:
+          subpath: hq-outbox
+    ports:
+      - "${HQ_PORT:-3000}:3000"
+    mem_limit: 256m
+
+volumes:
+  agent_home:

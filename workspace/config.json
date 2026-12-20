@@ -1,0 +1,30 @@
+{
+  "company": "My Company",
+  "owner": { "title": "Owner" },
+  "language": "English",
+  "lead": "ceo",
+  "channels": {
+    "commands": "commands",
+    "reports": "reports",
+    "log": "system-log",
+    "alerts": "alerts",
+    "projects": "PROJECTS"
+  },
+  "models": {
+    "manager": "opus",
+    "default": "opus",
+    "light": "sonnet",
+    "chat": "sonnet"
+  },
+  "permissionMode": "auto",
+  "limits": {
+    "maxParallel": 3,
+    "minFreeMb": 1200,
+    "runTimeoutMinutes": 60,
+    "taskWakes": 20,
+    "projectWakes": 150,
+    "contextRotateTokens": 120000,
+    "routineMergeSeconds": 120,
+    "chatPerDay": 80
+  }
+}

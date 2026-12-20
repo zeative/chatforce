@@ -1,0 +1,17 @@
+{
+  "categories": [
+    {
+      "name": "HQ",
+      "channels": [
+        { "name": "commands", "type": "text", "topic": "Give the Manager orders here." },
+        { "name": "reports", "type": "text", "topic": "Plans, summaries and finished work from the team." },
+        { "name": "system-log", "type": "text", "topic": "Automatic: runs that started and finished." },
+        { "name": "alerts", "type": "text", "topic": "Automatic: failures, limits and anything that needs a look." }
+      ]
+    },
+    {
+      "name": "PROJECTS",
+      "channels": []
+    }
+  ]
+}
