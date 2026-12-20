@@ -40,9 +40,12 @@ services:
         target: /outbox
         volume:
           subpath: hq-outbox
+      # HQ's own state: custom avatars.
+      - hq_state:/state
     ports:
       - "${HQ_PORT:-3000}:3000"
     mem_limit: 256m
 
 volumes:
   agent_home:
+  hq_state:

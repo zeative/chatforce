@@ -35,6 +35,7 @@ model's text, the tools it called and their results) next to the team's conversa
 - Real data from the agent system, read-only: `workspace/team.json`, `agents/_running.json`, `agents/_edges.jsonl`,
   `agents/<key>/live/*.jsonl`, `projects/<slug>/project.json`, web chat `agents/<key>/chat/*.jsonl`.
 - The owner's messages go out through the chat bridge outbox (`tools/webchat.mjs`).
+- The only other thing HQ writes is its own state: custom avatar looks in `STATE_DIR/avatars.json`.
 - Interface language: English by default, Indonesian with `HQ_LANG=id`.
 
 ## Capabilities and Constraints
@@ -44,7 +45,9 @@ model's text, the tools it called and their results) next to the team's conversa
 - Message text in `_edges.jsonl` is cut at about 140 characters at the source.
 - Message kinds between agents: `msg` (a normal message) and `wake` (the manager wakes an agent up to work).
 - Task statuses: `todo`, `doing`, `blocked`, `done` (other values can appear).
-- Stack: a dependency-free Bun server plus vanilla HTML, CSS and JS in one container, password login.
+- Stack: a dependency-free Bun server plus vanilla HTML, CSS and JS in one container, password login. The one
+  third-party piece, DiceBear with the Open Peeps style, is vendored as a single prebuilt file, so there is still no
+  build step.
 
 ## Brand Commitments
 
@@ -63,10 +66,16 @@ Discord runs at roughly 82% scale, and HQ matches that scale.
 Rejected: a first Discord clone with robot avatars, emoji in names, rainbow name colors and badges everywhere was
 called "AI slop". Don't go back to that visual language.
 
+Avatars (owner, 2026-12-20): every member gets an Open Peeps face (DiceBear, CC0) on a bright background, chosen
+over Facehash, Critters, Notionists and Boring Avatars ("gw pilih open peeps"). Bright backgrounds were picked over
+muted ones ("pakai warna cerah"). Each member's look can be edited in HQ ("Buat supaya bisa nge-custom avatarnya
+lagi... ngedit personalize masing-masing karyawan"). Avatars carry identity; names stay in the neutral text colors.
+
 ## Evidence on Hand
 
-All content is real agent-system data. Avatars in `team.json` are dicebear robot URLs, rejected as visual language;
-member names can carry an emoji suffix, which the server strips. No photos or other assets.
+All content is real agent-system data. The `avatar` URLs in `team.json` are DiceBear robots for the Discord webhooks,
+rejected as HQ's visual language, so HQ ignores them and draws its own Open Peeps faces. Member names can carry an
+emoji suffix, which the server strips. No photos or other assets.
 
 ## Product Principles
 

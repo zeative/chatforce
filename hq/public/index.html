@@ -55,7 +55,7 @@
       </main>
     </div>
     <section class="userpanel" id="userpanel">
-      <span class="av av-32" id="me-av" aria-hidden="true">O<span class="st online"></span></span>
+      <span class="av av-32" id="me-av" data-key="owner" aria-hidden="true"></span>
       <span class="up-text"><b id="me-name">Owner</b><small id="me-sub">Online</small></span>
       <button class="icon-btn" id="logout" type="button"></button>
     </section>
@@ -65,6 +65,7 @@
   <div class="menu" id="menu" role="menu" hidden></div>
   <div class="tip" id="tip" role="tooltip" hidden></div>
 </div>
+<div class="modal-back" id="modal" hidden></div>
 
 <svg class="sprite" width="0" height="0" aria-hidden="true">
   <symbol id="cf-mark" viewBox="0 0 24 24">
@@ -72,6 +73,8 @@
   </symbol>
 </svg>
 <script src="/i18n.js"></script>
+<script src="/vendor/dicebear-open-peeps.js"></script>
 <script src="/app.js"></script>
+<script src="/avatar-editor.js"></script>
 </body>
 </html>

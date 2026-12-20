@@ -4,6 +4,7 @@
 //
 //   DATA_DIR      the agents' home, read-only (default /data): workspace/team.json, agents/, projects/
 //   OUTBOX_DIR    the chat bridge outbox, writable (default /outbox), read by tools/webchat.mjs
+//   STATE_DIR     HQ's own small writable state, such as custom avatars (default /state)
 //   HQ_PASSWORD   login password (empty = every API call is refused)
 //   HQ_LANG       interface language: en (default) or id
 //   HQ_BRAND      product name shown in the title (default Chatforce)
@@ -17,6 +18,7 @@ import { createHmac, timingSafeEqual, randomUUID } from "node:crypto";
 
 const DATA = process.env.DATA_DIR || "/data";
 const OUTBOX = process.env.OUTBOX_DIR || "/outbox";
+const STATE = process.env.STATE_DIR || "/state";
 const PASSWORD = process.env.HQ_PASSWORD || "";
 const PORT = Number(process.env.PORT) || 3000;
 const LANG = process.env.HQ_LANG === "id" ? "id" : "en";
@@ -29,6 +31,7 @@ const CONFIG = join(DATA, "workspace", "config.json");
 const TEAM = [join(DATA, "workspace", "team.json"), join(DATA, "workspace", "layouts", "karyawan.json")];
 const EDGES = join(AGENTS, "_edges.jsonl");
 const RUNNING = join(AGENTS, "_running.json");
+const AVATARS = join(STATE, "avatars.json");
 const SESSION_DAYS = 7;
 const CHAT_PER_HOUR = 10;
 const CHAT_PER_DAY = 80;
@@ -49,6 +52,8 @@ const MSG = {
     hourLimit: `Limit of ${CHAT_PER_HOUR} messages per hour to this member reached.`,
     dayLimit: `Limit of ${CHAT_PER_DAY} messages per day reached.`,
     outbox: "The chat bridge outbox can't be written to.",
+    badAvatar: "That avatar isn't valid.",
+    avatarStore: "Avatars can't be saved: STATE_DIR isn't writable.",
     notFound: "not found",
     server: "Server error.",
   },
@@ -67,6 +72,8 @@ const MSG = {
     hourLimit: `Batas ${CHAT_PER_HOUR} pesan/jam ke karyawan ini.`,
     dayLimit: `Batas ${CHAT_PER_DAY} pesan/hari tercapai.`,
     outbox: "Outbox jembatan chat tidak bisa ditulis.",
+    badAvatar: "Avatar tidak valid.",
+    avatarStore: "Avatar tidak bisa disimpan: STATE_DIR tidak bisa ditulis.",
     notFound: "tidak ada",
     server: "Kesalahan server.",
   },
@@ -165,6 +172,43 @@ function members() {
   });
 }
 const memberKeys = () => new Set(members().map((m) => m.key));
+
+// Avatars are Open Peeps faces drawn in the browser from the member's key. A look picked in HQ's avatar editor is
+// saved in STATE_DIR/avatars.json. (team.json's "avatar" is a different thing: the image URL of the member's
+// Discord webhook.) Part names are checked against the style in the browser; here only their shape is checked.
+const AVATAR_PARTS = ["head", "expression", "facialHair", "accessories", "mask"];
+const AVATAR_COLORS = ["skin", "hair", "clothing", "bg"];
+function cleanAvatar(a) {
+  if (!a || typeof a !== "object" || Array.isArray(a)) return null;
+  const out = {};
+  for (const k of AVATAR_PARTS) if (typeof a[k] === "string" && /^[a-zA-Z0-9]{1,32}$/.test(a[k])) out[k] = a[k];
+  for (const k of AVATAR_COLORS) if (typeof a[k] === "string" && /^#[0-9a-fA-F]{6}$/.test(a[k])) out[k] = a[k].toLowerCase();
+  return Object.keys(out).length ? out : null;
+}
+function avatars() {
+  const out = {};
+  for (const [key, v] of Object.entries(readJSON(AVATARS) || {})) {
+    const a = cleanAvatar(v);
+    if (a) out[key] = a;
+  }
+  return out;
+}
+function saveAvatar(key, a) {
+  const all = { ...(readJSON(AVATARS) || {}) };
+  if (a) all[key] = a;
+  else delete all[key];
+  const tmp = join(STATE, `.avatars.${randomUUID()}.tmp`);
+  try {
+    writeFileSync(tmp, `${JSON.stringify(all, null, 2)}\n`, { mode: 0o640 });
+    renameSync(tmp, AVATARS);
+    return true;
+  } catch {
+    try {
+      unlinkSync(tmp);
+    } catch {}
+    return false;
+  }
+}
 
 function running() {
   const r = readJSON(RUNNING) || {};
@@ -462,8 +506,8 @@ async function api(req, url) {
     const chats = members()
       .filter((x) => x.agent)
       .map((x) => stamp(chatFile(x.key)));
-    const v = Bun.hash([stamp(teamFile()), stamp(RUNNING), stamp(PROJECTS), stamp(OUTBOX), stamp(EDGES), ...chats, ...listDir(PROJECTS).map((s) => stamp(join(PROJECTS, s, "project.json")))].join("|")).toString(36);
-    return versioned(req, v, () => ({ members: members(), running: running(), projects: projects(), bridge: bridgeStatus(), activity: activity() }));
+    const v = Bun.hash([stamp(teamFile()), stamp(AVATARS), stamp(RUNNING), stamp(PROJECTS), stamp(OUTBOX), stamp(EDGES), ...chats, ...listDir(PROJECTS).map((s) => stamp(join(PROJECTS, s, "project.json")))].join("|")).toString(36);
+    return versioned(req, v, () => ({ members: members(), avatars: avatars(), running: running(), projects: projects(), bridge: bridgeStatus(), activity: activity() }));
   }
   if (path === "/api/feed" && req.method === "GET") {
     const p = url.searchParams.get("project");
@@ -494,6 +538,19 @@ async function api(req, url) {
     if (!c) return json({ error: MSG.noRun }, 404);
     const items = c.items.slice(-500);
     return json({ v, data: { agent: m[1], file: m[2], meta: c.meta, running: act, partial: act ? c.partial.slice(-4000) : "", items, trimmed: c.items.length - items.length } });
+  }
+  m = path.match(/^\/api\/avatar\/([a-z0-9-]+)$/);
+  if (m && (req.method === "PUT" || req.method === "DELETE")) {
+    const origin = req.headers.get("origin");
+    if (!origin || new URL(origin).host !== url.host) return json({ error: MSG.badOrigin }, 403);
+    if (m[1] !== "owner" && !memberKeys().has(m[1])) return json({ error: MSG.noMember }, 404);
+    let a = null;
+    if (req.method === "PUT") {
+      a = cleanAvatar(await req.json().catch(() => null));
+      if (!a) return json({ error: MSG.badAvatar }, 400);
+    }
+    if (!saveAvatar(m[1], a)) return json({ error: MSG.avatarStore }, 503);
+    return json({ ok: true, avatar: a });
   }
   m = path.match(/^\/api\/dm\/([a-z0-9-]+)$/);
   if (m) {

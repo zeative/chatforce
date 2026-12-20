@@ -44,6 +44,9 @@ const ICONS = {
   zap: '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
   crown: '<path d="M11.56 3.27a.5.5 0 0 1 .88 0l2.95 5.6a1 1 0 0 0 1.52.3l4.27-3.67a.5.5 0 0 1 .8.52l-2.83 10.25a1 1 0 0 1-.96.73H5.81a1 1 0 0 1-.96-.73L2.02 6.02a.5.5 0 0 1 .8-.52l4.27 3.66a1 1 0 0 0 1.52-.29z"/><path d="M5 21h14"/>',
   watch: '<path d="M10 7.75a.75.75 0 0 1 1.14-.64l3.67 2.25a.75.75 0 0 1 0 1.28l-3.67 2.25A.75.75 0 0 1 10 12.25z"/><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4M8 21h8"/>',
+  pencil: '<path d="M21.17 6.81a1 1 0 0 0-3.98-3.98L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/><path d="m15 5 4 4"/>',
+  shuffle: '<path d="m18 14 4 4-4 4M18 2l4 4-4 4"/><path d="M2 18h2a4 4 0 0 0 3.3-1.7l5.4-7.6A4 4 0 0 1 16 7h6M2 6h2a4 4 0 0 1 3.6 2.2M22 18h-6a4 4 0 0 1-3.3-1.8l-.4-.4"/>',
+  undo: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
 };
 function icon(name, cls = "") {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -83,8 +86,6 @@ function applyMeta(m) {
   $("#login-btn").textContent = L.login.submit;
   $("#me-name").textContent = META.owner;
   $("#me-sub").textContent = L.status.online;
-  $("#me-av").firstChild.nodeValue = monogram(META.owner);
-  $("#me-av").style.setProperty("--hue", OWNER_HUE);
   label("logout", L.logout);
   label("nav-toggle", L.openChannels);
   $("#rail").setAttribute("aria-label", L.servers);
@@ -112,15 +113,16 @@ const store = {
 };
 const collapsed = new Set(store.get("cf.collapsed.v1", []));
 const isOwner = (key) => key === "owner" || key === "founder";
-const OWNER_HUE = "#b4561f";
-// Muted avatar colors: equal lightness, low saturation, so the member list doesn't turn into a rainbow.
-const HUES = ["#4f5b8f", "#3d6b5e", "#75603f", "#674f74", "#3e6380", "#755050", "#55683c", "#5b5580"];
-const hueOf = (key) => {
-  if (isOwner(key)) return OWNER_HUE;
+// Avatar backgrounds: bright and evenly spread, so teammates are told apart at a glance.
+const HUES = ["#5b7cf0", "#e0a526", "#2f9e62", "#d9534f", "#9b6ae0", "#2aa6b8", "#e07a3f", "#d1609c"];
+const seedOf = (key) => (isOwner(key) ? "owner" : String(key));
+const defaultHue = (key) => {
   let h = 0;
-  for (const c of String(key)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  for (const c of seedOf(key)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return HUES[h % HUES.length];
 };
+const lookOf = (key) => S.st?.avatars?.[seedOf(key)] ?? null;
+const hueOf = (key) => lookOf(key)?.bg || defaultHue(key);
 const member = (key) =>
   isOwner(key) ? { key: "owner", name: META.owner, role: L.ownerRole, agent: false } : (S.st?.members.find((m) => m.key === key) ?? { key, name: key, role: "", agent: false });
 const runningOf = (key) => (S.st?.running || []).filter((r) => r.agent === key);
@@ -248,12 +250,104 @@ const matches = (...parts) => {
   return !q || parts.some((p) => String(p ?? "").toLowerCase().includes(q));
 };
 
+// ---------- avatars ----------
+// Open Peeps faces (DiceBear, CC0), drawn in the browser from the member's key. A look picked in the avatar editor
+// (public/avatar-editor.js) overrides it. Without the vendored renderer, initials stand in.
+const PEEP = (() => {
+  const d = window.DiceBear;
+  if (!d) return null;
+  const def = d.openPeeps;
+  const names = (c) => Object.keys(def.components[c].variants);
+  const tinted = (c) => names(c).filter((n) => JSON.stringify(def.components[c].variants[n]).includes('"headContrast"'));
+  return {
+    d,
+    style: new d.Style(def),
+    parts: { head: names("head"), expression: names("expression"), facialHair: names("facialHair"), accessories: names("accessories"), mask: names("mask") },
+    colors: { skin: def.colors.skin.values, hair: def.colors.headContrast.values, clothing: def.colors.clothing.values, bg: HUES },
+    hairTinted: new Set([...tinted("head"), ...tinted("facialHair")]),
+  };
+})();
+const OPTIONAL_PARTS = ["facialHair", "accessories", "mask"];
+function peepOptions(key, look) {
+  const a = look || {};
+  const o = { seed: seedOf(key) };
+  if (PEEP.parts.head.includes(a.head)) o.headVariant = a.head;
+  if (PEEP.parts.expression.includes(a.expression)) o.expressionVariant = a.expression;
+  for (const c of OPTIONAL_PARTS) {
+    if (a[c] === "none") o[`${c}Probability`] = 0;
+    else if (PEEP.parts[c].includes(a[c])) (o[`${c}Variant`] = a[c]), (o[`${c}Probability`] = 100);
+  }
+  if (a.skin) o.skinColor = a.skin;
+  if (a.hair) o.headContrastColor = a.hair;
+  if (a.clothing) o.clothingColor = a.clothing;
+  return o;
+}
+const peepCache = new Map();
+function peepSrc(key, look) {
+  const id = `${seedOf(key)}|${JSON.stringify(look || {})}`;
+  let src = peepCache.get(id);
+  if (!src) {
+    src = new PEEP.d.Avatar(PEEP.style, peepOptions(key, look)).toDataUri();
+    if (peepCache.size > 500) peepCache.clear();
+    peepCache.set(id, src);
+  }
+  return src;
+}
+function face(key, look = lookOf(key)) {
+  if (!PEEP) {
+    const mg = monogram(member(key).name);
+    return el("span", { class: mg.length > 2 ? "mg3" : null }, mg);
+  }
+  return el("span", { class: "av-img" }, el("img", { src: peepSrc(key, look), alt: "", draggable: "false", decoding: "async" }));
+}
 function avatar(key, size = 24, withStatus = false) {
   const m = member(key);
-  const mg = monogram(m.name);
-  const a = el("span", { class: `av av-${size}`, "data-key": key, style: `--hue:${hueOf(key)}`, "aria-hidden": "true" }, el("span", { class: mg.length > 2 ? "mg3" : null }, mg));
+  const a = el("span", { class: `av av-${size}`, "data-key": key, style: `--hue:${hueOf(key)}`, "aria-hidden": "true" }, face(key));
   if (withStatus) a.append(el("span", { class: `st ${statusOf(m)}` }));
   return a;
+}
+// The big avatar on a profile and the pencil on its banner open the avatar editor. Opened from a popout, focus
+// returns to what opened the popout, since the popout itself closes.
+let popAnchor = null;
+function editFrom(e, key) {
+  e.stopPropagation();
+  const from = e.currentTarget.closest("#popout") ? popAnchor : e.currentTarget;
+  closePop();
+  openAvatarEditor(key, from);
+}
+const knownMember = (key) => isOwner(key) || !!S.st?.members.some((m) => m.key === key);
+function editableAvatar(key, size) {
+  if (!PEEP || !knownMember(key)) return avatar(key, size, true);
+  return el(
+    "button",
+    {
+      class: "av-edit",
+      type: "button",
+      "aria-label": tr(L.av.editFor, { name: member(key).name }),
+      onclick: (e) => editFrom(e, key),
+    },
+    avatar(key, size, true),
+    el("span", { class: "av-edit-hint", "aria-hidden": "true" }, icon("pencil", "ico-20")),
+  );
+}
+const bannerEdit = (key) =>
+  PEEP &&
+  knownMember(key) &&
+  el(
+    "button",
+    {
+      class: "banner-edit",
+      type: "button",
+      title: L.av.edit,
+      "aria-label": tr(L.av.editFor, { name: member(key).name }),
+      onclick: (e) => editFrom(e, key),
+    },
+    icon("pencil", "ico-16"),
+  );
+function paintMe() {
+  const me = $("#me-av");
+  me.style.setProperty("--hue", hueOf("owner"));
+  fill(me, face("owner"), el("span", { class: "st online" }));
 }
 const agentTag = (key) => (isOwner(key) ? icon("crown", "ico-14 crown") : el("span", { class: "tag-agent" }, L.agentTag));
 const who = (key) => el("span", { class: `who ${isOwner(key) ? "owner" : ""}`, "data-key": key, role: "button", tabindex: "0" }, member(key).name);
@@ -720,8 +814,8 @@ function renderProfilePanel(box, key) {
     el(
       "div",
       { class: "profile" },
-      el("div", { class: "prof-banner", style: `--hue:${hueOf(key)}` }),
-      el("span", { class: "prof-av" }, avatar(key, 80, true)),
+      el("div", { class: "prof-banner", style: `--hue:${hueOf(key)}` }, bannerEdit(key)),
+      el("span", { class: "prof-av" }, editableAvatar(key, 80)),
       el("div", { class: "prof-body" }, el("p", { class: "prof-name" }, m.name, agentTag(key)), el("p", { class: "prof-handle" }, m.key), el("div", { class: "prof-card" }, profileSections(key))),
     ),
   );
@@ -776,6 +870,7 @@ function teamTabs() {
 }
 function renderAll() {
   if (!S.st) return;
+  paintMe();
   renderTitlebar();
   renderRail();
   renderSidebar();
@@ -1361,16 +1456,17 @@ function closePop() {
   $("#popout").hidden = true;
 }
 function openPop(key, anchor) {
+  popAnchor = anchor;
   const m = member(key);
   const run = runningOf(key);
   const pop = $("#popout");
   fill(
     pop,
-    el("div", { class: "pop-banner", style: `--hue:${hueOf(key)}` }),
+    el("div", { class: "pop-banner", style: `--hue:${hueOf(key)}` }, bannerEdit(key)),
     el(
       "div",
       { class: "pop-body" },
-      avatar(key, 80, true),
+      editableAvatar(key, 80),
       el("p", { class: "pop-name" }, m.name, agentTag(key)),
       el("p", { class: "pop-key" }, `${m.key} · ${L.status[statusOf(m)]}`),
       el("div", { class: "pop-card" }, profileSections(key).map((n) => (n?.querySelector?.(".btn") ? (n.querySelector(".btn").remove(), n) : n))),
@@ -1401,7 +1497,7 @@ function popTrigger(target) {
 document.addEventListener("click", (e) => {
   if (!e.target.closest("#menu, #server-btn")) closeMenu();
   const t = popTrigger(e.target);
-  if (t && !isOwner(t.dataset.key)) {
+  if (t) {
     e.preventDefault();
     openPop(t.dataset.key, t);
     return;
@@ -1410,11 +1506,12 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
+    if (avatarEditorOpen()) return;
     closePop();
     closeMenu();
     if (document.activeElement === $("#q") && S.q) clearSearch();
   }
-  if ((e.key === "Enter" || e.key === " ") && e.target.matches(".who, .mention, .owner-link") && !isOwner(e.target.dataset.key)) {
+  if ((e.key === "Enter" || e.key === " ") && e.target.matches(".who, .mention, .owner-link")) {
     e.preventDefault();
     openPop(e.target.dataset.key, e.target);
   }

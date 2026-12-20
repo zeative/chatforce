@@ -21,11 +21,14 @@ services:
         target: /outbox
         volume:
           subpath: ${OUTBOX_SUBPATH:-hq-outbox}
+      # HQ's own state: custom avatars.
+      - hq_state:/state
     expose:
       - "3000"
     mem_limit: 256m
 
 volumes:
+  hq_state:
   agent_home:
     external: true
     name: ${AGENT_VOLUME:?Set AGENT_VOLUME to the agent container's home volume}
