@@ -34,6 +34,7 @@ const FILES = join(AGENTS, "_hq-files"); // files attached to channel messages
 const FILE_NAME = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\.[a-z0-9]{1,8})?$/;
 const RUNNING = join(AGENTS, "_running.json");
 const AVATARS = join(STATE, "avatars.json");
+const MARKS = join(STATE, "marks.json"); // the owner's reactions and pinned messages
 const SESSION_DAYS = 7;
 const CHAT_PER_HOUR = 10; // to one member in a direct message
 const CHANNEL_PER_HOUR = 20; // in one channel
@@ -60,6 +61,8 @@ const MSG = {
   outbox: "The chat bridge outbox can't be written to.",
   badAvatar: "That avatar isn't valid.",
   avatarStore: "Avatars can't be saved: STATE_DIR isn't writable.",
+  badMark: "That reaction or pin isn't valid.",
+  markStore: "Reactions and pins can't be saved: STATE_DIR isn't writable.",
   notFound: "not found",
   server: "Server error.",
 };
@@ -188,10 +191,14 @@ function saveAvatar(key, a) {
   const all = { ...(readJSON(AVATARS) || {}) };
   if (a) all[key] = a;
   else delete all[key];
-  const tmp = join(STATE, `.avatars.${randomUUID()}.tmp`);
+  return writeState(AVATARS, all);
+}
+// Written whole to a temporary file, then renamed over the old one, so a reader never sees half a file.
+function writeState(file, data) {
+  const tmp = join(STATE, `.${randomUUID()}.tmp`);
   try {
-    writeFileSync(tmp, `${JSON.stringify(all, null, 2)}\n`, { mode: 0o640 });
-    renameSync(tmp, AVATARS);
+    writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o640 });
+    renameSync(tmp, file);
     return true;
   } catch {
     try {
@@ -199,6 +206,49 @@ function saveAvatar(key, a) {
     } catch {}
     return false;
   }
+}
+
+// ---------- reactions and pins ----------
+// The owner's reactions and pinned messages live in HQ, not in the agents' files. A message is named by a short id
+// the browser derives from it (see sidOf in app.js), the same wherever the message shows.
+const SID = /^[a-z0-9]{4,16}$/;
+const CONV = /^[fd]:[a-z0-9-]{1,64}$/;
+const EMOJI = /^[\p{Extended_Pictographic}\p{Emoji_Component}\u200d\ufe0f]{1,16}$/u;
+const isEmoji = (e) => typeof e === "string" && EMOJI.test(e) && /\p{Extended_Pictographic}/u.test(e);
+const MAX_REACTED = 5000; // messages with reactions; the oldest drop off
+const MAX_PINS = 300;
+function marks() {
+  const m = readJSON(MARKS) || {};
+  const react = {};
+  for (const [sid, list] of Object.entries(m.react || {})) {
+    const ok = Array.isArray(list) ? [...new Set(list.filter(isEmoji))].slice(0, 20) : [];
+    if (SID.test(sid) && ok.length) react[sid] = ok;
+  }
+  const pins = (Array.isArray(m.pins) ? m.pins : []).filter((p) => p && SID.test(p.sid) && CONV.test(p.conv));
+  return { react, pins };
+}
+function mark(body) {
+  const sid = String(body?.sid ?? "");
+  if (!SID.test(sid)) return null;
+  const m = marks();
+  if (body.react != null) {
+    if (!isEmoji(body.react)) return null;
+    const list = m.react[sid] ?? [];
+    const next = list.includes(body.react) ? list.filter((e) => e !== body.react) : [...list, body.react].slice(0, 20);
+    delete m.react[sid];
+    if (next.length) m.react[sid] = next;
+    const keys = Object.keys(m.react);
+    for (const k of keys.slice(0, Math.max(0, keys.length - MAX_REACTED))) delete m.react[k];
+  } else if (body.pin === true) {
+    const conv = String(body.conv ?? "");
+    const from = String(body.from ?? "");
+    if (!CONV.test(conv) || !(from === "owner" || memberKeys().has(from))) return null;
+    m.pins = m.pins.filter((p) => p.sid !== sid);
+    m.pins.push({ sid, conv, from, at: String(body.at ?? "").slice(0, 40), text: String(body.text ?? "").slice(0, 400), pinnedAt: new Date().toISOString() });
+    m.pins = m.pins.slice(-MAX_PINS);
+  } else if (body.pin === false) m.pins = m.pins.filter((p) => p.sid !== sid);
+  else return null;
+  return writeState(MARKS, m) ? m : false;
 }
 
 // Who is running right now. With steps, each entry also says what the agent is doing this moment (see liveStep).
@@ -659,8 +709,8 @@ async function api(req, url) {
       .map((x) => stamp(chatFile(x.key)));
     // Each running agent's log is part of the version, so the live step under their name follows the work.
     const logs = running().map((x) => (x.file && RUNFILE.test(x.file) && SLUG.test(x.agent) ? stamp(runPath(x.agent, x.file)) : ""));
-    const v = Bun.hash([stamp(teamFile()), stamp(CONFIG), stamp(AVATARS), stamp(RUNNING), stamp(PROJECTS), stamp(OUTBOX), stamp(EDGES), stamp(CHANNEL), ...chats, ...logs, ...listDir(PROJECTS).map((s) => stamp(join(PROJECTS, s, "project.json")))].join("|")).toString(36);
-    return versioned(req, v, () => ({ members: members(), lead: lead(), avatars: avatars(), running: running(true), projects: projects(), bridge: bridgeStatus(), activity: activity() }));
+    const v = Bun.hash([stamp(teamFile()), stamp(CONFIG), stamp(AVATARS), stamp(MARKS), stamp(RUNNING), stamp(PROJECTS), stamp(OUTBOX), stamp(EDGES), stamp(CHANNEL), ...chats, ...logs, ...listDir(PROJECTS).map((s) => stamp(join(PROJECTS, s, "project.json")))].join("|")).toString(36);
+    return versioned(req, v, () => ({ members: members(), lead: lead(), avatars: avatars(), marks: marks(), running: running(true), projects: projects(), bridge: bridgeStatus(), activity: activity() }));
   }
   if (path === "/api/feed" && req.method === "GET") {
     const p = url.searchParams.get("project");
@@ -704,6 +754,13 @@ async function api(req, url) {
     }
     if (!saveAvatar(m[1], a)) return json({ error: MSG.avatarStore }, 503);
     return json({ ok: true, avatar: a });
+  }
+  if (path === "/api/mark" && req.method === "POST") {
+    if (!sameOrigin(req, url)) return json({ error: MSG.badOrigin }, 403);
+    const out = mark(await req.json().catch(() => null));
+    if (out === null) return json({ error: MSG.badMark }, 400);
+    if (out === false) return json({ error: MSG.markStore }, 503);
+    return json({ ok: true, marks: out });
   }
   m = path.match(/^\/api\/dm\/([a-z0-9-]+)$/);
   if (m) {

@@ -58,6 +58,12 @@ const ICONS = {
   at: '<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>',
   external: '<path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
   messageDot: '<path d="M11.7 3H5a2 2 0 0 0-2 2v16l4-4h12a2 2 0 0 0 2-2v-2.7"/><circle cx="18" cy="6" r="3"/>',
+  smilePlus: '<path d="M22 11v1a10 10 0 1 1-9-10"/><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01M16 5h6M19 2v6"/>',
+  forward: '<path d="m15 17 5-5-5-5"/><path d="M4 18v-2a4 4 0 0 1 4-4h12"/>',
+  pin: '<path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
+  pinOff: '<path d="M12 17v5M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89M2 2l20 20M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11"/>',
+  volumeX: '<path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6a1.4 1.4 0 0 1-1 .4H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5zM22 9l-6 6M16 9l6 6"/>',
+  idCard: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M16 10h2M16 14h2M6.17 15a3 3 0 0 1 5.66 0"/><circle cx="9" cy="11" r="2"/>',
 };
 function icon(name, cls = "") {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -424,16 +430,21 @@ $("#logout").addEventListener("click", async () => {
 // #/p/<slug>/run/<agent>/<file> · #/team · #/dm/<key>
 function parseRoute() {
   const p = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
-  if (p[0] === "p" && p[1]) return { server: p[1], view: p[2] === "tasks" ? "board" : p[2] || "chat", a: p[3], b: p[4] };
+  // A message's link is its conversation's plus its id: #/p/slug/chat/<id>, #/hq/activity/<id>, #/dm/key/<id>.
+  if (p[0] === "p" && p[1]) {
+    const view = p[2] === "tasks" ? "board" : p[2] || "chat";
+    return { server: p[1], view, a: p[3], b: p[4], m: view === "chat" ? p[3] : undefined };
+  }
   if (p[0] === "team") return { server: "dm", view: "team" };
-  if (p[0] === "dm") return { server: "dm", view: p[1] ? "dm" : "team", a: p[1] };
+  if (p[0] === "dm") return { server: "dm", view: p[1] ? "dm" : "team", a: p[1], m: p[2] };
   if (p[0] === "home") {
     // links from the first HQ version
     if (p[1] === "dm" && p[2]) return { server: "dm", view: "dm", a: p[2] };
     if (p[1] === "work") return { server: "hq", view: "run", a: p[2], b: p[3] };
     if (p[1] === "overview") return { server: "hq", view: "overview" };
   }
-  return { server: "hq", view: p[0] === "hq" && p[1] ? p[1] : "activity", a: p[2], b: p[3] };
+  const view = p[0] === "hq" && p[1] ? p[1] : "activity";
+  return { server: "hq", view, a: p[2], b: p[3], m: view === "activity" ? p[2] : undefined };
 }
 function href(server, view, a, b) {
   if (server === "dm") return view === "dm" && a ? `#/dm/${encodeURIComponent(a)}` : "#/team";
@@ -444,6 +455,8 @@ function href(server, view, a, b) {
 const runHref = (server, x) => href(server === "dm" ? "hq" : server, "run", x.agent, x.file);
 window.addEventListener("hashchange", () => {
   S.route = parseRoute();
+  S.jumpTo = S.route.m || null;
+  closePins();
   remember(location.hash);
   S.chV = null;
   S.ch = null;
@@ -644,8 +657,8 @@ function openServerMenu(anchor) {
           closeMenu();
         },
       },
-      L.markAllRead,
-      icon("checks", "ico-16"),
+      icon("checks", "ico-18"),
+      el("span", {}, L.markAllRead),
     ),
   );
   const b = anchor.getBoundingClientRect();
@@ -779,6 +792,7 @@ function renderTopbar() {
       tabLink(href(r.server, "logs"), L.tabs.logs, r.view === "logs"),
     ];
   }
+  pinsButton().hidden = !seenKeyOfRoute();
   patchKids($("#topbar-title"), [title]);
   patchKids($("#topbar-tabs"), [tabs]);
   $("#topbar-tabs").hidden = !tabs;
@@ -803,6 +817,14 @@ function remember(hash) {
 }
 function jumpItems() {
   const hashIco = () => icon("hash", "ico-18");
+  if (J.mode?.forward)
+    return [
+      { kind: "channel", to: "#/hq", draft: chanKey(null), name: L.ch.activity, sub: META.company, lead: hashIco },
+      ...activeProjects().map((p) => ({ kind: "channel", to: href(p.slug, "chat"), draft: chanKey(p.slug), name: p.slug, sub: p.name, lead: hashIco })),
+      ...dmMembers()
+        .filter((m) => m.agent)
+        .map((m) => ({ kind: "person", to: href("dm", "dm", m.key), draft: dmKey(m.key), name: m.name, lead: () => avatar(m.key, 20, true) })),
+    ];
   const items = [
     { kind: "place", to: href("hq", "overview"), name: L.ch.overview, lead: () => icon("grid", "ico-18") },
     { kind: "place", to: href("dm", "team"), name: L.ch.team, lead: () => icon("users", "ico-18") },
@@ -822,7 +844,7 @@ function jumpScore(it, q) {
   if ((it.sub || "").toLowerCase().includes(q)) return 20;
   return 0;
 }
-const J = { open: false, sel: 0, list: [], from: null };
+const J = { open: false, sel: 0, list: [], from: null, mode: null };
 function jumpResults(raw) {
   const all = jumpItems();
   let q = raw.trim().toLowerCase();
@@ -830,7 +852,7 @@ function jumpResults(raw) {
   if (q.startsWith("@")) (pool = all.filter((x) => x.kind === "person")), (q = q.slice(1).trim());
   else if (q.startsWith("#")) (pool = all.filter((x) => x.kind === "channel")), (q = q.slice(1).trim());
   if (!q) {
-    if (raw.trim()) return [{ head: null, items: pool }];
+    if (raw.trim() || J.mode) return [{ head: null, items: pool }];
     const seen = recent.map((h) => all.find((x) => x.to === h)).filter(Boolean);
     return seen.length ? [{ head: L.jump.recent, items: seen }] : [{ head: null, items: all.filter((x) => !x.live) }];
   }
@@ -863,7 +885,10 @@ function paintJump() {
           tabindex: "-1",
           "aria-selected": n === J.sel ? "true" : "false",
           onmousemove: () => n !== J.sel && ((J.sel = n), markJump()),
-          onclick: () => closeJump(false),
+          onclick: (e) => {
+            if (J.mode) e.preventDefault();
+            pickJump(it);
+          },
         },
         el("span", { class: "jump-lead" }, it.lead()),
         el("span", { class: "jump-name" }, it.name),
@@ -882,15 +907,23 @@ function markJump() {
   box.querySelector("input").setAttribute("aria-activedescendant", cur ? cur.id : "");
   cur?.scrollIntoView({ block: "nearest" });
 }
-function openJump(prefix = "", from = document.activeElement) {
+// Going somewhere, or, forwarding a message, starting it there.
+function pickJump(it, nav = false) {
+  const mode = J.mode;
+  closeJump(false);
+  if (mode?.forward) forwardTo(mode.forward, it);
+  else if (nav) location.hash = it.to;
+}
+function openJump(prefix = "", from = document.activeElement, mode = null) {
   if (J.open || typeof avatarEditorOpen === "function" && avatarEditorOpen()) return;
+  J.mode = mode;
   closePop();
   closeMenu();
   $(".app").classList.remove("nav-open");
   J.open = true;
   J.sel = 0;
   J.from = from;
-  const input = el("input", { class: "jump-input", type: "text", role: "combobox", "aria-expanded": "true", "aria-controls": "jump-list", "aria-autocomplete": "list", "aria-label": L.jump.title, placeholder: L.jump.placeholder, autocomplete: "off", spellcheck: "false", value: prefix });
+  const input = el("input", { class: "jump-input", type: "text", role: "combobox", "aria-expanded": "true", "aria-controls": "jump-list", "aria-autocomplete": "list", "aria-label": mode ? L.act.forwardTo : L.jump.title, placeholder: mode ? L.act.forwardTo : L.jump.placeholder, autocomplete: "off", spellcheck: "false", value: prefix });
   input.addEventListener("input", () => ((J.sel = 0), paintJump()));
   input.addEventListener("keydown", (e) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -899,7 +932,7 @@ function openJump(prefix = "", from = document.activeElement) {
     } else if (e.key === "Enter") {
       e.preventDefault();
       const it = J.list[J.sel];
-      if (it) closeJump(false), (location.hash = it.to);
+      if (it) pickJump(it, true);
     } else if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
@@ -916,6 +949,7 @@ function openJump(prefix = "", from = document.activeElement) {
 function closeJump(restore = true) {
   if (!J.open) return;
   J.open = false;
+  J.mode = null;
   $("#jump").hidden = true;
   fill($("#jump"));
   if (restore && J.from?.isConnected) J.from.focus();
@@ -1054,6 +1088,7 @@ function msgRow({ key, at, head, extra, body, cls = "", id, fresh, ref, data }) 
     full ? avatar(key, 32) : at ? stamp(at, "hover-time") : null,
     full ? el("div", { class: "meta" }, who(key), stamp(at), extra || null) : null,
     body,
+    data?.sid ? reactBar(data.sid) : null,
   );
   if (data) MSGDATA.set(n, { key, at, ...data });
   return n;
@@ -1195,7 +1230,9 @@ function renderFeed(list, home, slug) {
               : null,
           e.file ? attachment(e) : null,
         ],
-        data: e.pending ? null : { text, canReply: agent && !!member(e.from).agent },
+        data: e.pending
+          ? null
+          : { text, canReply: agent && !!member(e.from).agent, sid: sidOf(`p|${e.id ?? `${e.at}|${e.from}|${to.join(",")}`}`), conv: slug ? feedKey(slug) : feedKey(project(e.project) ? e.project : null) },
       }),
     );
     prev = { ...e, t };
@@ -1299,7 +1336,7 @@ function viewFeed(data, slug) {
           mentions: true,
           placeholder: tr(L.messageChannel, { name: chanName(slug) }),
           label: tr(L.messageChannel, { name: chanName(slug) }),
-          onSend: (text, ta) => sendToChannel(slug, text, ta),
+          onSend: (text, ta, reply) => sendToChannel(slug, text, ta, reply),
         }),
         liveBox(`feed:${slug ?? ""}`),
       ),
@@ -1956,7 +1993,7 @@ function viewDM(d, key) {
         ref: rq ? replyRef(rq) : null,
         cls: `${e.pending ? "partial" : ""} ${fresh && S.thinking.has(e.from) ? "calm" : ""}`,
         body: typed ? streamed(id, text, { live: !!e.live, fresh }) : el("div", { class: "txt", html: md(text) }),
-        data: e.pending ? null : { text, canReply: !isOwner(e.from) && !!d.canChat },
+        data: e.pending ? null : { text, canReply: !isOwner(e.from) && !!d.canChat, sid: sidOf(`d|${key}|${e.id ?? `${e.at}|${e.from}`}`), conv: dmKey(key) },
       }),
     );
     prev = { from: e.from, t };
@@ -2071,6 +2108,7 @@ async function loadChannel() {
       S.chV = j.v;
       S.ch = j.data;
       paintChannel();
+      jumpPending();
     }
   } catch (err) {
     if (err.message !== "401" && S.chKey === location.hash && !S.ch) fill(chEl(), el("p", { class: "empty" }, el("b", {}, L.channelFailed), tr(L.channelFailedText, { msg: err.message })));
@@ -2143,7 +2181,7 @@ function popTrigger(target) {
   return t.matches(".who, .mention, .mrow, .av, .owner-link") || t.closest(".members:not(.wide), .stack") ? t : null;
 }
 document.addEventListener("click", (e) => {
-  if (e.target.closest("#ctx")) return;
+  if (e.target.closest("#ctx, #ctx-sub, #pins")) return;
   if (!e.target.closest("#menu, #server-btn")) closeMenu();
   const t = popTrigger(e.target);
   if (t) {
@@ -2281,44 +2319,88 @@ setInterval(() => {
 }, 1000);
 
 // ---------- streaming text ----------
-// A reply is revealed as it is written: what arrives (a few chunks, or a whole reply at once) types out over about a
-// second, with a caret while the agent is still writing. With reduced motion the text simply appears.
-const REVEAL = new Map(); // message id → { shown, text, live, node, raf }
+// A reply shows as it is written, the way Claude's apps show it: text arrives a word at a time and each word fades in
+// out of a slight blur, so the reply settles into place instead of ticking out letter by letter. What arrives at once
+// (a few chunks, or a whole reply) is let out over about a second. With reduced motion the text simply appears.
+const REVEAL = new Map(); // message id → { shown, text, live, node, raf, len, waves }
+const FADE_MS = 560;
 function streamed(id, text, { live = false, fresh = false, seed = 0 } = {}) {
   let r = REVEAL.get(id);
-  if (!r) REVEAL.set(id, (r = { shown: fresh && !RM.matches ? Math.min(seed, text.length) : text.length, raf: 0 }));
+  if (!r) REVEAL.set(id, (r = { shown: fresh && !RM.matches ? Math.min(seed, text.length) : text.length, raf: 0, len: 0, waves: [] }));
   if (RM.matches || r.shown > text.length) r.shown = text.length;
   Object.assign(r, { text, live, node: el("div", { class: "txt" }) });
   paintReveal(r);
   if (r.shown < text.length) r.raf ||= requestAnimationFrame(() => revealStep(id, r));
-  else if (!live) REVEAL.delete(id);
+  else if (!live && !fading(r)) REVEAL.delete(id);
   return r.node;
 }
 const revealing = (id) => REVEAL.has(id);
+const fading = (r) => r.waves.some((w) => performance.now() - w.t < FADE_MS);
 function paintReveal(r) {
   const done = r.shown >= r.text.length;
-  r.node.innerHTML = md(done ? r.text : r.text.slice(0, r.shown)) + (r.live || !done ? '<span class="caret" aria-hidden="true"></span>' : "");
-  const caret = r.node.lastElementChild;
-  if (caret?.classList.contains("caret")) inStep(caret, 1100);
+  r.node.innerHTML = md(done ? r.text : r.text.slice(0, r.shown));
+  r.len = r.node.textContent.length;
+  fadeWaves(r);
+  if (r.live || !done) r.node.append(inStep(el("span", { class: "caret", "aria-hidden": "true" }), 1100));
   r.node.classList.toggle("streaming", r.live || !done);
+}
+// Each step of the reveal is a wave: the words it let out, from where the text on screen ended, fading in together.
+// The page is rebuilt every frame, so a word still fading is given its animation again with the time it has already
+// run as a negative delay; it carries on instead of starting over.
+function fadeWaves(r) {
+  const now = performance.now();
+  r.waves = r.waves.filter((w) => now - w.t < FADE_MS);
+  if (!r.waves.length) return;
+  const start = r.waves[0].from;
+  const walk = document.createTreeWalker(r.node, NodeFilter.SHOW_TEXT);
+  const hit = [];
+  for (let o = 0; walk.nextNode(); ) {
+    const n = walk.currentNode;
+    const a = o;
+    o += n.data.length;
+    if (o > start && n.data.trim()) hit.push([n, a]);
+  }
+  for (const [n, a] of hit) {
+    let cur = n;
+    let at = a;
+    const end = a + n.data.length;
+    for (let i = 0; i < r.waves.length && cur; i++) {
+      const from = Math.max(r.waves[i].from, at);
+      const to = Math.min(r.waves[i + 1]?.from ?? Infinity, end);
+      if (to <= from) continue;
+      if (from > at) (cur = cur.splitText(from - at)), (at = from);
+      const rest = to < end ? cur.splitText(to - at) : null;
+      const word = document.createElement("span");
+      word.className = "fade-in";
+      word.style.animationDelay = `${Math.round(r.waves[i].t - now)}ms`;
+      cur.replaceWith(word);
+      word.append(cur);
+      cur = rest;
+      at = to;
+    }
+  }
 }
 function revealStep(id, r) {
   r.raf = 0;
   if (!r.node.isConnected) {
     // The channel was left: no one is watching, so it is simply done.
     r.shown = r.text.length;
+    r.waves = [];
     if (!r.live) REVEAL.delete(id);
     return;
   }
   const sc = r.node.closest(".scroller");
   const stick = sc && sc.scrollHeight - sc.scrollTop - sc.clientHeight < 80;
   const left = r.text.length - r.shown;
-  // Fast at first, easing into a typing pace: about a second for any length.
-  r.shown = Math.min(r.text.length, r.shown + Math.max(2, Math.ceil(left / 24)));
+  // Fast at first, easing into a reading pace: about a second for any length, always up to the end of a word.
+  let next = Math.min(r.text.length, r.shown + Math.max(2, Math.ceil(left / 24)));
+  while (next < r.text.length && !/\s/.test(r.text[next])) next++;
+  r.waves.push({ from: r.len, t: performance.now() });
+  r.shown = next;
   paintReveal(r);
   if (stick) sc.scrollTop = sc.scrollHeight;
   if (r.shown < r.text.length) r.raf = requestAnimationFrame(() => revealStep(id, r));
-  else if (!r.live) REVEAL.delete(id);
+  else if (!r.live && !fading(r)) REVEAL.delete(id);
 }
 
 // ---------- copying, and the toast that confirms it ----------
@@ -2429,7 +2511,15 @@ document.addEventListener("scroll", hideTip, { capture: true, passive: true });
 // else, and on links, code and selected text, the browser's own menu stays. Under 760px the menu is a sheet from the
 // bottom, as in Discord's app.
 const SEP = "-";
-const CTX = { node: el("div", { class: "menu ctx", id: "ctx", role: "menu", hidden: true }), back: el("div", { class: "ctx-back", hidden: true }), from: null, at: 0 };
+const CTX = {
+  node: el("div", { class: "menu ctx", id: "ctx", role: "menu", hidden: true }),
+  // A submenu (Add Reaction ›) opens beside the menu; on a phone it takes the sheet's place.
+  sub: el("div", { class: "menu ctx ctx-sub", id: "ctx-sub", role: "menu", hidden: true }),
+  back: el("div", { class: "ctx-back", hidden: true }),
+  from: null,
+  at: 0,
+  subOf: null,
+};
 const TOOLDATA = new WeakMap();
 const LOGDATA = new WeakMap();
 const POSTDATA = new WeakMap();
@@ -2442,28 +2532,11 @@ function openCtx(items, at, from, label) {
   CTX.from = from;
   CTX.at = Date.now();
   const sheet = innerWidth <= 760;
-  fill(
-    CTX.node,
-    list.map((x) =>
-      x === SEP
-        ? el("div", { class: "menu-sep", role: "separator" })
-        : el(
-            "button",
-            {
-              type: "button",
-              role: "menuitem",
-              onclick: () => {
-                closeCtx(false);
-                x.run();
-              },
-            },
-            el("span", {}, x.label),
-            x.icon ? icon(x.icon, "ico-18") : null,
-          ),
-    ),
-  );
+  closeSub();
+  fill(CTX.node, list.map(menuItem));
   CTX.node.setAttribute("aria-label", label || "");
   CTX.node.classList.toggle("sheet", sheet);
+  CTX.node.classList.toggle("bare", list.length === 1 && !!list[0].node);
   CTX.back.hidden = !sheet;
   CTX.node.hidden = false;
   CTX.node.style.animation = "none";
@@ -2483,30 +2556,101 @@ function openCtx(items, at, from, label) {
   CTX.node.querySelector("button").focus({ preventScroll: true });
   return true;
 }
+// One row of a menu: a separator, something of its own (the quick reactions), or an item with its icon first, as in
+// Discord. An item with a submenu shows a chevron and opens it on hover, click or →.
+function menuItem(x) {
+  if (x === SEP) return el("div", { class: "menu-sep", role: "separator" });
+  if (x.node) return x.node;
+  const b = el(
+    "button",
+    {
+      type: "button",
+      role: "menuitem",
+      class: x.danger ? "danger" : "",
+      "aria-haspopup": x.sub ? "menu" : null,
+      "aria-expanded": x.sub ? "false" : null,
+      onclick: () => {
+        if (x.sub) return openSub(b, x);
+        closeCtx(false);
+        x.run();
+      },
+    },
+    x.icon ? icon(x.icon, "ico-18") : null,
+    el("span", {}, x.label),
+    x.sub ? icon("chevR", "ico-16 sub-arrow") : null,
+  );
+  // Hover opens a submenu beside the menu; a sheet (narrow screens) waits for a tap, since it swaps its whole content.
+  const hover = (e) => e.pointerType === "mouse" && !CTX.node.classList.contains("sheet");
+  if (x.sub) b.addEventListener("pointerenter", (e) => hover(e) && openSub(b, x));
+  else b.addEventListener("pointerenter", (e) => hover(e) && closeSub());
+  return b;
+}
+function openSub(btn, x) {
+  if (CTX.subOf === btn && !CTX.sub.hidden) return;
+  if (CTX.node.classList.contains("sheet")) {
+    // On a phone the sheet itself turns into the submenu.
+    fill(CTX.node, x.sub());
+    CTX.node.querySelector("button")?.focus({ preventScroll: true });
+    return;
+  }
+  closeSub();
+  CTX.subOf = btn;
+  btn.setAttribute("aria-expanded", "true");
+  fill(CTX.sub, x.sub());
+  CTX.sub.setAttribute("aria-label", x.label);
+  CTX.sub.hidden = false;
+  const m = CTX.node.getBoundingClientRect();
+  const r = btn.getBoundingClientRect();
+  const w = CTX.sub.offsetWidth;
+  const h = CTX.sub.offsetHeight;
+  const left = m.right + 4 + w > innerWidth - 8 ? m.left - 4 - w : m.right + 4;
+  CTX.sub.style.left = `${Math.round(Math.max(8, left))}px`;
+  CTX.sub.style.top = `${Math.round(Math.max(8, Math.min(r.top - 6, innerHeight - h - 8)))}px`;
+}
+function closeSub() {
+  CTX.subOf?.setAttribute("aria-expanded", "false");
+  CTX.subOf = null;
+  CTX.sub.hidden = true;
+}
 function closeCtx(restore = true) {
   if (CTX.node.hidden) return;
+  closeSub();
   CTX.node.hidden = true;
   CTX.back.hidden = true;
   TOOLS.node.classList.remove("pinned");
   if (restore && CTX.from?.isConnected) CTX.from.focus?.({ preventScroll: true });
   CTX.from = null;
 }
-CTX.node.addEventListener("keydown", (e) => {
-  const items = [...CTX.node.querySelectorAll("button")];
-  const i = items.indexOf(document.activeElement);
+function menuKeys(box, e, inSub) {
+  const items = [...box.querySelectorAll("button")];
+  const cur = document.activeElement;
+  const i = items.indexOf(cur);
   const go = (j) => items[(j + items.length) % items.length]?.focus();
-  if (e.key === "ArrowDown") go(i + 1);
-  else if (e.key === "ArrowUp") go(i - 1);
-  else if (e.key === "Home") go(0);
+  // In the emoji grid, ↑ and ↓ move a whole row.
+  const cols = cur?.closest(".emoji-grid") ? EMOJI_COLS : 1;
+  if (e.key === "ArrowDown") go(cols > 1 ? Math.min(i + cols, items.length - 1) : i + 1);
+  else if (e.key === "ArrowUp") go(cols > 1 ? Math.max(i - cols, 0) : i - 1);
+  else if (e.key === "ArrowRight" && (cols > 1 || cur?.closest(".quick"))) go(i + 1);
+  else if (e.key === "ArrowLeft" && (cols > 1 || cur?.closest(".quick")) && !(inSub && i % cols === 0)) go(i - 1);
+  else if (e.key === "ArrowRight" && cur?.getAttribute("aria-haspopup") === "menu") {
+    cur.click();
+    CTX.sub.querySelector("button")?.focus();
+  } else if (inSub && (e.key === "ArrowLeft" || e.key === "Escape")) {
+    const back = CTX.subOf;
+    closeSub();
+    back?.focus();
+  } else if (e.key === "Home") go(0);
   else if (e.key === "End") go(-1);
   else if (e.key === "Escape" || e.key === "Tab") closeCtx(true);
   else return;
   e.preventDefault();
   e.stopPropagation();
-});
+}
+CTX.node.addEventListener("keydown", (e) => menuKeys(CTX.node, e, false));
+CTX.sub.addEventListener("keydown", (e) => menuKeys(CTX.sub, e, true));
 CTX.back.addEventListener("click", () => closeCtx(false));
-document.addEventListener("pointerdown", (e) => !e.target.closest("#ctx") && closeCtx(false), true);
-document.addEventListener("wheel", (e) => !e.target.closest("#ctx") && closeCtx(false), { passive: true });
+document.addEventListener("pointerdown", (e) => !e.target.closest("#ctx, #ctx-sub") && closeCtx(false), true);
+document.addEventListener("wheel", (e) => !e.target.closest("#ctx, #ctx-sub") && closeCtx(false), { passive: true });
 window.addEventListener("resize", () => closeCtx(false));
 window.addEventListener("blur", () => closeCtx(false));
 
@@ -2570,27 +2714,32 @@ function taskItems({ t, slug }, anchor) {
 }
 // "Ask Backend Dev about #98": the project's chat opens with the question started, addressed to the task's owner.
 function askAbout(t, slug) {
-  const ck = chanKey(slug);
-  const draft = `@${t.owner} #${t.id} `;
-  if (COMP.key === ck && COMP.ta) COMP.ta.value = draft;
-  else COMP.drafts.set(ck, draft);
-  S.focusComposer = true;
-  location.hash = href(slug, "chat");
+  draftTo(chanKey(slug), `@${t.owner} #${t.id} `, href(slug, "chat"));
 }
 function toolItems(item) {
   return [{ label: L.act.copyInput, icon: "copy", run: () => copyText(item.input) }, item.out != null ? { label: L.act.copyOutput, icon: "copy", run: () => copyText(item.out) } : null];
 }
-function messageItems(d, row) {
+// Discord's message menu, minus what HQ has no use for (threads, reminders, apps, reports): quick reactions on top,
+// then replying and forwarding, then the rest.
+function messageItems(d) {
   const own = isOwner(d.key);
-  const r = S.route;
   const sk = seenKeyOfRoute();
+  const pinned = d.sid && pinOf(d.sid);
+  const speaking = SPEAK.on(d);
   return [
-    d.canReply && COMP.node?.isConnected ? { label: L.act.reply, icon: "reply", run: () => startReply(d) } : null,
-    d.text ? { label: L.act.copyText, icon: "copy", run: () => copyText(d.text) } : null,
-    !own && sk && d.at ? { label: L.act.markUnread, icon: "messageDot", run: () => markUnread(sk, d.at) } : null,
+    d.sid ? { node: quickRow(d) } : null,
+    d.sid ? { label: L.act.react, icon: "smilePlus", sub: () => emojiGrid((e) => toggleReact(d, e)) } : null,
     SEP,
-    !own && member(d.key).agent && !(r.server === "dm" && r.a === d.key) ? { label: tr(L.act.messageTo, { name: member(d.key).name }), icon: "message", run: go(href("dm", "dm", d.key)) } : null,
-    { label: L.act.profile, icon: "user", run: () => row.isConnected && openPop(d.key, row.querySelector(".av") || row) },
+    d.canReply && COMP.node?.isConnected ? { label: L.act.reply, icon: "reply", run: () => startReply(d) } : null,
+    d.text ? { label: L.act.forward, icon: "forward", run: () => forwardMsg(d) } : null,
+    SEP,
+    d.text ? { label: L.act.copyText, icon: "copy", run: () => copyText(d.text) } : null,
+    d.sid ? { label: pinned ? L.act.unpin : L.act.pin, icon: pinned ? "pinOff" : "pin", run: () => togglePin(d) } : null,
+    !own && sk && d.at ? { label: L.act.markUnread, icon: "messageDot", run: () => markUnread(sk, d.at) } : null,
+    d.sid ? { label: L.act.copyMessageLink, icon: "link", run: () => copyText(absUrl(msgHref(d.conv, d.sid)), L.act.copiedLink) } : null,
+    d.text && SPEAK.ok ? { label: speaking ? L.act.stopSpeaking : L.act.speak, icon: speaking ? "volumeX" : "volume", run: () => speak(d) } : null,
+    SEP,
+    d.sid ? { label: L.act.copyMessageId, icon: "idCard", run: () => copyText(d.sid, L.act.copiedId) } : null,
   ];
 }
 // Marking a message unread puts the NEW line above it and the channel back among the unread, until you leave it.
@@ -2605,7 +2754,7 @@ function markUnread(sk, at) {
 }
 // What a right-click on this element offers, or null for the browser's own menu.
 function ctxFor(t) {
-  if (!t.closest("#app") || t.closest("input, textarea, [contenteditable], .txt a, .attach-img, .attach-file, pre, #ctx")) return null;
+  if (!t.closest("#app") || t.closest("input, textarea, [contenteditable], .txt a, .attach-img, .attach-file, pre, #ctx, #ctx-sub")) return null;
   if (String(getSelection() ?? "").trim() && t.closest(".txt, .tool-detail")) return null;
   const tool = t.closest(".tool");
   if (tool && TOOLDATA.has(tool)) return { items: toolItems(TOOLDATA.get(tool)), from: tool };
@@ -2626,7 +2775,7 @@ function ctxFor(t) {
   const card = t.closest(".post");
   if (card && POSTDATA.has(card)) return { items: taskItems(POSTDATA.get(card), card), from: card };
   const msg = t.closest(".msg");
-  if (msg && MSGDATA.has(msg)) return { items: messageItems(MSGDATA.get(msg), msg), from: msg, label: L.act.messageActions };
+  if (msg && MSGDATA.has(msg)) return { items: messageItems(MSGDATA.get(msg)), from: msg, label: L.act.messageActions };
   return null;
 }
 function openCtxAt(target, at) {
@@ -2664,11 +2813,269 @@ document.addEventListener("pointerup", () => press && clearTimeout(press.timer))
 document.addEventListener(
   "click",
   (e) => {
-    if (press?.fired && !e.target.closest("#ctx")) e.preventDefault(), e.stopPropagation();
+    if (press?.fired && !e.target.closest("#ctx, #ctx-sub")) e.preventDefault(), e.stopPropagation();
     if (press?.fired) press = null;
   },
   true,
 );
+
+
+// ---------- reactions, pins, forwarding, links to messages ----------
+// A message's id: a 53-bit hash of what names it, in base 36. The same message gets the same id wherever it shows
+// (its project's chat and #team-activity), so a reaction or a pin follows it, and a link to it can find it.
+function sidOf(str) {
+  let a = 0xdeadbeef;
+  let b = 0x41c6ce57;
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    a = Math.imul(a ^ c, 2654435761);
+    b = Math.imul(b ^ c, 1597334677);
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36).padStart(8, "0");
+}
+const NO_MARKS = { react: {}, pins: [] };
+const marksNow = () => S.st?.marks ?? NO_MARKS;
+const reactsOf = (sid) => marksNow().react[sid] ?? [];
+const pinOf = (sid) => marksNow().pins.find((p) => p.sid === sid);
+function convHref(conv) {
+  const k = conv.slice(2);
+  if (conv.startsWith("d:")) return href("dm", "dm", k);
+  return k === "all" ? "#/hq/activity" : href(k, "chat") + "/chat";
+}
+const msgHref = (conv, sid) => `${convHref(conv)}/${sid}`;
+function setMarks(m) {
+  if (!S.st) return;
+  S.st.marks = m;
+  paintChannel();
+  paintPins();
+}
+async function saveMark(body, before) {
+  try {
+    const j = await api("/api/mark", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    setMarks(j.marks);
+    return true;
+  } catch (err) {
+    setMarks(before);
+    if (err.message !== "401") toast(tr(L.act.saveFailed, { msg: err.message }), "x");
+    return false;
+  }
+}
+
+// Reactions: the owner's, kept in HQ. The picker's quick row leads with the ones used most.
+const EMOJI = Object.keys(L.emoji);
+const EMOJI_COLS = 8;
+const emojiName = (e) => L.emoji[e] ?? e;
+const emojiUse = store.get("cf.emoji.v1", {});
+const quickEmoji = () => [...EMOJI].sort((a, b) => (emojiUse[b] ?? 0) - (emojiUse[a] ?? 0)).slice(0, 4);
+function toggleReact(d, e) {
+  if (!d?.sid) return;
+  const before = marksNow();
+  const list = reactsOf(d.sid);
+  const had = list.includes(e);
+  if (!had) emojiUse[e] = (emojiUse[e] ?? 0) + 1;
+  store.set("cf.emoji.v1", emojiUse);
+  const react = { ...before.react, [d.sid]: had ? list.filter((x) => x !== e) : [...list, e] };
+  if (!react[d.sid].length) delete react[d.sid];
+  setMarks({ ...before, react });
+  saveMark({ sid: d.sid, react: e }, before);
+}
+function reactBar(sid) {
+  const list = reactsOf(sid);
+  if (!list.length) return null;
+  return el(
+    "div",
+    { class: "reacts" },
+    list.map((e) => {
+      const t = tr(L.act.youReacted, { name: emojiName(e) });
+      return el("button", { type: "button", class: "react me", "data-emoji": e, "aria-pressed": "true", "aria-label": t, "data-tip": t }, el("span", { class: "re" }, e), el("span", { class: "rn" }, "1"));
+    }),
+    el("button", { type: "button", class: "react react-add", "aria-label": L.act.react, "data-tip": L.act.react }, icon("smilePlus", "ico-16")),
+  );
+}
+const emoButton = (e, on, label, pick) =>
+  el(
+    "button",
+    {
+      type: "button",
+      role: "menuitem",
+      class: `emo ${on ? "on" : ""}`,
+      "aria-label": label,
+      onclick: () => {
+        closeCtx(false);
+        pick(e);
+      },
+    },
+    e,
+  );
+function quickRow(d) {
+  const mine = reactsOf(d.sid);
+  return el(
+    "div",
+    { class: "quick", role: "group", "aria-label": L.act.react },
+    quickEmoji().map((e) => emoButton(e, mine.includes(e), tr(L.act.reactWith, { name: emojiName(e) }), (x) => toggleReact(d, x))),
+  );
+}
+const emojiGrid = (pick) => el("div", { class: "emoji-grid", role: "group", "aria-label": L.act.emojiPicker }, EMOJI.map((e) => emoButton(e, false, emojiName(e), pick)));
+
+// Pins: what the owner wants to keep at hand in a conversation, listed from the pin in the header.
+function togglePin(d) {
+  const before = marksNow();
+  const was = pinOf(d.sid);
+  const pins = before.pins.filter((p) => p.sid !== d.sid);
+  const from = isOwner(d.key) ? "owner" : d.key;
+  if (!was) pins.push({ sid: d.sid, conv: d.conv, from, at: d.at ?? "", text: String(d.text ?? "").slice(0, 400), pinnedAt: new Date().toISOString() });
+  setMarks({ ...before, pins });
+  saveMark(was ? { sid: d.sid, pin: false } : { sid: d.sid, pin: true, conv: d.conv, from, at: d.at ?? "", text: String(d.text ?? "").slice(0, 400) }, before).then(
+    (ok) => ok && toast(was ? L.act.unpinnedToast : L.act.pinnedToast, was ? "pinOff" : "pin"),
+  );
+}
+// #team-activity gathers every channel, so its pins do too.
+const pinsFor = (sk) => marksNow().pins.filter((p) => (sk === "f:all" ? p.conv.startsWith("f:") : p.conv === sk)).reverse();
+const PINS = { node: el("div", { class: "pins", id: "pins", role: "dialog", hidden: true }), btn: null };
+function pinsButton() {
+  if (PINS.btn) return PINS.btn;
+  PINS.btn = el("button", { class: "icon-btn", id: "pins-btn", type: "button", "aria-haspopup": "dialog", "aria-expanded": "false", "aria-label": L.pins.button, "data-tip": L.pins.button }, icon("pin", "ico-20"));
+  PINS.btn.addEventListener("click", () => (PINS.node.hidden ? openPins() : closePins()));
+  $("#topbar-tools").prepend(PINS.btn);
+  return PINS.btn;
+}
+function openPins() {
+  closeCtx(false);
+  closePop();
+  PINS.node.hidden = false;
+  PINS.btn.setAttribute("aria-expanded", "true");
+  paintPins();
+  PINS.node.querySelector("button")?.focus({ preventScroll: true });
+}
+function closePins(restore = false) {
+  if (PINS.node.hidden) return;
+  PINS.node.hidden = true;
+  PINS.btn?.setAttribute("aria-expanded", "false");
+  if (restore) PINS.btn?.focus();
+}
+function paintPins() {
+  if (PINS.node.hidden) return;
+  const sk = seenKeyOfRoute();
+  const list = sk ? pinsFor(sk) : [];
+  PINS.node.setAttribute("aria-label", L.pins.title);
+  fill(
+    PINS.node,
+    el("header", { class: "pins-head" }, icon("pin", "ico-18"), el("b", {}, L.pins.title)),
+    el(
+      "div",
+      { class: "pins-list" },
+      list.length
+        ? list.map((p) =>
+            el(
+              "div",
+              { class: "pin" },
+              avatar(p.from, 24),
+              el("div", { class: "pin-body" }, el("div", { class: "meta" }, who(p.from), p.at ? stamp(p.at) : null), el("div", { class: "txt", html: md(p.text) })),
+              el(
+                "div",
+                { class: "pin-acts" },
+                el("button", { type: "button", class: "pin-jump", onclick: () => jumpToMsg(p.conv, p.sid) }, L.pins.jump),
+                el(
+                  "button",
+                  {
+                    type: "button",
+                    class: "pin-x",
+                    "aria-label": L.pins.unpin,
+                    "data-tip": L.pins.unpin,
+                    onclick: () => togglePin({ sid: p.sid, key: p.from, conv: p.conv, at: p.at, text: p.text }),
+                  },
+                  icon("x", "ico-16"),
+                ),
+              ),
+            ),
+          )
+        : el("div", { class: "pins-none" }, el("b", {}, L.pins.none), el("span", {}, L.pins.noneText)),
+    ),
+  );
+  const r = PINS.btn.getBoundingClientRect();
+  PINS.node.style.top = `${Math.round(r.bottom + 8)}px`;
+  PINS.node.style.right = `${Math.max(8, Math.round(innerWidth - r.right))}px`;
+}
+PINS.node.addEventListener("keydown", (e) => e.key === "Escape" && (e.stopPropagation(), closePins(true)));
+document.addEventListener("pointerdown", (e) => !PINS.node.hidden && !e.target.closest("#pins, #pins-btn, #ctx, #ctx-sub") && closePins(), true);
+
+// A link to a message opens its conversation scrolled to it; within the open conversation it just scrolls there.
+function rowOf(sid) {
+  for (const n of chEl().querySelectorAll(".msg")) if (MSGDATA.get(n)?.sid === sid) return n;
+  return null;
+}
+function showRow(row) {
+  row.scrollIntoView({ block: "center", behavior: RM.matches ? "auto" : "smooth" });
+  row.classList.remove("flash");
+  void row.offsetWidth;
+  row.classList.add("flash");
+}
+function jumpToMsg(conv, sid) {
+  closePins();
+  const here = seenKeyOfRoute();
+  const row = (here === conv || here === "f:all") && rowOf(sid);
+  if (row) return showRow(row);
+  const h = msgHref(conv, sid);
+  if (location.hash === h) return toast(L.act.notFound, "x");
+  location.hash = h;
+}
+function jumpPending() {
+  const sid = S.jumpTo;
+  if (!sid || !S.ch) return;
+  S.jumpTo = null;
+  const row = rowOf(sid);
+  if (row) requestAnimationFrame(() => showRow(row));
+  else toast(L.act.notFound, "x");
+}
+
+// Forward: pick a channel or an agent, and the message waits there in the composer, quoted, for a word of your own.
+function forwardMsg(d) {
+  openJump("", document.activeElement, { forward: d });
+}
+function forwardTo(d, it) {
+  const where = d.conv?.startsWith("f:") ? `#${d.conv === "f:all" ? L.ch.activity : d.conv.slice(2)}` : "";
+  const head = `> ${tr(L.act.forwarded, { name: member(d.key).name, where })}`;
+  const body = String(d.text).slice(0, 1600).split("\n").map((l) => `> ${l}`).join("\n");
+  draftTo(it.draft, `${head}\n${body}\n`, it.to);
+}
+// Starts a message somewhere: in the open composer, or as that conversation's draft, then goes there.
+function draftTo(ck, text, h) {
+  if (COMP.key === ck && COMP.ta?.isConnected) {
+    COMP.ta.value = text;
+    autosize(COMP.ta);
+    COMP.ta.focus();
+    COMP.ta.setSelectionRange(text.length, text.length);
+    return;
+  }
+  COMP.drafts.set(ck, text);
+  S.focusComposer = true;
+  location.hash = h;
+}
+
+// Speak Message reads it aloud with the browser's own voice. Agents often write in the owner's language; a handful
+// of common words tells Indonesian from the browser's default.
+const SPEAK = { ok: "speechSynthesis" in window, key: null, on: (d) => SPEAK.ok && speechSynthesis.speaking && SPEAK.key === (d.sid ?? d.text) };
+const ID_WORDS = new Set("yang dan di ini itu saya sudah untuk tidak ada dengan kamu bisa akan ke dari juga lagi aja udah gak nggak belum karena sedang kami".split(" "));
+function speak(d) {
+  const was = SPEAK.on(d);
+  speechSynthesis.cancel();
+  if (was) return (SPEAK.key = null);
+  const text = String(d.text)
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/https?:\/\/\S+/g, "")
+    .replace(/[*_`>#~|]/g, "")
+    .slice(0, 4000);
+  const words = text.toLowerCase().match(/[a-z]+/g) ?? [];
+  const id = words.filter((w) => ID_WORDS.has(w)).length;
+  const u = new SpeechSynthesisUtterance(text);
+  if (id >= 2 && id / words.length > 0.06) u.lang = "id-ID";
+  const key = (SPEAK.key = d.sid ?? d.text);
+  u.onend = u.onerror = () => SPEAK.key === key && (SPEAK.key = null);
+  speechSynthesis.speak(u);
+}
 
 // ---------- the toolbar on a hovered message ----------
 // Discord's message toolbar, top right of the hovered message: Reply, Copy Text, and More for the full menu.
@@ -2696,15 +3103,16 @@ function attachTools(row, pinned = false) {
       },
       icon(ic, "ico-18"),
     );
+  const below = (btn) => {
+    const r = btn.getBoundingClientRect();
+    TOOLS.node.classList.add("pinned");
+    return { x: r.right, y: r.bottom + 6 };
+  };
   fill(
     TOOLS.node,
+    d.sid ? b("smilePlus", L.act.react, (btn) => openCtx([{ node: emojiGrid((e) => toggleReact(d, e)) }], below(btn), btn, L.act.emojiPicker)) : null,
     d.canReply && COMP.node?.isConnected ? b("reply", L.act.reply, () => startReply(d)) : null,
-    d.text ? b("copy", L.act.copyText, () => copyText(d.text)) : null,
-    b("more", L.act.more, (btn) => {
-      const r = btn.getBoundingClientRect();
-      TOOLS.node.classList.add("pinned");
-      openCtx(messageItems(d, row), { x: r.right, y: r.bottom + 6 }, btn, L.act.messageActions);
-    }),
+    b("more", L.act.more, (btn) => openCtx(messageItems(d), below(btn), btn, L.act.messageActions)),
   );
   row.append(TOOLS.node);
 }
@@ -2719,6 +3127,15 @@ chEl().addEventListener("pointerover", (e) => {
   const row = e.target.closest(".msg");
   if (row && MSGDATA.has(row)) attachTools(row);
   else detachTools();
+});
+// A reaction under a message: clicking it takes it back; the smiley after them adds another.
+chEl().addEventListener("click", (e) => {
+  const b = e.target.closest(".react");
+  const d = b && MSGDATA.get(b.closest(".msg"));
+  if (!d) return;
+  if (b.dataset.emoji) return toggleReact(d, b.dataset.emoji);
+  const r = b.getBoundingClientRect();
+  openCtx([{ node: emojiGrid((x) => toggleReact(d, x)) }], { x: r.left, y: r.bottom + 6 }, b, L.act.emojiPicker);
 });
 chEl().addEventListener("pointerleave", detachTools);
 chEl().addEventListener("focusin", (e) => {
@@ -2741,7 +3158,7 @@ chEl().addEventListener("pointerover", (e) => {
   const pre = e.target.closest(".txt pre, .tool-detail pre");
   if (pre && PRECOPY.parentNode !== pre) pre.append(PRECOPY);
 });
-document.body.append(TIP.node, TOAST, CTX.back, CTX.node);
+document.body.append(TIP.node, TOAST, CTX.back, CTX.node, CTX.sub, PINS.node);
 
 // ---------- loop ----------
 let timer = null;
@@ -2771,6 +3188,7 @@ document.addEventListener("visibilitychange", () => {
 });
 async function start() {
   S.route = parseRoute();
+  S.jumpTo = S.route.m || null;
   try {
     await loadState();
   } catch {

@@ -92,16 +92,30 @@ header (40px), the channel and the member list (222px). The user panel floats ov
   divider marks what arrived while the owner was away; what lands while they watch, or after they write, gets none.
   In a channel, who a message went to leads it as a mention (`@CEO tambah dark mode`) unless the text already
   mentions them, so the owner sees where each order went without a separate "sent to" line.
-- **Hover toolbar**: hovering a message (or focusing into it) floats Discord's toolbar at its top right: Reply,
-  Copy Text, More. It's one element moved between rows, so it never multiplies, and it stays put while its menu is
-  open. Touch has no hover; a long press opens the menu instead.
+- **Hover toolbar**: hovering a message (or focusing into it) floats a compact toolbar over its top right edge:
+  Add Reaction, Reply, More (⋯), 28px buttons. It's one element moved between rows, so it never multiplies, and it
+  stays put while its menu is open. Touch has no hover; a long press opens the menu instead.
+- **Message menu**: Discord's, minus what HQ has no use for (threads, reminders, apps, reports): four quick
+  reactions on top (the most used first), Add Reaction › (an 8-column emoji grid beside the menu), then Reply,
+  Forward; Copy Text, Pin Message, Mark Unread, Copy Message Link, Speak Message; and Copy Message ID last.
+- **Reactions**: the owner's, kept by HQ (`STATE_DIR/marks.json`), not sent to agents. They sit under the message as
+  24px pills, emoji and count, tinted orange; clicking one takes it back, the smiley after them (on hover) adds one.
+- **Pins**: a pin in the header opens the conversation's pinned messages, newest first, each with Jump and ×.
+  `#team-activity` lists the pins of every channel. Jump scrolls to the message and flashes it.
+- **Message links and ids**: a message's id is a short hash of what names it, the same in its project's chat and in
+  `#team-activity`; its link is the conversation's plus the id (`#/dm/backend/ofastdwbih`), and opening one scrolls
+  to the message and flashes it.
+- **Forward**: Forward opens jump-to as "Forward to…", listing channels and agents; choosing one opens it with the
+  message quoted in the composer (`> Forwarded from Backend Dev in #project`), waiting for the owner's own words.
 - **Replies**: Reply puts a "Replying to Name" bar above the composer (Escape or × cancels it). The message is sent
   as `> @key: snippet` plus the text, and shows as Discord's reply line above the message: a curved spine, a 16px
   avatar, the name and a one-line snippet that jumps to the quoted message and flashes it.
 - **Context menus**: right-click (or the menu key, Shift+F10, or a long press) on a message, person, channel, direct
-  message, task card, work log or tool step opens a 188px `--deep` menu at the pointer: icon on the right, a red
-  item for anything destructive, separators between groups, arrow keys and Escape. Links, code and selected text
-  keep the browser's own menu. Under 760px it's a bottom sheet.
+  message, task card, work log or tool step opens a 188px menu at the pointer, Discord's current style: 30px rows of
+  13px text with the icon first, a quiet white-tint hover (never the accent), a red item for anything destructive,
+  separators between groups, a chevron on an item with a submenu. Arrow keys move (in the emoji grid, in both
+  directions), → opens a submenu, ← and Escape leave it. Links, code and selected text keep the browser's own menu.
+  Under 760px it's a bottom sheet, and a submenu takes the sheet's place.
 - **Tooltips**: every icon button and truncated label explains itself in Discord's black tooltip with an arrow,
   after 300ms (instantly while another tooltip was just open), also on keyboard focus. A timestamp's tooltip is the
   full date. The `title` attribute is never used.
@@ -113,9 +127,10 @@ header (40px), the channel and the member list (222px). The user panel floats ov
   same phrase shows under the name in the member list, on the Team page and in the tooltip of the at-work row.
 - **Thinking**: right after the owner writes to an agent that isn't running yet, a placeholder message with
   the agent's avatar and a shimmering "Thinking…" holds the place of the answer, for up to 90 seconds.
-- **Streaming**: a reply that arrives (in pieces or whole, while its channel is open) types itself out in about a
-  second, ending in a pulsing accent dot that stays until the reply is complete. A work log streams its newest
-  text the same way.
+- **Streaming**: a reply that arrives (in pieces or whole, while its channel is open) is let out a word at a time
+  over about a second, the way Claude's apps show it: each word fades in out of a 3px blur over 0.56s, so the text
+  settles rather than ticks out letter by letter. A pulsing accent dot ends it until the reply is complete. A work
+  log streams its newest text the same way.
 - **Activity**: in a direct message, the tool calls between two replies fold into one row, "Ran 2 commands, read 3
   files · 5 steps". While steps are still running it shows the current one, shimmering. Opening it lists each step
   (name, what it was for or its input, and a check, a cross or a spinner); the steps fade in 24ms apart.

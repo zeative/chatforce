@@ -499,8 +499,14 @@ kbd { font: 600 10.5px/16px var(--font); padding: 0 5px; border-radius: 4px; bac
 .btn.grey:hover { background: #55565c; }
 .menu { position: fixed; z-index: 40; min-width: 210px; padding: 6px; border-radius: 8px; background-color: #111214; border: 1px solid #2a2b2f; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4); transform-origin: top center; animation: cf-drop 0.16s var(--ease); }
 @keyframes cf-drop { from { opacity: 0; transform: translateY(-4px); } }
-.menu button { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; height: 32px; padding: 0 8px; border-radius: 4px; color: var(--sub); font-size: var(--fs-sm); font-weight: 500; }
-.menu button:hover { background: var(--accent); color: var(--ink); }
+/* Discord's current menus: the icon first, a quiet hover, nothing louder than the text. */
+.menu button { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 8px; border-radius: 4px; color: var(--sub); font-size: 13px; font-weight: 500; text-align: left; }
+.menu button > .ico { flex: none; color: var(--icon); }
+.menu button > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu button:hover, .menu button:focus-visible, .menu button[aria-expanded="true"] { background: rgba(255, 255, 255, 0.07); color: var(--strong); outline: none; }
+.menu button:hover > .ico, .menu button:focus-visible > .ico, .menu button[aria-expanded="true"] > .ico { color: var(--strong); }
+.menu button.danger, .menu button.danger > .ico { color: #f27a7d; }
+.menu button.danger:hover, .menu button.danger:focus-visible { background: rgba(218, 62, 68, 0.14); color: #ff9597; }
 .menu .menu-info { padding: 6px 8px 8px; margin-bottom: 4px; border-bottom: 1px solid #2a2b2f; font-size: var(--fs-xs); color: var(--muted); }
 
 /* ---------- jump to: Discord's quick switcher ---------- */
@@ -692,10 +698,49 @@ kbd { font: 600 10.5px/16px var(--font); padding: 0 5px; border-radius: 4px; bac
   position: absolute; top: -16px; right: 14px; z-index: 3; display: flex; padding: 2px; border-radius: 8px;
   background-color: var(--surface); border: 1px solid #36373c; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3); animation: cf-fade 0.1s ease-out;
 }
-.mt-btn { width: 32px; height: 28px; display: grid; place-items: center; border-radius: 6px; color: var(--icon); transition: background-color 0.1s, color 0.1s; }
+.mt-btn { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 6px; color: var(--icon); transition: background-color 0.1s, color 0.1s; }
 .mt-btn:hover { background: var(--hover); color: var(--strong); }
 .msg:has(> .msg-tools) { background: var(--msg-hover); --ring: var(--msg-hover); }
 .msg:has(> .msg-tools) .hover-time { opacity: 1; }
+
+/* Reactions under a message: the emoji and how many. The owner's own are tinted orange; the smiley adds another. */
+.reacts { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 2px; }
+.react { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 7px; border-radius: 8px; background: var(--deep); border: 1px solid transparent; color: var(--sub); font-size: 12.5px; font-weight: 600; transition: background-color 0.1s, border-color 0.1s; }
+.react:hover { border-color: #4a4b51; }
+.react .re { font-size: 15px; line-height: 1; }
+.react.me { background: rgba(255, 122, 43, 0.12); border-color: rgba(255, 122, 43, 0.5); color: var(--accent-text); }
+.react.me:hover { border-color: var(--accent); }
+.react-add { padding: 0 6px; color: var(--icon); opacity: 0; }
+.react-add:hover { color: var(--strong); }
+.msg:hover .react-add, .msg:has(> .msg-tools) .react-add, .react-add:focus-visible { opacity: 1; }
+
+/* Pinned messages: a popout under the pin in the header. */
+#pins-btn[aria-expanded="true"] { color: var(--strong); }
+.pins {
+  position: fixed; z-index: 35; width: 400px; max-width: calc(100vw - 16px); max-height: min(70vh, 560px); display: flex; flex-direction: column;
+  border-radius: 8px; background: var(--deep); border: 1px solid #2a2b2f; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4); transform-origin: top right; animation: cf-drop 0.16s var(--ease);
+}
+.pins-head { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; flex: none; border-bottom: 1px solid var(--line-soft); color: var(--strong); font-size: 14px; }
+.pins-head .ico { color: var(--icon); }
+.pins-list { display: grid; gap: 6px; padding: 8px; overflow: auto; overscroll-behavior: contain; }
+.pin { position: relative; display: grid; grid-template-columns: 24px 1fr; gap: 10px; padding: 9px 12px; border-radius: 6px; background: var(--surface); border: 1px solid var(--line-soft); }
+.pin .txt { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; }
+.pin-body { min-width: 0; }
+.pin-acts { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; opacity: 0; transition: opacity 0.1s; }
+.pin:hover .pin-acts, .pin:focus-within .pin-acts { opacity: 1; }
+.pin-jump { height: 24px; padding: 0 8px; border-radius: 4px; background: var(--raised); color: var(--sub); font-size: 12px; font-weight: 600; }
+.pin-x { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 4px; background: var(--raised); color: var(--icon); }
+.pin-jump:hover, .pin-x:hover { background: var(--sel); color: var(--strong); }
+.pins-none { display: grid; gap: 4px; padding: 32px 16px; text-align: center; color: var(--muted); font-size: 13px; }
+.pins-none b { color: var(--strong); font-size: 14px; }
+@media (hover: none) {
+  .pin-acts { opacity: 1; }
+  .react-add { display: none; }
+}
+
+/* Streaming: each word a reply lets out fades in out of a slight blur, so the text settles rather than ticks. */
+.fade-in { animation: cf-word 0.56s cubic-bezier(0.2, 0.65, 0.3, 1) both; }
+@keyframes cf-word { from { opacity: 0; filter: blur(3px); } 60% { filter: blur(0); } to { opacity: 1; filter: blur(0); } }
 
 /* A reply: the curved line from the avatar to whom it answers, their face, name and first words. */
 .reply-ref { position: relative; display: flex; align-items: center; gap: 5px; min-width: 0; max-width: 860px; height: 18px; margin-bottom: 3px; font-size: 12.5px; color: var(--muted); cursor: pointer; }
@@ -735,14 +780,24 @@ pre:hover > .pre-copy, .pre-copy:focus-visible { opacity: 1; }
 
 /* ---------- right-click menus, tooltips, toast ---------- */
 .ctx { min-width: 188px; max-width: 280px; }
-.ctx button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ctx button .ico { flex: none; }
-.menu button:focus-visible { background: var(--accent); color: var(--ink); outline: none; }
+.ctx .sub-arrow { margin-right: -2px; }
 .menu-sep { height: 1px; margin: 4px 6px; background: #2a2b2f; }
+/* Emoji: the quick row atop a message's menu, and the picker (beside the menu, or on its own from the toolbar). */
+.ctx.bare, .ctx-sub { min-width: 0; max-width: none; }
+.ctx .quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding-bottom: 2px; }
+.menu button.emo { display: grid; place-items: center; width: auto; height: 34px; padding: 0; border-radius: 6px; font-size: 19px; line-height: 1; background: rgba(255, 255, 255, 0.04); }
+.menu button.emo:hover, .menu button.emo:focus-visible { background: rgba(255, 255, 255, 0.11); }
+.menu button.emo.on { background: rgba(255, 122, 43, 0.14); box-shadow: inset 0 0 0 1px rgba(255, 122, 43, 0.55); }
+.emoji-grid { display: grid; grid-template-columns: repeat(8, 32px); gap: 2px; }
+.menu .emoji-grid button.emo { height: 32px; background: none; }
+.menu .emoji-grid button.emo:hover, .menu .emoji-grid button.emo:focus-visible { background: rgba(255, 255, 255, 0.09); }
 .ctx-back { position: fixed; inset: 0; z-index: 39; background: rgba(0, 0, 0, 0.55); animation: cf-fade 0.16s ease-out; }
 /* On a phone the menu is a sheet from the bottom, with rows a thumb can hit. */
 .ctx.sheet { left: 8px; right: 8px; top: auto; bottom: calc(8px + env(safe-area-inset-bottom)); max-width: none; padding: 8px; border-radius: 14px; animation: cf-sheet 0.24s var(--ease); }
 .ctx.sheet button { height: 46px; padding: 0 12px; font-size: 15px; }
+.ctx.sheet button.emo { height: 46px; padding: 0; font-size: 22px; }
+.ctx.sheet .emoji-grid { grid-template-columns: repeat(8, 1fr); }
+.ctx.sheet .emoji-grid button.emo { height: 42px; }
 @keyframes cf-sheet { from { opacity: 0; transform: translateY(24px); } }
 
 .tip {
@@ -779,7 +834,8 @@ pre:hover > .pre-copy, .pre-copy:focus-visible { opacity: 1; }
   .tool .wait, .activity .wait { animation-duration: 3s; }
   /* Live text keeps its words and loses the moving light; a reply appears whole (app.js); steps fade in together. */
   .shimmer, .typing > .shimmer, .caret, .skel-row i { animation: none; }
-  .msg-tools, .tip, .toast, .ctx.sheet, .reply-bar { animation-name: cf-fade; }
+  .msg-tools, .tip, .toast, .ctx.sheet, .reply-bar, .pins { animation-name: cf-fade; }
+  .fade-in { animation: none; }
   .steps.enter > .step { animation-name: cf-fade; animation-delay: 0s; }
   .btn, .send, .login-card button, .search, .sidebar, .userpanel { transition-property: background-color, color, opacity; }
   .btn:active:not(:disabled), .send:active:not(:disabled), .login-card button:active { transform: none; }
