@@ -168,7 +168,7 @@ Task board: \`bun ${join(TOOLS, "board.mjs")} show ${slug}\`
   git("-c", "user.name=Manager", "-c", "user.email=manager@chatforce.local", "commit", "-q", "-m", `Start project ${name}`);
 
   if (channel) {
-    const sent = discord(["say", "manager", renderBoard(project), "--channel", channel]);
+    const sent = discord(["say", "manager", renderBoard(project), "--channel", channel, "--no-hq"]); // HQ has its own Tasks tab
     const id = sent.match(/message (\d+)/)?.[1];
     if (id) {
       updateProject(slug, (p) => (p.boardMessage = id));

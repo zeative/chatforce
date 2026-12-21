@@ -3,8 +3,8 @@
 The web app for a Chatforce team. It looks and feels like a chat app: one sidebar with the company, its projects and your conversations; the channel in the middle; the team on the right.
 
 - **The sidebar**: Overview, Team and `#team-activity` at the top, then one channel per active project, then your direct messages. Whoever is working shows up under the project they work in, like someone in a voice channel; click them to watch.
-- **`#team-activity`**: every message and order between agents, across all projects.
-- **Project channels**: each has three tabs: **Chat** (the project's conversation), **Tasks** (owners and dependencies, blocked tasks first) and **Work logs** (every run in the project, newest first).
+- **`#team-activity`**: every message and order between agents, across all projects. What you write here goes to the team lead.
+- **Project channels**: each has three tabs: **Chat** (the project's conversation), **Tasks** (owners and dependencies, blocked tasks first) and **Work logs** (every run in the project, newest first). What you write in Chat goes to the agents you @mention (type `@` to pick), or to the team lead if you mention no one. A quick reply comes back in seconds; real work is handed to the agents, who answer in the channel.
 - **Work log**: every step of an agent's run (its text, tool calls and results), live while it runs.
 - **Overview**: each project's progress, what is blocked and who is working right now.
 - **Team**: everyone, grouped by whether they are working, with what each one does.
@@ -20,12 +20,25 @@ HQ mounts the agents' home volume **read-only** at `/data` and reads:
 
 - `workspace/team.json` and `workspace/config.json`
 - `agents/_running.json`, `agents/_state.json`, `agents/_edges.jsonl` and `agents/<member>/live/*.jsonl`
+- `agents/<member>/chat/*.jsonl` (direct messages) and `agents/_channel.jsonl` (channel messages), with attached files in `agents/_hq-files/`
 - `projects/<slug>/project.json`
 
 It writes to two places only:
 
-- `/outbox`: the owner's chat messages. The `webchat` service in the agent container reads that folder and replies.
+- `/outbox`: the owner's messages, one JSON file each. The `webchat` service in the agent container reads that folder, records each message, answers it and wakes the agents it is for:
+  - a direct message: `{ "chatId": "hq-owner-<key>", "to": "<key>", "text": "…" }`
+  - a channel message: `{ "type": "channel", "project": "<slug>" or null for #team-activity, "to": ["<key>", …], "text": "…" }`
 - `/state`: HQ's own small state, today only `avatars.json`. Compose gives it its own `hq_state` volume.
+
+### Channel messages
+
+`agents/_channel.jsonl` has one line per message: `{ "at", "from", "project", "text", "to"?, "file"?, "name"? }`, where `project` is a slug or `null` for `#team-activity`. A reply that streams in is several lines with one `stream` id: `{ "stream", "delta" }` chunks, then `{ "stream", "text" }` with the whole text. Three things write to it:
+
+- the bridge: the owner's message and the quick reply
+- agents, answering in a channel: `bun tools/webchat.mjs post <slug|team> "text" [--file screenshot.png]`
+- `tools/discord.mjs say`: what an agent says in a project's Discord channel shows in that project's channel in HQ too, with its attachment (`--no-hq` skips that, as the pinned board message does)
+
+An attached file is copied to `agents/_hq-files/<uuid>.<ext>` (10 MB at most, the newest 300 are kept), and HQ serves only names of that shape, to a logged-in owner.
 
 ## Avatars
 
@@ -83,8 +96,8 @@ DATA_DIR=/path/to/agent/home OUTBOX_DIR=/tmp/outbox STATE_DIR=/tmp/hq-state HQ_P
 - One password, compared in constant time. Five failed logins from an address lock it out for 15 minutes.
 - Sessions are HMAC-signed cookies (`HttpOnly`, `SameSite=Lax`, `Secure` unless `HQ_INSECURE_COOKIE` is set). Changing the password signs everyone out.
 - A strict Content Security Policy, no inline scripts, and no third-party requests from the client.
-- Chat is limited per member per hour, and the agent side applies its own daily limit.
-- Sending a chat message or saving an avatar requires a same-origin request. Avatars are accepted only for known members, and every value is checked against a strict pattern before it is stored.
+- Messages are limited to 10 an hour to one member, 20 an hour in one channel and 80 a day in all; the agent side applies its own daily limit.
+- Sending a message or saving an avatar requires a same-origin request. Avatars are accepted only for known members, and every value is checked against a strict pattern before it is stored.
 
 ## Language
 

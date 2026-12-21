@@ -331,6 +331,14 @@ kbd { font: 600 10.5px/16px var(--font); padding: 0 5px; border-radius: 4px; bac
 .mention:hover { background: var(--accent); color: var(--ink); }
 .mention .ico { vertical-align: -1px; margin-right: 1px; }
 .partial { opacity: 0.55; }
+/* Files attached to a channel message. */
+.attach-img { display: block; width: fit-content; max-width: 100%; margin: 4px 0 2px; border-radius: 8px; overflow: hidden; background: var(--deep); line-height: 0; }
+.attach-img img { display: block; max-width: 420px; max-height: 320px; width: auto; height: auto; }
+@media (max-width: 560px) { .attach-img img { max-width: 100%; } }
+.attach-file { display: flex; align-items: center; gap: 10px; width: fit-content; max-width: min(420px, 100%); margin: 4px 0 2px; padding: 10px 14px 10px 10px; border-radius: 8px; background: var(--deep); border: 1px solid #1c1d20; color: var(--link); font-weight: 500; }
+.attach-file .ico { flex: none; color: var(--icon); }
+.attach-file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attach-file:hover span { text-decoration: underline; }
 
 /* system rows: run started, finished, ended (Discord's join-message grammar) */
 .tool-row + .msg:not(.tool-row):not(.sys) { margin-top: 8px; }
@@ -381,10 +389,15 @@ kbd { font: 600 10.5px/16px var(--font); padding: 0 5px; border-radius: 4px; bac
 .composer:focus-within { border-color: #45464c; }
 .composer textarea { flex: 1; min-height: 42px; max-height: 40vh; resize: none; border: 0; background: none; color: var(--text); padding: 12px 0; outline: none; line-height: 18px; }
 .composer textarea::placeholder { color: var(--muted); }
-.composer.locked { align-items: center; justify-content: center; gap: 8px; padding: 0 14px; color: var(--muted); font-size: var(--fs-sm); }
-.composer.locked .sep { color: #55565c; }
-.composer.locked .link-btn { color: var(--sub); font-weight: 600; }
-.composer.locked .link-btn:hover { color: var(--strong); text-decoration: underline; text-underline-offset: 2px; }
+.composer textarea:disabled { cursor: not-allowed; }
+/* The @ list opens above the composer, the width of it, like Discord's autocomplete. */
+.composer-wrap { position: relative; }
+.mention-pop { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 5; max-height: min(320px, 45vh); overflow-y: auto; padding: 6px; border-radius: 9px; background: var(--deep); border: 1px solid #1c1d20; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); animation: cf-pop 0.14s var(--ease); transform-origin: bottom center; }
+.mention-pop[hidden] { display: none; }
+.mention-row { --ring: var(--deep); display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 10px 0 8px; border-radius: 6px; color: var(--sub); font-weight: 500; cursor: pointer; }
+.mention-row[aria-selected="true"] { background: var(--sel); color: var(--strong); --ring: var(--sel); }
+.mention-name { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mention-key { flex: 1; min-width: 0; text-align: right; font-size: var(--fs-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .send { width: 32px; height: 42px; display: grid; place-items: center; color: var(--icon); transition: color 0.12s, transform 0.12s; }
 .send:hover:not(:disabled) { color: var(--accent); }
 .send:active:not(:disabled) { transform: translateX(2px); }
@@ -579,7 +592,7 @@ kbd { font: 600 10.5px/16px var(--font); padding: 0 5px; border-radius: 4px; bac
 .enter { animation: cf-fade 0.18s ease-out; }
 
 /* The grain: one tile, blended into each surface's own colour, so it reads as material without shifting the greys. */
-.app, .login, .sidebar, .main, .members, .userpanel, .popout, .modal, .menu, .jump { background-image: var(--grain); background-blend-mode: overlay; }
+.app, .login, .sidebar, .main, .members, .userpanel, .popout, .modal, .menu, .jump, .mention-pop { background-image: var(--grain); background-blend-mode: overlay; }
 
 .scrim { display: none; }
 .only-mobile { display: none; }
@@ -592,6 +605,8 @@ kbd { font: 600 10.5px/16px var(--font); padding: 0 5px; border-radius: 4px; bac
   .search { width: 130px; }
 }
 @media (max-width: 760px) {
+  /* 16px keeps iOS from zooming the page when the composer is tapped. */
+  .composer textarea { font-size: 16px; line-height: 20px; padding: 11px 0; }
   :root { --side-w: min(300px, calc(100vw - 56px)); }
   .titlebar { display: none; }
   .only-mobile { display: grid; }
@@ -621,7 +636,7 @@ kbd { font: 600 10.5px/16px var(--font); padding: 0 5px; border-radius: 4px; bac
 }
 @media (prefers-reduced-motion: reduce) {
   .msg.arrive { animation: cf-glow 1.8s ease-out; }
-  .popout, .menu, .modal, .jump, .tool-detail.enter, .login-card, .typing > *, .app.show-members .members { animation-name: cf-fade; }
+  .popout, .menu, .modal, .jump, .mention-pop, .tool-detail.enter, .login-card, .typing > *, .app.show-members .members { animation-name: cf-fade; }
   .voice-user .av, .dots i, .ae-tab[aria-selected="true"]::after { animation: none; }
   .tool .wait { animation-duration: 3s; }
   .btn, .send, .login-card button, .search, .sidebar, .userpanel { transition-property: background-color, color, opacity; }

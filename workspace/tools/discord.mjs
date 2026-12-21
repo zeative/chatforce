@@ -308,6 +308,18 @@ async function channelWebhook(channelId) {
   return api("POST", `/channels/${channelId}/webhooks`, { name: WEBHOOK_NAME }, "webhook for team members");
 }
 
+// HQ shows each project's channel as well: what is said in a project's Discord channel is copied to its HQ channel.
+async function mirrorToHq(key, channelId, content, file) {
+  try {
+    const { listProjects } = await import("./board.mjs");
+    const project = listProjects().find((p) => p.channel === channelId)?.slug;
+    if (!project) return;
+    const { channelPost, keepAttachment } = await import("./lib.mjs");
+    const att = typeof file === "string" ? keepAttachment(file) : null;
+    channelPost({ from: key, project, text: content.slice(0, 4000), ...(att ?? {}) });
+  } catch {}
+}
+
 async function cmdSay(pos, flags) {
   const [key, ...textParts] = pos;
   const content = textParts.join(" ");
@@ -352,6 +364,7 @@ async function cmdSay(pos, flags) {
     sent = await res.json();
   } else sent = await api("POST", `/webhooks/${hook.id}/${hook.token}?wait=true${query}`, payload);
   console.log(`OK: ${member.name} posted in ${channelId} (message ${sent.id})${sent.channel_id && sent.channel_id !== channelId ? ` (thread ${sent.channel_id})` : ""}`);
+  if (!flags["no-hq"]) await mirrorToHq(key, channelId, content, flags.file);
 
   // --to <key,key>: queue the message so the daemon (tools/agent.mjs) wakes those agents.
   if (typeof flags.to === "string") {

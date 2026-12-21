@@ -86,7 +86,10 @@ bun $D read <channel> --limit 20                                       # read th
 - In a project, use the project's channel. Keep messages short (1–5 lines, 2000 characters at most).
 - Use `--reply` when answering a specific message so the {{owner}} can follow the thread.
 - Use `--to` only when you need a teammate to act or answer.
-- When the HQ chat sends you a message, answer with `bun {{workspace}}/tools/webchat.mjs reply <chatId> "<text>"`.
+- When the {{owner}} writes to you in HQ, answer in HQ, where they wrote: a direct message with
+  `bun {{workspace}}/tools/webchat.mjs reply <chatId> "<text>"`, a channel with
+  `bun {{workspace}}/tools/webchat.mjs post <slug|team> "<text>"` (`--file <path>` attaches a screenshot).
+- What you `say` in a project's channel also shows in that channel in HQ.
 
 ## Where you work
 

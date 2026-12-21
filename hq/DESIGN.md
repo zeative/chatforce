@@ -89,7 +89,19 @@ header (40px), the channel and the member list (222px). The user panel floats ov
 
 - **Messages**: Discord's cozy layout, a head row (32px avatar, name, time) and follow-ups that show the time on
   hover. Text runs at most 860px wide. A short conversation sits at the bottom, next to the composer. A red "new"
-  divider marks where the owner last read.
+  divider marks what arrived while the owner was away; what lands while they watch, or after they write, gets none.
+  In a channel, who a message went to leads it as a mention (`@CEO tambah dark mode`) unless the text already
+  mentions them, so the owner sees where each order went without a separate "sent to" line.
+- **Composer**: one in every channel and direct message, placeholder `Message #channel` / `Message @name`, Enter
+  sends, Shift+Enter breaks the line. It is the same element across repaints, so the caret, the draft and an open
+  mention list survive new messages arriving, and a draft stays with its conversation when you switch away and back.
+  A message just sent shows at once at 55% opacity until the bridge has recorded it; if the bridge isn't picking
+  messages up, a yellow note above the composer says so. 16px text under 760px so iOS doesn't zoom.
+- **Mention list**: typing `@` in a channel opens Discord's autocomplete above the composer, the composer's width:
+  an "Agents" heading, then rows (20px avatar, name, `@key` muted on the right). Arrow keys move, Enter or Tab
+  inserts `@key `, Escape closes it and nothing else.
+- **Attachments**: an image shows inline at most 420 × 320px with 8px corners and opens full size in a new tab; any
+  other file is a `--deep` row with a file icon and its name, a download.
 - **AGENT tag**: only where a member is introduced (popout, profile panel, avatar editor). Every member but the
   owner is an agent, so the tag on every message and list row told nothing; the owner keeps the crown in lists.
 - **Sidebar rows**: 27px channel rows with an 18px icon; 32px direct-message rows with a 24px avatar and status
@@ -107,7 +119,7 @@ header (40px), the channel and the member list (222px). The user panel floats ov
   avatar, the name (and LIVE while running), the project (on `#team-activity`) and the start time. A work log opens
   like a Discord thread: the header reads `# channel › agent`, the channel part links back to the list.
 - **Jump to**: Discord's quick switcher, from `Ctrl K` / `⌘K`, the title bar field, the plus next to direct messages
-  or "Message an agent". A 560px card 14vh from the top: a 46px input, then rows (icon or avatar, name, the full
+  A 560px card 14vh from the top: a 46px input, then rows (icon or avatar, name, the full
   name or "Working in …" muted on the right). Empty, it lists recent places; `#` filters to channels, `@` to people.
   Arrow keys move, Enter goes, Escape closes and returns focus.
 - **Member list**: grouped Working, Online, Standby with uppercase labels; the owner isn't listed. Standby rows are

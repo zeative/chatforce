@@ -3,7 +3,8 @@
 // Reads the agents' home folder (mounted read-only) and sends the owner's messages through the chat bridge outbox.
 //
 //   DATA_DIR      the agents' home, read-only (default /data): workspace/team.json, agents/, projects/
-//   OUTBOX_DIR    the chat bridge outbox, writable (default /outbox), read by tools/webchat.mjs
+//   OUTBOX_DIR    the chat bridge outbox, writable (default /outbox), read by tools/webchat.mjs: direct messages and
+//                 channel messages from the owner
 //   STATE_DIR     HQ's own small writable state, such as custom avatars (default /state)
 //   HQ_PASSWORD   login password (empty = every API call is refused)
 //   HQ_BRAND      product name shown in the title (default Chatforce)
@@ -28,11 +29,16 @@ const CONFIG = join(DATA, "workspace", "config.json");
 // team.json; layouts/karyawan.json is the older name of the same file.
 const TEAM = [join(DATA, "workspace", "team.json"), join(DATA, "workspace", "layouts", "karyawan.json")];
 const EDGES = join(AGENTS, "_edges.jsonl");
+const CHANNEL = join(AGENTS, "_channel.jsonl"); // channel messages: the owner's, the agents' replies, project channel posts
+const FILES = join(AGENTS, "_hq-files"); // files attached to channel messages
+const FILE_NAME = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\.[a-z0-9]{1,8})?$/;
 const RUNNING = join(AGENTS, "_running.json");
 const AVATARS = join(STATE, "avatars.json");
 const SESSION_DAYS = 7;
-const CHAT_PER_HOUR = 10;
-const CHAT_PER_DAY = 80;
+const CHAT_PER_HOUR = 10; // to one member in a direct message
+const CHANNEL_PER_HOUR = 20; // in one channel
+const CHAT_PER_DAY = 80; // everything together
+const MAX_MENTIONS = 5;
 
 // Interface text is English only for now.
 const MSG = {
@@ -48,6 +54,8 @@ const MSG = {
   noWebChat: (n) => `${n} doesn't take messages from the web.`,
   length: "A message must be 1–2000 characters.",
   hourLimit: `Limit of ${CHAT_PER_HOUR} messages per hour to this member reached.`,
+  channelHourLimit: `Limit of ${CHANNEL_PER_HOUR} messages per hour in this channel reached.`,
+  noChannel: "That channel doesn't take messages.",
   dayLimit: `Limit of ${CHAT_PER_DAY} messages per day reached.`,
   outbox: "The chat bridge outbox can't be written to.",
   badAvatar: "That avatar isn't valid.",
@@ -130,6 +138,12 @@ function meta() {
     company: process.env.HQ_COMPANY || c.company || brand,
     owner: process.env.HQ_OWNER || c.owner?.title || "Owner",
   };
+}
+
+// Who a channel message goes to when it mentions no one: config.json's lead, if that member is an agent.
+function lead() {
+  const k = String((readJSON(CONFIG) || {}).lead || "ceo");
+  return members().some((m) => m.key === k && m.agent) ? k : null;
 }
 
 function members() {
@@ -247,9 +261,45 @@ function edges() {
   edgeCache = { st, list };
   return list;
 }
+// _channel.jsonl: whole messages, or a reply streamed as { stream, delta } chunks closed by { stream, text }.
+let postCache = { st: null, list: [] };
+function posts() {
+  const st = stamp(CHANNEL);
+  if (postCache.st === st) return postCache.list;
+  const list = [];
+  const streams = new Map();
+  const files = (e) => (typeof e.file === "string" && FILE_NAME.test(e.file) ? { file: e.file, name: String(e.name ?? e.file).slice(0, 120) } : {});
+  for (const e of parseLines(readTail(CHANNEL, 1_500_000))) {
+    if (!e.at) continue;
+    const from = e.from === "founder" ? "owner" : String(e.from ?? "?");
+    const project = typeof e.project === "string" && SLUG.test(e.project) ? e.project : null;
+    if (e.stream) {
+      let m = streams.get(e.stream);
+      if (!m) {
+        m = { at: e.at, from, to: null, kind: "post", project, text: "" };
+        streams.set(e.stream, m);
+        list.push(m);
+      }
+      if (typeof e.text === "string") m.text = e.text.slice(0, 6000);
+      else if (m.text.length < 6000) m.text += String(e.delta ?? "");
+      continue;
+    }
+    const text = typeof e.text === "string" ? e.text.slice(0, 6000) : "";
+    const f = files(e);
+    if (!text && !f.file) continue;
+    const to = Array.isArray(e.to) ? e.to.filter((k) => typeof k === "string" && SLUG.test(k)).slice(0, MAX_MENTIONS) : null;
+    list.push({ at: e.at, from, to: to?.length ? to : null, kind: from === "system" ? "system" : "post", project, text, ...f });
+  }
+  postCache = { st, list };
+  return list;
+}
+// A channel shows the agents' messages to each other (edges) and the channel's own messages (posts), oldest first.
 function feed(project) {
-  const list = project ? edges().filter((e) => e.project === project) : edges();
-  return list.slice(-400);
+  const a = (project ? edges().filter((e) => e.project === project) : edges()).slice(-400);
+  const b = (project ? posts().filter((e) => e.project === project) : posts()).slice(-400);
+  const out = [];
+  for (let i = 0, j = 0; i < a.length || j < b.length; ) out.push(j >= b.length || (i < a.length && String(a[i].at) <= String(b[j].at)) ? a[i++] : b[j++]);
+  return out.slice(-400);
 }
 
 // Latest activity per channel, for unread markers: the team feed, each project's chat, and each agent's replies in a DM.
@@ -270,6 +320,12 @@ function activity() {
   let all = null;
   for (const e of edges()) {
     if (!e.at) continue;
+    if (!all || e.at > all) all = e.at;
+    if (e.project && (!projects[e.project] || e.at > projects[e.project])) projects[e.project] = e.at;
+  }
+  // The owner's own channel messages are never unread.
+  for (const e of posts()) {
+    if (e.from === "owner") continue;
     if (!all || e.at > all) all = e.at;
     if (e.project && (!projects[e.project] || e.at > projects[e.project])) projects[e.project] = e.at;
   }
@@ -455,8 +511,47 @@ for (const f of readdirSync(PUB, { recursive: true })) {
   } catch {}
 }
 
-const sent = new Map(); // key → [timestamps]
+const sent = new Map(); // member key or "#channel" → [timestamps]
 let sentDay = { day: "", n: 0 };
+// Rate limits for one message: per hour to one member or in one channel, and per day overall. Returns an error or null.
+function overLimit(bucket, perHour, hourMsg) {
+  const now = Date.now();
+  const list = (sent.get(bucket) || []).filter((t) => now - t < 3_600_000);
+  sent.set(bucket, list);
+  if (list.length >= perHour) return hourMsg;
+  const day = new Date(now).toISOString().slice(0, 10);
+  if (sentDay.day !== day) sentDay = { day, n: 0 };
+  if (sentDay.n >= CHAT_PER_DAY) return MSG.dayLimit;
+  return null;
+}
+function countSent(bucket) {
+  sent.get(bucket).push(Date.now());
+  sentDay.n++;
+}
+// Hand one message to the chat bridge: an atomic write into the outbox. Returns its id, or null when it can't be written.
+function drop(msg) {
+  const id = randomUUID();
+  const tmp = join(OUTBOX, `.${id}.tmp`);
+  try {
+    writeFileSync(tmp, JSON.stringify({ ...msg, at: new Date().toISOString() }), { mode: 0o660 });
+    renameSync(tmp, join(OUTBOX, `${id}.json`));
+    return id;
+  } catch {
+    try {
+      unlinkSync(tmp);
+    } catch {}
+    return null;
+  }
+}
+const sameOrigin = (req, url) => {
+  const origin = req.headers.get("origin");
+  try {
+    return !!origin && new URL(origin).host === url.host;
+  } catch {
+    return false;
+  }
+};
+const FILE_TYPES = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp" };
 
 async function api(req, url) {
   const path = url.pathname;
@@ -483,13 +578,13 @@ async function api(req, url) {
     const chats = members()
       .filter((x) => x.agent)
       .map((x) => stamp(chatFile(x.key)));
-    const v = Bun.hash([stamp(teamFile()), stamp(AVATARS), stamp(RUNNING), stamp(PROJECTS), stamp(OUTBOX), stamp(EDGES), ...chats, ...listDir(PROJECTS).map((s) => stamp(join(PROJECTS, s, "project.json")))].join("|")).toString(36);
-    return versioned(req, v, () => ({ members: members(), avatars: avatars(), running: running(), projects: projects(), bridge: bridgeStatus(), activity: activity() }));
+    const v = Bun.hash([stamp(teamFile()), stamp(CONFIG), stamp(AVATARS), stamp(RUNNING), stamp(PROJECTS), stamp(OUTBOX), stamp(EDGES), stamp(CHANNEL), ...chats, ...listDir(PROJECTS).map((s) => stamp(join(PROJECTS, s, "project.json")))].join("|")).toString(36);
+    return versioned(req, v, () => ({ members: members(), lead: lead(), avatars: avatars(), running: running(), projects: projects(), bridge: bridgeStatus(), activity: activity() }));
   }
   if (path === "/api/feed" && req.method === "GET") {
     const p = url.searchParams.get("project");
     if (p && !SLUG.test(p)) return json({ error: MSG.badProject }, 400);
-    return versioned(req, stamp(EDGES), () => feed(p));
+    return versioned(req, `${stamp(EDGES)}|${stamp(CHANNEL)}`, () => feed(p));
   }
   let m = path.match(/^\/api\/board\/([a-z0-9-]+)$/);
   if (m && req.method === "GET") {
@@ -518,8 +613,7 @@ async function api(req, url) {
   }
   m = path.match(/^\/api\/avatar\/([a-z0-9-]+)$/);
   if (m && (req.method === "PUT" || req.method === "DELETE")) {
-    const origin = req.headers.get("origin");
-    if (!origin || new URL(origin).host !== url.host) return json({ error: MSG.badOrigin }, 403);
+    if (!sameOrigin(req, url)) return json({ error: MSG.badOrigin }, 403);
     if (m[1] !== "owner" && !memberKeys().has(m[1])) return json({ error: MSG.noMember }, 404);
     let a = null;
     if (req.method === "PUT") {
@@ -539,34 +633,54 @@ async function api(req, url) {
       return versioned(req, `${stamp(f)}|${act}|${stamp(OUTBOX)}`, () => ({ messages: chatOf(m[1]), working: act, canChat: who.agent, bridge: bridgeStatus() }));
     }
     if (req.method === "POST") {
-      const origin = req.headers.get("origin");
-      if (!origin || new URL(origin).host !== url.host) return json({ error: MSG.badOrigin }, 403);
+      if (!sameOrigin(req, url)) return json({ error: MSG.badOrigin }, 403);
       if (!who.agent) return json({ error: MSG.noWebChat(who.name) }, 400);
       const body = await req.json().catch(() => null);
       const text = String(body?.text ?? "").trim();
       if (!text || text.length > 2000) return json({ error: MSG.length }, 400);
-      const now = Date.now();
-      const list = (sent.get(who.key) || []).filter((t) => now - t < 3_600_000);
-      if (list.length >= CHAT_PER_HOUR) return json({ error: MSG.hourLimit }, 429);
-      const day = new Date(now).toISOString().slice(0, 10);
-      if (sentDay.day !== day) sentDay = { day, n: 0 };
-      if (sentDay.n >= CHAT_PER_DAY) return json({ error: MSG.dayLimit }, 429);
-      const id = randomUUID();
-      const tmp = join(OUTBOX, `.${id}.tmp`);
-      try {
-        writeFileSync(tmp, JSON.stringify({ chatId: chatIdOf(who.key), to: who.key, text, at: new Date(now).toISOString() }), { mode: 0o660 });
-        renameSync(tmp, join(OUTBOX, `${id}.json`));
-      } catch {
-        try {
-          unlinkSync(tmp);
-        } catch {}
-        return json({ error: MSG.outbox }, 503);
-      }
-      list.push(now);
-      sent.set(who.key, list);
-      sentDay.n++;
+      const limit = overLimit(who.key, CHAT_PER_HOUR, MSG.hourLimit);
+      if (limit) return json({ error: limit }, 429);
+      const id = drop({ chatId: chatIdOf(who.key), to: who.key, text });
+      if (!id) return json({ error: MSG.outbox }, 503);
+      countSent(who.key);
       return json({ ok: true, id }, 202);
     }
+  }
+  // A message in a channel: a project's (project = its slug) or #team-activity (project = null). It goes to the agents
+  // it mentions, or to the lead; the bridge records it in _channel.jsonl and wakes them.
+  if (path === "/api/channel" && req.method === "POST") {
+    if (!sameOrigin(req, url)) return json({ error: MSG.badOrigin }, 403);
+    const body = await req.json().catch(() => null);
+    const project = body?.project == null ? null : String(body.project);
+    if (project !== null && !projects().some((p) => p.slug === project && p.status === "active")) return json({ error: MSG.noChannel }, 400);
+    const text = String(body?.text ?? "").trim();
+    if (!text || text.length > 2000) return json({ error: MSG.length }, 400);
+    const agents = new Set(members().filter((x) => x.agent).map((x) => x.key));
+    const to = [...new Set(Array.isArray(body?.to) ? body.to.map(String).filter((k) => agents.has(k)) : [])].slice(0, MAX_MENTIONS);
+    if (!to.length && !lead()) return json({ error: MSG.noChannel }, 400);
+    const bucket = `#${project ?? "team"}`;
+    const limit = overLimit(bucket, CHANNEL_PER_HOUR, MSG.channelHourLimit);
+    if (limit) return json({ error: limit }, 429);
+    const id = drop({ type: "channel", project, to, text });
+    if (!id) return json({ error: MSG.outbox }, 503);
+    countSent(bucket);
+    return json({ ok: true, id }, 202);
+  }
+  // A file attached to a channel message. Images show inline; anything else downloads.
+  m = path.match(/^\/api\/file\/([^/]+)$/);
+  if (m && req.method === "GET") {
+    if (!FILE_NAME.test(m[1])) return json({ error: MSG.notFound }, 404);
+    const f = Bun.file(join(FILES, m[1]));
+    if (!(await f.exists())) return json({ error: MSG.notFound }, 404);
+    const type = FILE_TYPES[extname(m[1])];
+    return new Response(f, {
+      headers: {
+        ...HEADERS,
+        "Content-Type": type ?? "application/octet-stream",
+        "Cache-Control": "private, max-age=86400, immutable",
+        ...(type ? {} : { "Content-Disposition": `attachment; filename="${m[1]}"` }),
+      },
+    });
   }
   return json({ error: MSG.notFound }, 404);
 }

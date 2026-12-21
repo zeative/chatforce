@@ -88,6 +88,7 @@ export function enqueue(job) {
 // The HQ feed draws who talked to whom. Queue files disappear once served, so keep a small log.
 function logEdge(job) {
   try {
+    if (job.edge === false) return; // HQ messages: the DM or channel already shows them
     const from = job.fromKey ?? (job.kind === "owner" ? "owner" : job.kind === "manager" || job.kind === "system" ? "manager" : null);
     if (!from || from === job.target) return;
     if (existsSync(EDGES) && statSync(EDGES).size > 1_000_000) writeFileSync(EDGES, readFileSync(EDGES, "utf8").slice(-200_000).replace(/^[^\n]*\n/, ""));

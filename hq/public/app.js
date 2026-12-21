@@ -49,6 +49,7 @@ const ICONS = {
   shuffle: '<path d="m18 14 4 4-4 4M18 2l4 4-4 4"/><path d="M2 18h2a4 4 0 0 0 3.3-1.7l5.4-7.6A4 4 0 0 1 16 7h6M2 6h2a4 4 0 0 1 3.6 2.2M22 18h-6a4 4 0 0 1-3.3-1.8l-.4-.4"/>',
   undo: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
   plus: '<path d="M5 12h14M12 5v14"/>',
+  file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
 };
 function icon(name, cls = "") {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -98,7 +99,7 @@ function applyMeta(m) {
 }
 
 // ---------- state ----------
-const S = { st: null, stV: null, route: null, chKey: null, chV: null, ch: null, open: new Set(), pending: {}, firstPaint: true, showAllDone: false, q: "", tag: null, newSince: null, offline: false };
+const S = { st: null, stV: null, route: null, chKey: null, chV: null, ch: null, open: new Set(), pending: {}, firstPaint: true, showAllDone: false, q: "", tag: null, newSince: null, newUntil: null, offline: false };
 const store = {
   get(k, d) {
     try {
@@ -888,6 +889,7 @@ function keepScroll(build) {
   const ta = chEl().querySelector("textarea");
   const draft = ta?.value;
   const focused = ta && document.activeElement === ta;
+  const sel = ta ? [ta.selectionStart, ta.selectionEnd] : null;
   build();
   if (S.enter) chEl().firstElementChild?.classList.add("enter"), (S.enter = false);
   if (ARR.key !== S.chKey) Object.assign(ARR, { key: S.chKey, ids: new Set() });
@@ -896,11 +898,15 @@ function keepScroll(build) {
   if (sc) sc.scrollTop = atBottom || S.firstPaint ? sc.scrollHeight : top;
   const li = chEl().querySelector(".forum, .page, .team");
   if (li && !S.firstPaint) li.scrollTop = top;
+  // The composer is the same node across repaints (see composer()); moving it drops the focus, so give it back.
   const nta = chEl().querySelector("textarea");
-  if (nta && draft != null) {
+  if (nta && nta !== ta && draft != null) {
     nta.value = draft;
     autosize(nta);
-    if (focused) nta.focus();
+  }
+  if (nta && focused) {
+    nta.focus({ preventScroll: true });
+    if (nta === ta) nta.setSelectionRange(...sel);
   }
   S.firstPaint = false;
 }
@@ -938,6 +944,11 @@ const newLine = () => el("div", { class: "new-line", role: "separator" }, el("sp
 const noResults = () => el("p", { class: "empty" }, el("b", {}, tr(L.noResults, { q: S.q.trim() })));
 const emptyState = (title) => el("p", { class: "empty" }, el("b", {}, title));
 const GROUP_MS = 7 * 60_000;
+// The NEW line marks what arrived while you were away. What lands while you watch, or after you write, is already read.
+const isNew = (e) => !S.q && !!S.newSince && e.at > S.newSince && (!S.newUntil || e.at <= S.newUntil);
+function freezeNew(list) {
+  if (S.firstPaint) S.newUntil = list[list.length - 1]?.at ?? new Date().toISOString();
+}
 const CLIP = 139; // _edges.jsonl cuts text at 140 characters
 
 // "Frontend Dev is working…", "A and B are working…", "3 agents are working…"
@@ -950,40 +961,116 @@ function typingLine(runs) {
   return [dots, el("b", {}, tr(L.nAgents, { n: names.length })), L.areWorking];
 }
 
+// A file attached to a channel message: an image shows inline, anything else is a download.
+const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
+function attachment(e) {
+  const url = `/api/file/${encodeURIComponent(e.file)}`;
+  if (!IMAGE.test(e.file)) return el("a", { class: "attach-file", href: url, download: e.name || "" }, icon("file", "ico-20"), el("span", {}, e.name || e.file));
+  const img = el("img", { src: url, alt: e.name || "", loading: "lazy", decoding: "async" });
+  // An image that loads late grows the channel; stay at the bottom if that is where the reader was.
+  img.addEventListener("load", () => {
+    const sc = img.closest(".scroller");
+    if (sc && sc.scrollHeight - sc.scrollTop - sc.clientHeight - img.offsetHeight < 80) sc.scrollTop = sc.scrollHeight;
+  });
+  return el("a", { class: "attach-img", href: url, target: "_blank", rel: "noopener", title: e.name || null }, img);
+}
+
+// A channel mixes two kinds of rows: what agents sent each other (edges: one line, cut at the source, led by who it woke)
+// and the channel's own messages (posts: the owner's, the agents' replies, what was said in the project's channel).
 function renderFeed(list, home) {
   const out = [];
   let prev = null;
   let day = null;
   let marked = false;
   for (const e of list) {
-    const id = `${e.at}|${e.from}|${e.to}|${String(e.text ?? "").slice(0, 48)}`;
-    if (!matches(e.text, member(e.from).name, e.to && member(e.to).name, e.project)) {
+    const post = e.kind === "post" || e.pending;
+    const own = post && isOwner(e.from);
+    const to = Array.isArray(e.to) ? e.to : e.to ? [e.to] : [];
+    // The owner's own message keeps one identity from "sending" to "sent", so it animates once.
+    const id = own ? `own|${e.text}` : `${e.at}|${e.from}|${to.join(",")}|${String(e.text ?? "").slice(0, 48)}`;
+    if (!matches(e.text, member(e.from).name, ...to.map((k) => member(k).name), e.project, e.name)) {
       arrived(id);
       continue;
     }
     const [dv, nd] = dayRow(e.at, day);
     day = nd;
     if (dv) out.push(dv), (prev = null);
-    if (!marked && !S.q && S.newSince && e.at > S.newSince) out.push(newLine()), (marked = true), (prev = null);
+    if (e.kind === "system") {
+      out.push(sysRow("message", "grey", e.at, e.text));
+      prev = null;
+      continue;
+    }
+    if (!marked && isNew(e) && !own) out.push(newLine()), (marked = true), (prev = null);
     const t = new Date(e.at).getTime();
     const head = !(prev && prev.from === e.from && (!home || prev.project === e.project) && t - prev.t < GROUP_MS);
     const raw = String(e.text ?? "");
+    // Who a message went to leads it, unless the text already @mentions them.
+    const lead = (post ? to.filter((k) => !new RegExp(`@${k}\\b`).test(raw)) : to).map((k) => [mention(k, e.kind === "wake"), " "]);
     out.push(
       msgRow({
         key: e.from,
         at: e.at,
         head,
         id,
+        cls: e.pending ? "partial" : "",
         extra: home && e.project ? el("span", { class: "where" }, el("a", { href: project(e.project) ? href(e.project, "chat") : "#/hq" }, `#${e.project}`)) : null,
-        body: el("div", { class: "txt" }, e.to ? [mention(e.to, e.kind === "wake"), " "] : null, el("span", { html: md(stripSelf(e.from, raw)) }), raw.length >= CLIP ? el("span", { class: "clip", title: L.clipped }, "…") : null),
+        body: [
+          raw ? el("div", { class: "txt" }, lead, el("span", { html: md(post ? raw : stripSelf(e.from, raw)) }), !post && raw.length >= CLIP ? el("span", { class: "clip", title: L.clipped }, "…") : null) : null,
+          e.file ? attachment(e) : null,
+        ],
       }),
     );
     prev = { ...e, t };
   }
   return out;
 }
+const chanKey = (slug) => `#${slug ?? "team"}`;
+const chanName = (slug) => slug ?? L.ch.activity;
+// The agents a message @mentions, in the order written.
+const mentionsIn = (text) =>
+  [...new Set([...text.matchAll(/(?:^|[^\w/])@([a-z][a-z0-9-]{0,40})\b/g)].map((m) => m[1]))].filter((k) => dmMembers().some((x) => x.key === k)).slice(0, 5);
+// What the bridge hasn't been able to deliver yet, as a note above the composer.
+function bridgeNote(b) {
+  if (!b || b.ok) return null;
+  return el("p", { class: `note ${b.reason === "outbox" ? "err" : ""}` }, b.reason === "outbox" ? L.outboxErr : tr(L.bridgeIdle, { n: b.pending ?? 0 }));
+}
+function sendError() {
+  const err = S.sendError ? el("p", { class: "note err", role: "alert" }, S.sendError) : null;
+  S.sendError = null;
+  return err;
+}
+async function sendToChannel(slug, text, ta) {
+  const to = mentionsIn(text);
+  if (!to.length && !S.st?.lead) {
+    ta.value = text;
+    autosize(ta);
+    S.sendError = L.needMention;
+    return paintChannel();
+  }
+  const ck = chanKey(slug);
+  S.newSince = null;
+  const p = { from: "owner", kind: "post", text, to: to.length ? to : [S.st.lead], project: slug, at: new Date().toISOString() };
+  (S.pending[ck] ||= []).push(p);
+  paintChannel();
+  try {
+    await api("/api/channel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ project: slug, text, to }) });
+  } catch (err) {
+    S.pending[ck] = (S.pending[ck] || []).filter((x) => x !== p);
+    if (!ta.value) ta.value = text;
+    autosize(ta);
+    S.sendError = err.message;
+    paintChannel();
+  }
+  S.chV = null;
+  loadChannel();
+}
 function viewFeed(data, slug) {
-  const rows = renderFeed(data, !slug);
+  freezeNew(data);
+  const ck = chanKey(slug);
+  // A message just sent shows at once, dimmed, until the bridge has recorded it.
+  const pend = (S.pending[ck] || []).filter((p) => !data.some((x) => x.kind === "post" && isOwner(x.from) && x.text === p.text && new Date(x.at) >= new Date(p.at) - 5000));
+  S.pending[ck] = pend;
+  const rows = renderFeed([...data, ...pend.map((p) => ({ ...p, pending: true }))], !slug);
   // The top of a channel names what it covers in full: the project's own name, or the company.
   const intro = welcome(el("span", { class: "welcome-ico" }, icon("hash")), slug ? (project(slug)?.name ?? slug) : META.company);
   keepScroll(() =>
@@ -998,12 +1085,20 @@ function viewFeed(data, slug) {
       el(
         "div",
         { class: "foot" },
-        el("div", { class: "composer locked" }, icon("lock", "ico-14"), el("span", {}, L.readOnly), el("span", { class: "sep", "aria-hidden": "true" }, "·"), el("button", { type: "button", class: "link-btn", onclick: (e) => openJump("@", e.currentTarget) }, L.readOnlyLink)),
+        pend.length ? bridgeNote(S.st?.bridge) : null,
+        sendError(),
+        composer({
+          key: ck,
+          mentions: true,
+          placeholder: tr(L.messageChannel, { name: chanName(slug) }),
+          label: tr(L.messageChannel, { name: chanName(slug) }),
+          onSend: (text, ta) => sendToChannel(slug, text, ta),
+        }),
         el("div", { class: "typing", "aria-live": "polite" }, typingLine(slug ? liveIn(slug) : S.st?.running || [])),
       ),
     ),
   );
-  const last = data[data.length - 1]?.at;
+  const last = [...data].reverse().find((x) => !isOwner(x.from))?.at;
   if (!document.hidden && markSeen(feedKey(slug), last)) renderSidebar();
 }
 
@@ -1299,14 +1394,124 @@ function viewRun(d) {
   );
 }
 
-// ---------- direct messages ----------
+// ---------- composer ----------
 function autosize(ta) {
   ta.style.height = "auto";
   ta.style.height = `${Math.min(ta.scrollHeight, window.innerHeight * 0.4)}px`;
 }
+// One composer per conversation, kept across repaints so the caret and an open @ list survive new messages.
+// A draft stays with its conversation when you switch away and back, as in Discord.
+const COMP = { key: null, node: null, ta: null, btn: null, opts: null, drafts: new Map() };
+function composer(opts) {
+  if (COMP.key !== opts.key || !COMP.node) {
+    if (COMP.ta) COMP.drafts.set(COMP.key, COMP.ta.value);
+    const ta = el("textarea", { rows: 1, maxlength: 2000 });
+    const btn = el("button", { class: "send", type: "submit", "aria-label": L.send, title: L.send }, icon("send", "ico-20"));
+    const picker = opts.mentions ? mentionPicker(ta) : null;
+    const send = () => {
+      const text = ta.value.trim();
+      if (!text || COMP.opts.disabled) return;
+      ta.value = "";
+      autosize(ta);
+      picker?.close();
+      COMP.opts.onSend(text, ta);
+    };
+    ta.addEventListener("input", () => autosize(ta));
+    ta.addEventListener("keydown", (e) => {
+      if (picker?.keydown(e)) return;
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        send();
+      }
+    });
+    const form = el("form", { class: "composer", onsubmit: (e) => (e.preventDefault(), send()) }, ta, btn);
+    Object.assign(COMP, { key: opts.key, ta, btn, node: el("div", { class: "composer-wrap" }, picker?.box, form) });
+    ta.value = COMP.drafts.get(opts.key) ?? "";
+    requestAnimationFrame(() => autosize(ta));
+  }
+  COMP.opts = opts;
+  COMP.ta.placeholder = opts.placeholder;
+  COMP.ta.disabled = !!opts.disabled;
+  COMP.ta.setAttribute("aria-label", opts.label);
+  COMP.btn.disabled = !!opts.disabled;
+  return COMP.node;
+}
+// Typing @ opens a list of the agents to mention; ↑ ↓ choose, Enter or Tab inserts, Esc closes.
+function mentionPicker(ta) {
+  const box = el("div", { class: "mention-pop", role: "listbox", "aria-label": L.mentionHeading, hidden: true });
+  const st = { items: [], i: 0, from: 0, to: 0 };
+  const close = () => {
+    box.hidden = true;
+    st.items = [];
+  };
+  const choose = (i) => {
+    const m = st.items[i];
+    if (!m) return;
+    ta.setRangeText(`@${m.key} `, st.from, st.to, "end");
+    close();
+    autosize(ta);
+    ta.focus();
+  };
+  const paint = () =>
+    fill(
+      box,
+      el("div", { class: "jump-h" }, L.mentionHeading),
+      st.items.map((m, i) =>
+        el(
+          "div",
+          {
+            class: "mention-row",
+            role: "option",
+            "aria-selected": i === st.i ? "true" : "false",
+            onmousedown: (e) => (e.preventDefault(), choose(i)),
+            onmousemove: () => st.i !== i && ((st.i = i), paint()),
+          },
+          avatar(m.key, 20),
+          el("span", { class: "mention-name" }, m.name),
+          el("span", { class: "mention-key" }, `@${m.key}`),
+        ),
+      ),
+    );
+  const update = () => {
+    const caret = ta.selectionStart;
+    const m = caret === ta.selectionEnd ? ta.value.slice(0, caret).match(/(?:^|\s)@([a-z0-9-]{0,20})$/i) : null;
+    if (!m) return close();
+    const q = m[1].toLowerCase();
+    const rank = (x) => (x.key.startsWith(q) || x.name.toLowerCase().startsWith(q) ? 0 : x.key.includes(q) || x.name.toLowerCase().includes(q) ? 1 : 2);
+    const list = dmMembers()
+      .filter((x) => rank(x) < 2)
+      .sort((a, b) => rank(a) - rank(b))
+      .slice(0, 8);
+    if (!list.length) return close();
+    const keep = st.items[st.i]?.key;
+    Object.assign(st, { items: list, i: Math.max(0, list.findIndex((x) => x.key === keep)), from: caret - m[1].length - 1, to: caret });
+    box.hidden = false;
+    paint();
+  };
+  ta.addEventListener("input", update);
+  ta.addEventListener("click", update);
+  ta.addEventListener("keyup", (e) => ["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key) && update());
+  ta.addEventListener("focusout", () => requestAnimationFrame(() => document.activeElement !== ta && close()));
+  return {
+    box,
+    close,
+    keydown(e) {
+      if (box.hidden || !st.items.length || e.isComposing) return false;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") st.i = (st.i + (e.key === "ArrowDown" ? 1 : -1) + st.items.length) % st.items.length, paint();
+      else if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") choose(st.i);
+      else if (e.key === "Escape") e.stopPropagation(), close();
+      else return false;
+      e.preventDefault();
+      return true;
+    },
+  };
+}
+
+// ---------- direct messages ----------
 function viewDM(d, key) {
   const m = member(key);
   const msgs = d.messages.slice();
+  freezeNew(msgs);
   const pend = (S.pending[key] || []).filter((p) => !msgs.some((x) => isOwner(x.from) && x.text === p.text && new Date(x.at) >= new Date(p.at) - 5000));
   S.pending[key] = pend;
   const out = [];
@@ -1328,24 +1533,15 @@ function viewDM(d, key) {
       prev = null;
       continue;
     }
-    if (!marked && !S.q && S.newSince && !isOwner(e.from) && e.at > S.newSince) out.push(newLine()), (marked = true), (prev = null);
+    if (!marked && isNew(e) && !isOwner(e.from)) out.push(newLine()), (marked = true), (prev = null);
     const t = new Date(e.at).getTime();
     const head = !(prev && prev.from === e.from && t - prev.t < GROUP_MS);
     out.push(msgRow({ key: e.from, at: e.at, head, id, cls: e.pending ? "partial" : "", body: el("div", { class: "txt", html: md(e.text) }) }));
     prev = { from: e.from, t };
   }
-  const note = !d.canChat
-    ? el("p", { class: "note" }, tr(L.noWebChat, { name: m.name }))
-    : !d.bridge?.ok
-      ? el("p", { class: `note ${d.bridge?.reason === "outbox" ? "err" : ""}` }, d.bridge?.reason === "outbox" ? L.outboxErr : tr(L.bridgeIdle, { n: d.bridge?.pending ?? 0 }))
-      : null;
-  const ta = el("textarea", { rows: 1, placeholder: d.canChat ? tr(L.messageTo, { name: m.name }) : L.dmUnavailable, maxlength: 2000, disabled: !d.canChat, "aria-label": tr(L.messageFor, { name: m.name }) });
-  ta.addEventListener("input", () => autosize(ta));
-  const send = async () => {
-    const text = ta.value.trim();
-    if (!text) return;
-    ta.value = "";
-    autosize(ta);
+  const note = !d.canChat ? el("p", { class: "note" }, tr(L.noWebChat, { name: m.name })) : bridgeNote(d.bridge);
+  const send = async (text, ta) => {
+    S.newSince = null;
     const p = { from: "owner", text, at: new Date().toISOString() };
     (S.pending[key] ||= []).push(p);
     S.chV = null;
@@ -1353,19 +1549,12 @@ function viewDM(d, key) {
       await api(`/api/dm/${key}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
     } catch (err) {
       S.pending[key] = (S.pending[key] || []).filter((x) => x !== p);
-      ta.value = text;
-      S.dmError = err.message;
+      if (!ta.value) ta.value = text;
+      autosize(ta);
+      S.sendError = err.message;
     }
     loadChannel();
   };
-  ta.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
-      e.preventDefault();
-      send();
-    }
-  });
-  const err = S.dmError ? el("p", { class: "note err", role: "alert" }, S.dmError) : null;
-  S.dmError = null;
   const run = runningOf(key)[0];
   keepScroll(() =>
     fill(
@@ -1379,19 +1568,14 @@ function viewDM(d, key) {
         "div",
         { class: "foot" },
         note,
-        err,
-        el(
-          "form",
-          {
-            class: "composer",
-            onsubmit: (e) => {
-              e.preventDefault();
-              send();
-            },
-          },
-          ta,
-          el("button", { class: "send", type: "submit", "aria-label": L.send, title: L.send, disabled: !d.canChat }, icon("send", "ico-20")),
-        ),
+        sendError(),
+        composer({
+          key: dmKey(key),
+          disabled: !d.canChat,
+          placeholder: d.canChat ? tr(L.messageTo, { name: m.name }) : L.dmUnavailable,
+          label: tr(L.messageFor, { name: m.name }),
+          onSend: send,
+        }),
         el(
           "div",
           { class: "typing", "aria-live": "polite" },
@@ -1455,6 +1639,7 @@ async function loadChannel() {
       S.enter = true;
       const sk = seenKeyOfRoute();
       S.newSince = sk ? seenAt(sk) : null;
+      S.newUntil = null;
       fill(chEl(), skeleton());
     }
     if (!ep) {

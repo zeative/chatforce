@@ -67,8 +67,9 @@ window.I18N = {
     // channels
     noMessages: "No messages yet",
     noResults: ({ q }) => `No results for “${q}”`,
-    readOnly: "Read-only channel",
-    readOnlyLink: "Message an agent",
+    messageChannel: ({ name }) => `Message #${name}`,
+    mentionHeading: "Agents",
+    needMention: "Mention an agent with @ so someone gets this message.",
     isWorking: " is working…",
     areWorking: " are working…",
     and: " and ",
@@ -114,7 +115,7 @@ window.I18N = {
     // direct messages
     noWebChat: ({ name }) => `${name} doesn't take messages from the web yet.`,
     outboxErr: "Can't send: the HQ server can't write to the chat bridge outbox.",
-    bridgeIdle: ({ n }) => `The chat bridge hasn't picked up messages yet (${n} waiting). Start the webchat service so they get delivered.`,
+    bridgeIdle: ({ n }) => `The chat bridge hasn't picked up ${n === 1 ? "this message" : `${n} messages`} yet. They go out once the webchat service is running.`,
     messageTo: ({ name }) => `Message @${name}`,
     dmUnavailable: "Direct messages unavailable",
     messageFor: ({ name }) => `Message for ${name}`,

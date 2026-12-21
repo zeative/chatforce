@@ -25,7 +25,8 @@ HQ is where the owner watches the agent team work without reading raw logs. Four
 1. See who is working on what right now (which agent is running, in which project, since when).
 2. Read the conversation between agents (orders, reports, blockers).
 3. See each project's task board, blocked tasks first.
-4. Message an agent directly.
+4. Talk to the team: write in a project's channel or `#team-activity` (to the lead, or to whoever is @mentioned), or
+   message one agent directly.
 
 Success: within a few seconds the owner knows the team's state and what needs a decision.
 
@@ -37,8 +38,12 @@ model's text, the tools it called and their results) next to the team's conversa
 ## Operating Context
 
 - Real data from the agent system, read-only: `workspace/team.json`, `agents/_running.json`, `agents/_edges.jsonl`,
-  `agents/<key>/live/*.jsonl`, `projects/<slug>/project.json`, web chat `agents/<key>/chat/*.jsonl`.
-- The owner's messages go out through the chat bridge outbox (`tools/webchat.mjs`).
+  `agents/<key>/live/*.jsonl`, `projects/<slug>/project.json`, direct messages `agents/<key>/chat/*.jsonl`, channel
+  messages `agents/_channel.jsonl` with their files in `agents/_hq-files/`.
+- The owner's messages, direct and in channels, go out through the chat bridge outbox (`tools/webchat.mjs`).
+- Moving off Discord, step by step (owner, 2026-12-21: "kalau kita switch ke website langsung, gue udah enggak pernah
+  buka Discord juga oke... pelan-pelan dulu aja"). Discord keeps working meanwhile: what agents say in a project's
+  Discord channel is copied into that project's channel in HQ, and what the owner writes in HQ is answered in HQ.
 - The only other thing HQ writes is its own state: custom avatar looks in `STATE_DIR/avatars.json`.
 - Interface language: English only, written as native English (owner, 2026-12-21: "English first... semuanya English native aja dulu"). The Indonesian strings were removed; `HQ_LANG` no longer exists.
 
