@@ -131,10 +131,13 @@ header (40px), the channel and the member list (222px). The user panel floats ov
   same phrase shows under the name in the member list, on the Team page and in the tooltip of the at-work row.
 - **Thinking**: right after the owner writes to an agent that isn't running yet, a placeholder message with
   the agent's avatar and a shimmering "Thinking…" holds the place of the answer, for up to 90 seconds.
-- **Streaming**: a reply that arrives (in pieces or whole, while its channel is open) is let out a word at a time
-  over about a second, the way Claude's apps show it: each word fades in out of a 3px blur over 0.56s, so the text
-  settles rather than ticks out letter by letter. A pulsing accent dot ends it until the reply is complete. A work
-  log streams its newest text the same way.
+- **Streaming**: only text an agent is writing live streams (a reply marked live, or the text being written in a
+  work log). Each piece that arrives is let out a word at a time over about a second, the way Claude's apps show
+  it: each word fades in out of a 3px blur over 0.56s, so the text settles rather than ticks out letter by letter. A
+  pulsing accent dot ends it until the reply is complete. A message that arrives whole (a Discord answer in
+  #commands, a finished reply, a work log step) just appears with the message's own entrance, never typed out.
+- **At work**: under a working agent's name (member list, Team page, task cards) a small green terminal icon leads
+  the shimmering step phrase.
 - **Activity**: in a direct message, the tool calls between two replies fold into one row, "Ran 2 commands, read 3
   files · 5 steps". While steps are still running it shows the current one, shimmering. Opening it lists each step
   (name, what it was for or its input, and a check, a cross or a spinner); the steps fade in 24ms apart.

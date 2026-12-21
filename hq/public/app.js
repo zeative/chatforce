@@ -25,6 +25,7 @@ const ICONS = {
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   forum: '<path d="M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z"/><path d="M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1"/>',
   thread: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M13 8H7M17 12H7"/>',
+  terminal: '<path d="m4 17 6-6-6-6M12 19h8"/>',
   volume: '<path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6a1.4 1.4 0 0 1-1 .4H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"/><path d="M16 9a5 5 0 0 1 0 6M19.4 18.4a9 9 0 0 0 0-12.8"/>',
   users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
@@ -704,7 +705,7 @@ function personRow(m, line, dim) {
       "span",
       { class: "mrow-text" },
       el("span", { class: "mrow-name" }, el("span", {}, m.name)),
-      line ?? (run ? el("span", { class: "mrow-act", "data-tip": tr(L.live.inProject, { p: run.project, when: fmtSince(run.since) }) }, icon("volume", "ico-12"), shimmer(stepPhrase(run.step))) : null),
+      line ?? (run ? el("span", { class: "mrow-act", "data-tip": tr(L.live.inProject, { p: run.project, when: fmtSince(run.since) }) }, icon("terminal", "ico-12"), shimmer(stepPhrase(run.step))) : null),
     ),
   );
 }
@@ -747,7 +748,7 @@ function renderMembers() {
       working.length,
       working.map((m) => {
         const x = here.get(m.key);
-        return personRow(m, el("span", { class: "mrow-act", "data-tip": tr(L.startedAt, { when: fmtSince(x.since) }) }, icon("volume", "ico-12"), shimmer(stepPhrase(x.step))));
+        return personRow(m, el("span", { class: "mrow-act", "data-tip": tr(L.startedAt, { when: fmtSince(x.since) }) }, icon("terminal", "ico-12"), shimmer(stepPhrase(x.step))));
       }),
     ),
     group(L.mg.involved, involved.length, involved.map((m) => personRow(m, null, true))),
@@ -1432,8 +1433,8 @@ function renderFeed(list, home, slug) {
     const agent = !isOwner(e.from) && e.from !== "system";
     // Who a message went to leads it, unless the text already @mentions them or it replies to them.
     const lead = (post ? to.filter((k) => !new RegExp(`@${k}\\b`).test(raw) && k !== rq?.key) : to).map((k) => [mention(k, e.kind === "wake"), " "]);
-    // An agent's channel reply types out as it is written.
-    const typed = post && agent && !lead.length && raw && (e.live || (fresh && !S.firstPaint) || revealing(id));
+    // An agent's channel reply streams only while the agent is writing it live; a reply that arrives whole just appears.
+    const typed = post && agent && !lead.length && raw && (e.live || revealing(id));
     const text = post ? raw : stripSelf(e.from, raw);
     out.push(
       msgRow({
@@ -1624,8 +1625,6 @@ function renderCommands(list) {
     const t = new Date(e.at).getTime();
     const head = !!e.reply || !(prev && prev.from === e.from && prev.name === name && prev.via === e.via && t - prev.t < GROUP_MS);
     const fresh = arrived(id);
-    // A new answer settles in word by word, as everywhere else in HQ.
-    const typed = !own && !sys && !!e.text && !e.pending && ((fresh && !S.firstPaint) || revealing(id));
     const via = own && VIA[e.via] ? el("span", { class: "via", "data-tip": tr(L.commands.viaTip, { where: VIA[e.via] }) }, VIA[e.via]) : null;
     const row = msgRow({
       key: sys ? "system" : e.from,
@@ -1637,11 +1636,8 @@ function renderCommands(list) {
       cls: `${e.pending ? "partial" : ""} ${fresh && S.thinking.has(e.from) ? "calm" : ""}`,
       extra: via,
       body: [
-        typed
-          ? streamed(id, e.text, { fresh })
-          : e.text
-            ? el("div", { class: "txt" }, el("span", { html: md(e.text) }), e.edited ? el("span", { class: "edited" }, ` ${L.commands.edited}`) : null)
-            : null,
+        // Answers here come whole from Discord, so they just appear: text streams only while an agent writes live.
+        e.text ? el("div", { class: "txt" }, el("span", { html: md(e.text) }), e.edited ? el("span", { class: "edited" }, ` ${L.commands.edited}`) : null) : null,
         attachedOf(e, { key: sys ? "system" : e.from, name, at: e.at }),
         e.local ? el("p", { class: "msg-note" }, icon("x", "ico-14"), L.commands.notSent) : null,
       ],
@@ -1744,7 +1740,7 @@ function post(t, slug) {
       { class: "post-foot" },
       el("span", { class: "owner-link", "data-key": t.owner, role: "button", tabindex: "0" }, avatar(t.owner, 16), member(t.owner).name),
       t.deps.length && !done ? [el("span", { class: "sep" }, "•"), el("span", {}, tr(L.waitingFor, { list: t.deps.map((x) => `#${x}`).join(", ") }))] : null,
-      working ? [el("span", { class: "sep" }, "•"), el("span", { class: "live-now" }, icon("volume", "ico-12"), L.workingOnIt)] : null,
+      working ? [el("span", { class: "sep" }, "•"), el("span", { class: "live-now" }, icon("terminal", "ico-12"), L.workingOnIt)] : null,
       t.updated ? [el("span", { class: "sep" }, "•"), el("span", { "data-tip": fullDate(t.updated) }, ago(t.updated))] : null,
     ),
   );
@@ -1998,8 +1994,10 @@ function viewRun(d) {
     } else if (it.t === "text") {
       const id = `t${idx}`;
       const fresh = arrived(id);
-      const seed = fresh && was && it.text.startsWith(was.text.slice(0, 40)) ? was.shown : 0;
-      const typed = (fresh && !S.firstPaint) || revealing(id);
+      // Only text that was streaming live carries on streaming; a step that arrives whole just appears.
+      const cont = fresh && !!was && it.text.startsWith(was.text.slice(0, 40));
+      const seed = cont ? was.shown : 0;
+      const typed = cont || revealing(id);
       out.push(msgRow({ key: agent, at: lastAt, head: !open, fresh: fresh && !seed, body: typed ? streamed(id, it.text, { fresh, seed }) : el("div", { class: "txt", html: md(it.text) }), data: { text: it.text } }));
       open = true;
     } else if (it.t === "tool") {
@@ -2451,7 +2449,7 @@ function viewDM(d, key) {
     const rq = isOwner(e.from) ? parseReply(String(e.text)) : null;
     const text = rq ? rq.body : String(e.text);
     const fresh = arrived(id);
-    const typed = !isOwner(e.from) && (e.live || (!!text && ((fresh && !S.firstPaint) || revealing(id))));
+    const typed = !isOwner(e.from) && (e.live || (!!text && revealing(id)));
     out.push(
       msgRow({
         key: e.from,
@@ -2788,9 +2786,10 @@ setInterval(() => {
 }, 1000);
 
 // ---------- streaming text ----------
-// A reply shows as it is written, the way Claude's apps show it: text arrives a word at a time and each word fades in
-// out of a slight blur, so the reply settles into place instead of ticking out letter by letter. What arrives at once
-// (a few chunks, or a whole reply) is let out over about a second. With reduced motion the text simply appears.
+// Only text an agent is writing live streams; a message that arrives whole just appears. Live text shows the way
+// Claude's apps show it: it arrives a word at a time and each word fades in out of a slight blur, so the reply settles
+// into place instead of ticking out letter by letter. What arrives at once (a few chunks) is let out over about a
+// second. With reduced motion the text simply appears.
 const REVEAL = new Map(); // message id → { shown, text, live, node, raf, len, waves }
 const FADE_MS = 560;
 function streamed(id, text, { live = false, fresh = false, seed = 0 } = {}) {
