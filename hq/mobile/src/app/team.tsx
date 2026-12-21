@@ -5,7 +5,8 @@ import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { Segmented } from '@/components/segmented';
 import { Avatar, Icon, Row, Section, Shimmer, T, tap } from '@/components/ui';
-import { agents, people, type PersonId } from '@/data';
+import type { PersonId, World } from '@/data';
+import { useWorld } from '@/store';
 import { C } from '@/theme';
 
 type Node = { id: PersonId; depth: number; last: boolean; on: boolean; trunkIn: boolean; trunkOut: boolean };
@@ -14,9 +15,9 @@ const AV = 32;
 const STEP = 34;
 
 // Who leads whom, as a tree. The path from you to anyone at work glows green, like the web's graph.
-function tree(): Node[] {
+function tree({ people }: World): Node[] {
   const out: Node[] = [];
-  const kids = (id: PersonId) => (Object.keys(people) as PersonId[]).filter((k) => people[k].parent === id);
+  const kids = (id: PersonId) => Object.keys(people).filter((k) => people[k].parent === id && !people[k].gone);
   const busy = (id: PersonId): boolean => !!people[id].live || kids(id).some(busy);
   const walk = (id: PersonId, depth: number) => {
     const ks = kids(id);
@@ -52,7 +53,9 @@ export default function Team() {
 }
 
 function Graph() {
-  const nodes = tree();
+  const world = useWorld();
+  const { people } = world;
+  const nodes = tree(world);
   return (
     <Animated.View entering={FadeIn.duration(180)}>
       {nodes.map((n) => {
@@ -79,7 +82,7 @@ function Graph() {
                 </View>
                 {live ? (
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                    <Icon name="apple.terminal" size={11} color={C.green} />
+                    <Icon name={p.live!.icon} size={11} color={C.green} />
                     <Shimmer size={13} style={{ flex: 1 }}>{p.live!.step}</Shimmer>
                   </View>
                 ) : (
@@ -96,8 +99,9 @@ function Graph() {
 const LINE = '#45464d';
 
 function List() {
-  const atWork = agents.filter((a) => people[a].live);
-  const standby = agents.filter((a) => !people[a].live);
+  const { agents, people } = useWorld();
+  const atWork = agents.filter((a) => people[a]?.live);
+  const standby = agents.filter((a) => people[a] && !people[a].live);
   const group = (ids: PersonId[]) => (
     <View style={st.group}>
       {ids.map((id, i) => {
@@ -107,7 +111,7 @@ function List() {
             <Avatar id={id} size={36} status={!!p.live} ringColor={C.surface} />
             <View style={{ flex: 1, minWidth: 0 }}>
               <T w="semibold" size={16} lh={20} color={C.text}>{p.name}</T>
-              {p.live ? <Shimmer size={13}>{`${p.live.step} · #${p.live.channel}`}</Shimmer> : <T size={13} lh={17} color={C.muted}>{p.role}</T>}
+              {p.live ? <Shimmer size={13}>{`${p.live.step} · #${p.live.channel}`}</Shimmer> : <T size={13} lh={17} color={C.muted} numberOfLines={1}>{p.role}</T>}
             </View>
             <Icon name="chevron.right" size={12} color={C.dim} weight="semibold" />
           </Row>
@@ -118,7 +122,7 @@ function List() {
   return (
     <Animated.View entering={FadeIn.duration(180)}>
       <Section>{`At work · ${atWork.length}`}</Section>
-      {group(atWork)}
+      {atWork.length ? group(atWork) : <T size={14} lh={19} color={C.muted} style={{ paddingHorizontal: 20 }}>Nobody is working right now.</T>}
       <Section style={{ paddingTop: 22 }}>{`Standby · ${standby.length}`}</Section>
       {group(standby)}
     </Animated.View>

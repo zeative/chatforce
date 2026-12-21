@@ -6,8 +6,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Shot } from '@/components/message';
 import { Avatar, Icon, T, tap } from '@/components/ui';
-import { people } from '@/data';
-import { useStore } from '@/store';
+import type { Src } from '@/data';
+import { dayOf } from '@/hq/map';
+import { personOf, useStore } from '@/store';
 
 // Same as the web's viewer: who and when top left, share and close top right. Swipe across, pinch to zoom.
 export default function Viewer() {
@@ -18,14 +19,15 @@ export default function Viewer() {
   const m = (messages[thread] ?? []).find((x) => x.id === id);
   const [at, setAt] = useState(Number(i) || 0);
   if (!m) return null;
-  const pages: ({ kind: 'shot'; v: 'dark-a' | 'dark-b' | 'light' } | { kind: 'photo'; uri: string })[] = [
+  const pages: ({ kind: 'shot'; v: 'dark-a' | 'dark-b' | 'light' } | { kind: 'photo'; src: Src })[] = [
     ...(m.images ?? []).map((v) => ({ kind: 'shot' as const, v })),
-    ...(m.photos ?? []).map((uri) => ({ kind: 'photo' as const, uri })),
+    ...(m.photos ?? []).map((src) => ({ kind: 'photo' as const, src })),
   ];
   const share = () => {
     tap();
     const p = pages[at];
-    Share.share(p.kind === 'photo' ? { url: p.uri } : { message: m.text });
+    // A photo on the server needs the session to load, so a share hands over the words instead.
+    Share.share(p.kind === 'photo' && typeof p.src === 'string' ? { url: p.src } : { message: m.text || 'Photo' });
   };
   return (
     <View style={{ flex: 1, backgroundColor: '#000' }}>
@@ -37,15 +39,15 @@ export default function Viewer() {
         onMomentumScrollEnd={(e) => setAt(Math.round(e.nativeEvent.contentOffset.x / width))}>
         {pages.map((p, k) => (
           <ScrollView key={k} style={{ width, height }} maximumZoomScale={3} minimumZoomScale={1} centerContent bouncesZoom showsVerticalScrollIndicator={false} showsHorizontalScrollIndicator={false} contentContainerStyle={{ width, height, alignItems: 'center', justifyContent: 'center' }}>
-            {p.kind === 'shot' ? <Shot kind={p.v} w={width - 24} h={p.v === 'light' ? (width - 24) * 1.4 : (width - 24) * 0.84} /> : <Image source={{ uri: p.uri }} style={{ width, height: height * 0.8 }} contentFit="contain" />}
+            {p.kind === 'shot' ? <Shot kind={p.v} w={width - 24} h={p.v === 'light' ? (width - 24) * 1.4 : (width - 24) * 0.84} /> : <Image source={typeof p.src === 'string' ? { uri: p.src } : p.src} style={{ width, height: height * 0.8 }} contentFit="contain" />}
           </ScrollView>
         ))}
       </ScrollView>
       <View style={[st.top, { paddingTop: insets.top + 6 }]}>
         <Avatar id={m.author} size={34} />
         <View style={{ flex: 1 }}>
-          <T w="semibold" size={15} lh={19} color="#fff">{people[m.author].name}</T>
-          <T size={12.5} lh={16} color="rgba(255,255,255,0.65)">{`Today at ${m.time}`}</T>
+          <T w="semibold" size={15} lh={19} color="#fff">{m.name ?? personOf(m.author).name}</T>
+          <T size={12.5} lh={16} color="rgba(255,255,255,0.65)">{`${m.at ? dayOf(m.at) : 'Today'} at ${m.time}`}</T>
         </View>
         <Pressable style={st.btn} onPress={share} accessibilityLabel="Share">
           <Icon name="square.and.arrow.up" size={18} color="#fff" />

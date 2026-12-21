@@ -3,20 +3,22 @@ import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { Avatar, Icon, Row, Section, T, tap } from '@/components/ui';
-import { agents, channels, company, people, type ChannelId, type PersonId } from '@/data';
+import type { ChannelId, PersonId } from '@/data';
+import { useWorld } from '@/store';
 import { C } from '@/theme';
 
 type Hit = { kind: 'channel'; id: ChannelId } | { kind: 'person'; id: PersonId };
-const RECENT: Hit[] = [
-  { kind: 'channel', id: 'commands' },
-  { kind: 'channel', id: 'website-redesign' },
-  { kind: 'person', id: 'backend' },
-  { kind: 'channel', id: 'billing-api' },
-  { kind: 'person', id: 'qa' },
-];
 
 // The web's quick switcher. # for channels only, @ for people only.
 export default function Jump() {
+  const { agents, channels, company, people, projects, dmOrder } = useWorld();
+  // Before you type: where you'd most likely go next.
+  const RECENT: Hit[] = [
+    ...(channels.commands ? [{ kind: 'channel' as const, id: 'commands' }] : []),
+    ...projects.slice(0, 2).map((id) => ({ kind: 'channel' as const, id })),
+    ...[...dmOrder, ...agents.filter((a) => people[a]?.live)].filter((v, i, a) => a.indexOf(v) === i).slice(0, 2).map((id) => ({ kind: 'person' as const, id })),
+    ...projects.slice(2, 3).map((id) => ({ kind: 'channel' as const, id })),
+  ];
   const [q, setQ] = useState('');
   const onlyCh = q.startsWith('#');
   const onlyPeople = q.startsWith('@');
@@ -24,8 +26,9 @@ export default function Jump() {
   const hits: Hit[] = !q
     ? RECENT
     : [
-        ...(onlyPeople ? [] : (Object.keys(channels) as ChannelId[]).filter((c) => c.includes(term)).map((id) => ({ kind: 'channel' as const, id }))),
-        ...(onlyCh ? [] : agents.filter((a) => people[a].name.toLowerCase().includes(term)).map((id) => ({ kind: 'person' as const, id }))),
+        // Active channels before paused and closed ones.
+        ...(onlyPeople ? [] : Object.values(channels).filter((c) => c.id.includes(term) || (c.title ?? '').toLowerCase().includes(term)).sort((a, b) => Number(a.status === 'closed') - Number(b.status === 'closed')).slice(0, 30).map((c) => ({ kind: 'channel' as const, id: c.id }))),
+        ...(onlyCh ? [] : agents.filter((a) => people[a] && (people[a].name.toLowerCase().includes(term) || a.includes(term))).map((id) => ({ kind: 'person' as const, id }))),
       ];
   const open = (h: Hit) => {
     tap();
@@ -72,7 +75,7 @@ export default function Jump() {
               <T w="semibold" size={16} lh={21} color={C.text}>{h.kind === 'channel' ? channels[h.id].name : people[h.id].name}</T>
               <T size={13} lh={17} color={C.muted}>
                 {h.kind === 'channel'
-                  ? (channels[h.id].title ?? (h.id === 'commands' ? 'Your line to the Manager' : 'What the team did'))
+                  ? `${channels[h.id].title ?? (h.id === 'commands' ? 'Your line to the Manager' : 'What the team did')}${channels[h.id].status && channels[h.id].status !== 'active' ? ` · ${channels[h.id].status}` : ''}`
                   : people[h.id].live
                     ? `Working in #${people[h.id].live!.channel}`
                     : people[h.id].role}

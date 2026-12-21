@@ -5,22 +5,28 @@ import type { SFSymbol } from 'expo-symbols';
 import { Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 
 import { Icon, T, tap } from '@/components/ui';
-import { server } from '@/data';
 import { useStore } from '@/store';
 import { C } from '@/theme';
+
+// The same message on the web: its conversation's address plus its id.
+function linkOf(server: string, thread: string, id: string) {
+  const conv = thread === 'commands' ? '#/commands' : thread === 'team-activity' ? '#/hq/activity' : thread.startsWith('dm:') ? `#/dm/${thread.slice(3)}` : `#/p/${thread}/chat`;
+  return `https://${server}/${conv}/${id}`;
+}
 
 // The web's message menu as a bottom sheet, like Discord on iPhone: quick reactions, then actions.
 export default function MessageSheet() {
   const { thread, id } = useLocalSearchParams<{ thread: string; id: string }>();
-  const { messages, react, pin, pins, unpin, setReply, markUnread } = useStore();
+  const { messages, react, pin, pins, unpin, setReply, markUnread, world } = useStore();
   const m = (messages[thread] ?? []).find((x) => x.id === id);
   if (!m) return null;
   const pinned = (pins[thread] ?? []).some((p) => p.id === m.id);
-  const link = `https://${server}/#/${thread}/${m.id}`;
+  const link = linkOf(world.server, thread, m.id);
+  const closed = world.live && world.channels[thread]?.kind === 'project' && world.channels[thread].status !== 'active';
   const done = () => router.back();
 
   const items: { icon: SFSymbol; label: string; run: () => void; red?: boolean }[] = [
-    { icon: 'arrowshape.turn.up.left', label: 'Reply', run: () => { setReply(thread, m.id); done(); } },
+    ...(closed ? [] : [{ icon: 'arrowshape.turn.up.left' as const, label: 'Reply', run: () => { setReply(thread, m.id); done(); } }]),
     { icon: 'arrowshape.turn.up.right', label: 'Forward', run: () => { done(); Share.share({ message: m.text }); } },
     { icon: 'doc.on.doc', label: 'Copy Text', run: () => { Clipboard.setStringAsync(m.text); done(); } },
     { icon: pinned ? 'pin.slash' : 'pin', label: pinned ? 'Unpin Message' : 'Pin Message', run: () => { if (pinned) unpin(thread, m.id); else pin(thread, m); done(); } },

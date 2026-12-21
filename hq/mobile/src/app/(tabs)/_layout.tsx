@@ -1,13 +1,15 @@
+import { Redirect } from 'expo-router';
 import { NativeTabs } from 'expo-router/native-tabs';
 
-import { notifications } from '@/data';
-import { useStore } from '@/store';
+import { isUnreadNotif, useSel } from '@/store';
 import { C } from '@/theme';
 
 // Discord on iPhone has three tabs. So does Chatforce: the native iOS 26 glass bar.
 export default function TabLayout() {
-  const { read } = useStore();
-  const unread = notifications.filter((n) => !read.has(n.id)).length;
+  // A number, so the bar redraws only when the badge changes.
+  const unread = useSel((s) => s.world.notifications.filter((n) => isUnreadNotif(s, n)).length);
+  const out = useSel((s) => s.mode === 'out');
+  if (out) return <Redirect href="/signin" />;
   return (
     <NativeTabs tintColor="#ffffff" labelStyle={{ color: C.muted, fontWeight: '600' }}>
       <NativeTabs.Trigger name="index">

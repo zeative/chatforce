@@ -8,8 +8,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MessageRow } from '@/components/message';
 import { Avatar, Icon, Shimmer, T, tap } from '@/components/ui';
-import { agents, people, type Msg, type PersonId } from '@/data';
-import { useStore } from '@/store';
+import type { Msg, PersonId } from '@/data';
+import { ms } from '@/hq/map';
+import { personOf, useActions, useSel, useWorld } from '@/store';
 import { C } from '@/theme';
 
 type Props = {
@@ -20,10 +21,18 @@ type Props = {
   needsMention?: boolean;
   mentions?: boolean;
   intro?: ReactNode;
-  working?: { who: PersonId; step: string; secs: number }[];
+  // Who is at work here: what they're doing and since when (ms), or how long ago it started (secs).
+  working?: { who: PersonId; step: string; secs?: number; at?: number }[];
+  // Why nobody can write here (a closed project, a member who can't chat), in place of the box.
+  readOnly?: string;
+  // A word above the box: the server can't be reached, or messages wait for the chat bridge.
+  note?: string | null;
 };
 
-export function Chat({ thread, list, placeholder, onSend, needsMention, mentions = true, intro, working }: Props) {
+// Rows from the same person within this long read as one block, like the web (and Discord).
+const GROUP_MS = 7 * 60_000;
+
+export function Chat({ thread, list, placeholder, onSend, needsMention, mentions = true, intro, working, readOnly, note }: Props) {
   const ref = useRef<FlatList<Msg>>(null);
   const [away, setAway] = useState(false);
   const [unseen, setUnseen] = useState(0);
@@ -34,8 +43,8 @@ export function Chat({ thread, list, placeholder, onSend, needsMention, mentions
   // the way every chat app on iOS does it.
   const data = useMemo(() => [...list].reverse(), [list]);
   const byId = useMemo(() => new Map(list.map((m) => [m.id, m])), [list]);
-  const { replyTo, setReply } = useStore();
-  const re = replyTo[thread];
+  const { setReply } = useActions();
+  const re = useSel((s) => s.replyTo[thread]);
   const reMsg = re ? byId.get(re) : undefined;
 
   useEffect(() => {
@@ -61,7 +70,8 @@ export function Chat({ thread, list, placeholder, onSend, needsMention, mentions
           keyExtractor={(m) => m.id}
           renderItem={({ item: m, index }) => {
             const prev = data[index + 1];
-            const compact = !!prev && prev.author === m.author && !m.day && !m.isNew && !m.replyTo && !prev.thinking && !m.thinking;
+            const near = !m.at || !prev?.at || ms(m.at) - ms(prev.at) < GROUP_MS;
+            const compact = !!prev && prev.author === m.author && near && !m.day && !m.isNew && !m.replyTo && !m.quote && !m.system && !prev.system && !prev.thinking && !m.thinking && prev.where === m.where && prev.name === m.name;
             return <MessageRow m={m} thread={thread} compact={compact} replyOf={m.replyTo ? byId.get(m.replyTo) : undefined} />;
           }}
           ListFooterComponent={<>{intro}</>}
@@ -94,18 +104,27 @@ export function Chat({ thread, list, placeholder, onSend, needsMention, mentions
           </Animated.View>
         ) : null}
         {working?.length && !reMsg ? <Working list={working} /> : null}
+        {note ? (
+          <View style={st.note}>
+            <Icon name="exclamationmark.triangle.fill" size={12} color={C.amber} />
+            <T size={13} lh={17} color={C.muted} style={{ flex: 1 }}>{note}</T>
+          </View>
+        ) : null}
         {reMsg ? (
           <Animated.View entering={FadeIn.duration(140)} style={st.replyBar}>
             <Icon name="arrowshape.turn.up.left.fill" size={12} color={C.muted} />
             <T size={14} lh={18} color={C.muted} style={{ flex: 1 }} numberOfLines={1}>
               {'Replying to '}
-              <T w="semibold" size={14} lh={18} color={C.text}>{people[reMsg.author].name}</T>
+              <T w="semibold" size={14} lh={18} color={C.text}>{reMsg.name ?? personOf(reMsg.author).name}</T>
             </T>
             <Pressable hitSlop={10} onPress={() => { tap(); setReply(thread, undefined); }} accessibilityLabel="Cancel reply">
               <Icon name="xmark.circle.fill" size={18} color={C.muted} />
             </Pressable>
           </Animated.View>
         ) : null}
+        {readOnly ? (
+          <ReadOnly text={readOnly} />
+        ) : (
         <Composer
           focusKey={re}
           placeholder={placeholder}
@@ -128,20 +147,32 @@ export function Chat({ thread, list, placeholder, onSend, needsMention, mentions
             send();
           }}
         />
+        )}
       </KeyboardAvoidingView>
     </View>
   );
 }
 
+function ReadOnly({ text }: { text: string }) {
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={[st.readOnly, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+      <Icon name="lock.fill" size={13} color={C.muted} />
+      <T size={14} lh={19} color={C.muted} style={{ flex: 1 }}>{text}</T>
+    </View>
+  );
+}
+
 // "Backend Dev · Editing limit.ts  2m 32s" above the box, like the web's activity strip.
-function Working({ list }: { list: { who: PersonId; step: string; secs: number }[] }) {
+function Working({ list }: { list: { who: PersonId; step: string; secs?: number; at?: number }[] }) {
   const [n, tick] = useState(0);
+  const [opened] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => tick((x) => x + 1), 1000);
     return () => clearInterval(t);
   }, []);
   const w = list[0];
-  const secs = w.secs + n;
+  const secs = Math.max(0, w.at ? Math.floor((opened - w.at) / 1000) + n : (w.secs ?? 0) + n);
   return (
     <View style={st.working}>
       <View style={{ flexDirection: 'row' }}>
@@ -151,9 +182,9 @@ function Working({ list }: { list: { who: PersonId; step: string; secs: number }
           </View>
         ))}
       </View>
-      <T w="semibold" size={13} lh={17} color={C.sub}>{list.length > 1 ? `${people[w.who].name} +${list.length - 1}` : people[w.who].name}</T>
+      <T w="semibold" size={13} lh={17} color={C.sub}>{list.length > 1 ? `${personOf(w.who).name} +${list.length - 1}` : personOf(w.who).name}</T>
       <Shimmer size={13} style={{ flex: 1 }}>{`· ${w.step}`}</Shimmer>
-      <T size={12} lh={16} color={C.muted} style={{ fontVariant: ['tabular-nums'] }}>{`${Math.floor(secs / 60)}m ${String(secs % 60).padStart(2, '0')}s`}</T>
+      <T size={12} lh={16} color={C.muted} style={{ fontVariant: ['tabular-nums'] }}>{clock(secs)}</T>
     </View>
   );
 }
@@ -169,8 +200,9 @@ function Composer({ placeholder, mentions, onSend, focusKey }: { placeholder: st
   const [photos, setPhotos] = useState<string[]>([]);
   const pad = useAnimatedStyle(() => ({ paddingBottom: interpolate(progress.value, [0, 1], [Math.max(insets.bottom, 10), 10]) }));
 
+  const { agents, people } = useWorld();
   const q = mentions ? /(?:^|\s)@(\w*)$/.exec(text)?.[1] : undefined;
-  const matches = q === undefined ? [] : agents.filter((id) => people[id].name.toLowerCase().startsWith(q.toLowerCase()) || people[id].handle.startsWith(q.toLowerCase()));
+  const matches = q === undefined ? [] : agents.filter((id) => people[id] && (people[id].name.toLowerCase().startsWith(q.toLowerCase()) || people[id].handle.startsWith(q.toLowerCase())));
 
   const pick = async () => {
     tap();
@@ -256,6 +288,8 @@ const st = StyleSheet.create({
   round: { width: 40, height: 40, borderRadius: 20, backgroundColor: C.raised, alignItems: 'center', justifyContent: 'center' },
   jump: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginHorizontal: 12, marginBottom: 6, height: 38, paddingHorizontal: 14, borderRadius: 12, backgroundColor: C.raised },
   working: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 16, height: 26 },
+  note: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 16, paddingBottom: 4 },
+  readOnly: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.08)', backgroundColor: C.base },
   replyBar: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 12, paddingHorizontal: 12, height: 34, borderTopLeftRadius: 12, borderTopRightRadius: 12, backgroundColor: C.deep },
   pop: { marginBottom: 8, borderRadius: 14, backgroundColor: C.raised, paddingBottom: 6, overflow: 'hidden' },
   popRow: { flexDirection: 'row', alignItems: 'center', gap: 10, height: 44, paddingHorizontal: 14 },
@@ -263,3 +297,5 @@ const st = StyleSheet.create({
   thumb: { width: 64, height: 64, borderRadius: 10, backgroundColor: C.deep },
   thumbX: { position: 'absolute', top: -5, right: -5, width: 20, height: 20, borderRadius: 10, backgroundColor: C.sel, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: C.base },
 });
+
+const clock = (secs: number) => (secs >= 3600 ? `${Math.floor(secs / 3600)}h ${String(Math.floor((secs % 3600) / 60)).padStart(2, '0')}m` : `${Math.floor(secs / 60)}m ${String(secs % 60).padStart(2, '0')}s`);

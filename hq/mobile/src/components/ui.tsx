@@ -4,9 +4,10 @@ import { SymbolView, type SFSymbol, type SymbolWeight } from 'expo-symbols';
 import { useEffect, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, type PressableProps, type StyleProp, type TextProps, type TextStyle, type ViewStyle } from 'react-native';
 import Animated, { Easing, interpolateColor, useAnimatedStyle, useSharedValue, withRepeat, withTiming, useReducedMotion } from 'react-native-reanimated';
+import { SvgXml } from 'react-native-svg';
 
-import { hairStyles, people, type PersonId } from '@/data';
-import { useStore } from '@/store';
+import { hairStyles, type PersonId } from '@/data';
+import { usePerson, useSel } from '@/store';
 import { C, F } from '@/theme';
 
 type W = 'regular' | 'medium' | 'semibold' | 'bold' | 'heavy';
@@ -32,21 +33,38 @@ export function Row({ style, children, ...rest }: PressableProps & { style?: Sty
 
 // Open Peeps on the member's colour, the web's own faces.
 export function Avatar({ id, size = 40, status, ring, ringColor = C.base }: { id: PersonId; size?: number; status?: boolean; ring?: boolean; ringColor?: string }) {
-  const p = people[id];
-  const { hair } = useStore();
+  const p = usePerson(id);
+  const hair = useSel((s) => (s.mode === 'demo' ? s.hair : -1));
   const src = id === 'owner' && hair >= 0 ? hairStyles[hair] : p.avatar;
   const dot = size >= 72 ? 22 : size >= 36 ? 14 : 11;
   return (
     <View style={{ width: size, height: size }}>
       {ring ? <Ring size={size} /> : null}
-      <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: p.color, overflow: 'hidden' }}>
-        <Image source={src} style={{ width: size, height: size }} contentFit="cover" transition={0} />
+      <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: p.color, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
+        <Face src={src} size={size} name={p.name} />
       </View>
       {status ? (
         <View style={{ position: 'absolute', right: -2, bottom: -2, width: dot + 2, height: dot + 2, borderRadius: dot, backgroundColor: C.green, borderWidth: size >= 72 ? 4 : 2.5, borderColor: ringColor }} />
       ) : null}
     </View>
   );
+}
+
+// A bundled face, a face drawn from SVG markup, or their initials when there is neither.
+export function Face({ src, size, name }: { src: number | string; size: number; name: string }) {
+  if (typeof src === 'string' && src.startsWith('<svg')) return <SvgXml xml={src} width={size} height={size} />;
+  // A bundled image is a number on iOS and an object on the web.
+  if (src && typeof src !== 'string') return <Image source={src} style={{ width: size, height: size }} contentFit="cover" transition={0} />;
+  return (
+    <T w="bold" size={Math.round(size * 0.38)} lh={Math.round(size * 0.5)} color="#fff">
+      {initials(name)}
+    </T>
+  );
+}
+export function initials(name: string) {
+  const w = name.replace(/[^\p{L}\p{N}\s-]/gu, '').split(/[\s-]+/).filter(Boolean);
+  if (!w.length) return '?';
+  return (w.length === 1 ? w[0].slice(0, 2) : w[0][0] + w[1][0]).toUpperCase();
 }
 
 // The green ring around someone at work breathes slowly, as on the web.

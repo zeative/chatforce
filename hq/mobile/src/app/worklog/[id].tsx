@@ -1,32 +1,38 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewInstance } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
+import { LiveWorkLog } from '@/components/livelog';
 import { Avatar, Icon, Live, T, tap } from '@/components/ui';
-import { channels, people, workLogs, type Step } from '@/data';
+import { channels, people, scriptFor, workLogs, type Step } from '@/data';
 import { C, F } from '@/theme';
 
-const PARA_A = 'Adding the Retry-After header so clients know when to try again. It counts down from the next free slot, in whole seconds.';
-const PARA_B = 'All 14 limit tests pass. #97 is ready for review.';
+
+// A real HQ's work logs are named agent~file; the demo's are l1, l2…
+export default function WorkLogScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  return id?.includes('~') ? <LiveWorkLog id={id} /> : <DemoWorkLog />;
+}
 
 // A Discord thread: the task on top, then the agent's words and each tool step as a slash command.
-export default function WorkLog() {
+function DemoWorkLog() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const log = workLogs.find((l) => l.id === id) ?? workLogs[0];
   const p = people[log.who];
   const live = !!log.live;
   const ref = useRef<ScrollViewInstance>(null);
 
-  const [steps, setSteps] = useState<Step[]>([
-    { kind: 'edit', arg: 'src/router.ts', done: true },
-    { kind: 'run', arg: 'npm test -- limit', done: true },
-    { kind: 'edit', arg: p.live?.step.replace('Editing ', 'src/') ?? 'src/limit.ts', done: !live },
+  const sc = useMemo(() => scriptFor(log), [log]);
+  const [steps, setSteps] = useState<Step[]>(() => [
+    ...sc.steps.map((x) => ({ ...x, done: true })),
+    { ...sc.last, done: !live },
+    ...(live ? [] : [{ ...sc.then, done: true }]),
   ]);
   const [a, setA] = useState(live ? 0 : 99);
   const [b, setB] = useState(live ? -1 : 99);
-  const wordsA = PARA_A.split(' ');
-  const wordsB = PARA_B.split(' ');
+  const wordsA = sc.a.split(' ');
+  const wordsB = sc.b.split(' ');
 
   // The text being written arrives word by word, only while the agent is live.
   useEffect(() => {
@@ -35,7 +41,7 @@ export default function WorkLog() {
     if (a < wordsA.length) t = setTimeout(() => setA((n) => n + 1), 110);
     else if (b === -1) {
       t = setTimeout(() => {
-        setSteps((s) => [...s.map((x) => ({ ...x, done: true })), { kind: 'run', arg: 'npm test -- limit', done: false }]);
+        setSteps((s) => [...s.map((x) => ({ ...x, done: true })), { ...sc.then, done: false }]);
         setTimeout(() => {
           setSteps((s) => s.map((x) => ({ ...x, done: true })));
           setB(0);
@@ -43,28 +49,52 @@ export default function WorkLog() {
       }, 700);
     } else if (b >= 0 && b < wordsB.length) t = setTimeout(() => setB((n) => n + 1), 110);
     return () => clearTimeout(t);
-  }, [a, b, live, wordsA.length, wordsB.length]);
+  }, [a, b, live, wordsA.length, wordsB.length, sc.then]);
 
   const writing = live && (a < wordsA.length || (b >= 0 && b < wordsB.length));
+  const showLive = live && b < wordsB.length;
+
+  // The header is built once per LIVE change, not once per word: rebuilding it on every word made it flash.
+  const header = useMemo(
+    () => ({
+      headerTitle: () => (
+        <View style={{ alignItems: 'center' }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <T w="bold" size={17} lh={21} color="#fff">{p.name}</T>
+            {showLive ? <Live /> : null}
+          </View>
+          <T size={12.5} lh={16} color={C.muted}>{`#${channels[log.channel].name} · since ${log.started}`}</T>
+        </View>
+      ),
+    }),
+    [p.name, showLive, log.channel, log.started],
+  );
+
+  // Follow the new words only while you're already at the bottom, and only once there's something below the fold.
+  const atEnd = useRef(true);
+  const box = useRef(0);
+  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+    box.current = layoutMeasurement.height;
+    atEnd.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 80;
+  };
+  const follow = (_: number, h: number) => {
+    if (live && atEnd.current && box.current && h > box.current) ref.current?.scrollToEnd({ animated: true });
+  };
   return (
     <View style={{ flex: 1, backgroundColor: C.base }}>
-      <Stack.Screen
-        options={{
-          headerTitle: () => (
-            <View style={{ alignItems: 'center' }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <T w="bold" size={17} lh={21} color="#fff">{p.name}</T>
-                {live && b < wordsB.length ? <Live /> : null}
-              </View>
-              <T size={12.5} lh={16} color={C.muted}>{`#${channels[log.channel].name} · since ${log.started}`}</T>
-            </View>
-          ),
-        }}
-      />
+      <Stack.Screen options={header} />
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button icon="bubble.left" onPress={() => router.push(`/dm/${log.who}`)} accessibilityLabel={`Message ${p.name}`} />
       </Stack.Toolbar>
-      <ScrollView ref={ref} contentInsetAdjustmentBehavior="automatic" onContentSizeChange={() => live && ref.current?.scrollToEnd({ animated: true })} contentContainerStyle={{ paddingBottom: 40 }}>
+      <ScrollView
+        ref={ref}
+        contentInsetAdjustmentBehavior="automatic"
+        onLayout={(e) => (box.current = e.nativeEvent.layout.height)}
+        onScroll={onScroll}
+        scrollEventThrottle={64}
+        onContentSizeChange={follow}
+        contentContainerStyle={{ paddingBottom: 40 }}>
         <View style={{ paddingHorizontal: 16, paddingTop: 28 }}>
           <View style={st.badge}>
             <Icon name="text.bubble" size={22} color={C.text} />
@@ -99,14 +129,14 @@ export default function WorkLog() {
               <T w="semibold" size={16} lh={21} color={C.text}>{p.name}</T>
               <T size={12} lh={16} color={C.muted}>{log.started}</T>
             </View>
-            <T size={16} lh={22} color={C.sub}>{"I'll add a token bucket per API key in src/limit.ts and wire it into the router before the handlers."}</T>
+            <T size={16} lh={22} color={C.sub}>{sc.intro}</T>
             <Pressable onPress={tap} style={st.tool}>
               <Icon name="checkmark" size={13} color={C.green} weight="bold" />
-              <T w="medium" size={14} lh={18} color={C.sub} style={{ flex: 1 }}>Read 3 files, ran a command</T>
-              <T size={13} lh={18} color={C.muted}>4 steps</T>
+              <T w="medium" size={14} lh={18} color={C.sub} style={{ flex: 1 }}>{sc.summary}</T>
+              <T size={13} lh={18} color={C.muted}>{`${sc.count} steps`}</T>
               <Icon name="chevron.right" size={11} color={C.muted} weight="semibold" />
             </Pressable>
-            <T size={16} lh={22} color={C.sub}>The router already parses the key, so the bucket can sit right after auth. Tests pass, now the header.</T>
+            <T size={16} lh={22} color={C.sub}>{sc.mid}</T>
 
             <View style={st.steps}>
               {steps.map((s, i) => (
@@ -132,10 +162,10 @@ export default function WorkLog() {
             ) : null}
           </View>
         </View>
-        {live && !writing && b >= wordsB.length ? (
+        {!writing && b >= wordsB.length ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 68, marginTop: 14 }}>
             <Icon name="checkmark.circle.fill" size={14} color={C.green} />
-            <T size={13} lh={17} color={C.muted}>{`${p.name} finished · just now`}</T>
+            <T size={13} lh={17} color={C.muted}>{live ? `${p.name} finished · just now` : `${p.name} finished`}</T>
           </View>
         ) : null}
       </ScrollView>

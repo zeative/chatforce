@@ -5,8 +5,7 @@ import Animated, { FadeOut, LinearTransition } from 'react-native-reanimated';
 
 import { Rich } from '@/components/message';
 import { Avatar, Icon, T, tap } from '@/components/ui';
-import { people } from '@/data';
-import { useStore } from '@/store';
+import { personOf, useStore } from '@/store';
 import { C } from '@/theme';
 
 // What you pinned with the long-press menu. Tap to jump to it, swipe left to unpin.
@@ -39,7 +38,7 @@ export default function Pins() {
             <Pressable style={st.card} onPress={() => { tap(); router.back(); }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 }}>
                 <Avatar id={p.author} size={24} />
-                <T w="semibold" size={15} lh={20} color={people[p.author].owner ? C.accent : C.text}>{people[p.author].name}</T>
+                <T w="semibold" size={15} lh={20} color={personOf(p.author).owner ? C.accent : C.text}>{personOf(p.author).name}</T>
                 <T size={12} lh={16} color={C.muted}>{p.when}</T>
               </View>
               <Rich text={p.text} size={15} />

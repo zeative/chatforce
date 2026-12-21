@@ -2,26 +2,30 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { Avatar, Icon, Row, Shimmer, T, Tag, tap } from '@/components/ui';
-import { company, liveLogFor, people, type PersonId } from '@/data';
+import type { PersonId, World } from '@/data';
+import { personOf, useWorld } from '@/store';
 import { C } from '@/theme';
 
-// Works-with, from who wakes and messages whom (the web counts this from the edge log).
-const WORKS_WITH: Partial<Record<PersonId, PersonId[]>> = {
-  manager: ['ceo', 'owner'],
-  ceo: ['manager', 'backend', 'frontend', 'designer'],
-  backend: ['ceo', 'frontend', 'qa'],
-  frontend: ['designer', 'backend', 'ceo'],
-  designer: ['frontend', 'ceo'],
-  devops: ['qa', 'ceo'],
-  qa: ['devops', 'backend'],
-};
+// Works-with: who they wake and message most, both ways (the web counts it from the edge log).
+function worksWith({ links, people }: World, who: PersonId) {
+  const n = new Map<PersonId, number>();
+  for (const l of links) {
+    const other = l.from === who ? l.to : l.to === who ? l.from : null;
+    if (other && other !== who && people[other] && !people[other].gone) n.set(other, (n.get(other) ?? 0) + l.n);
+  }
+  return [...n.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k]) => k);
+}
 
 // The web's profile popout as an iOS sheet: half height first, drag up for the rest.
 export default function Profile() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const who = (id in people ? id : 'backend') as PersonId;
-  const p = people[who];
-  const log = liveLogFor(who);
+  const world = useWorld();
+  const { company, people } = world;
+  const p = personOf(id, world);
+  const who = p.id;
+  const log = p.live?.log;
+  const canChat = !world.live || world.agents.includes(who);
+  const mates = worksWith(world, who);
   const go = (href: string) => {
     tap();
     router.back();
@@ -41,19 +45,21 @@ export default function Profile() {
         <T size={15} lh={21} color={C.sub} style={{ marginTop: 2 }}>{p.owner ? `Owner · ${company}` : p.about}</T>
         {p.live ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 }}>
-            <Icon name="apple.terminal" size={12} color={C.green} />
-            <Shimmer size={14} style={{ flex: 1 }}>{`Working in #${p.live.channel} since ${p.live.since}`}</Shimmer>
+            <Icon name={p.live.icon} size={12} color={C.green} />
+            <Shimmer size={14} style={{ flex: 1 }}>{`${p.live.step} · #${p.live.channel}${p.live.since ? ` since ${p.live.since}` : ''}`}</Shimmer>
           </View>
         ) : null}
 
-        {p.owner ? null : (
+        {p.owner || p.gone ? null : (
           <View style={{ flexDirection: 'row', gap: 10, marginTop: 16 }}>
-            <Pressable style={[st.btn, { backgroundColor: C.accent }]} onPress={() => go(`/dm/${who}`)}>
-              <Icon name="bubble.left.fill" size={15} color={C.ink} />
-              <T w="bold" size={15} lh={20} color={C.ink}>Message</T>
-            </Pressable>
+            {canChat ? (
+              <Pressable style={[st.btn, { backgroundColor: C.accent }]} onPress={() => go(`/dm/${who}`)}>
+                <Icon name="bubble.left.fill" size={15} color={C.ink} />
+                <T w="bold" size={15} lh={20} color={C.ink}>Message</T>
+              </Pressable>
+            ) : null}
             {log ? (
-              <Pressable style={[st.btn, { backgroundColor: C.raised }]} onPress={() => go(`/worklog/${log.id}`)}>
+              <Pressable style={[st.btn, { backgroundColor: C.raised }]} onPress={() => go(`/worklog/${log}`)}>
                 <Icon name="text.bubble" size={15} color={C.text} />
                 <T w="bold" size={15} lh={20} color={C.text}>Watch work log</T>
               </Pressable>
@@ -65,11 +71,11 @@ export default function Profile() {
           <>
             <View style={st.card}>
               <Fact label="Model" value={p.model ?? '—'} />
-              <Fact label="Reports to" value={p.parent ? people[p.parent].name : '—'} rule />
+              <Fact label="Reports to" value={p.parent ? (people[p.parent]?.name ?? '—') : '—'} rule />
             </View>
-            <T w="bold" size={12} lh={16} color={C.muted} style={{ marginTop: 22, marginBottom: 8, letterSpacing: 0.3 }}>WORKS WITH</T>
+            {mates.length ? <T w="bold" size={12} lh={16} color={C.muted} style={{ marginTop: 22, marginBottom: 8, letterSpacing: 0.3 }}>WORKS WITH</T> : null}
             <View style={[st.card, { marginTop: 0 }]}>
-              {(WORKS_WITH[who] ?? []).map((w, i) => (
+              {mates.map((w, i) => (
                 <Row key={w} style={[st.fact, i > 0 && st.rule]} onPress={() => go(`/profile/${w}`)}>
                   <Avatar id={w} size={28} />
                   <T w="medium" size={16} lh={21} color={C.text} style={{ flex: 1 }}>{people[w].name}</T>

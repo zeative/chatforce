@@ -1,22 +1,23 @@
 import { router } from 'expo-router';
 import type { SFSymbol } from 'expo-symbols';
-import { Alert, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Toggle } from '@/components/toggle';
 import { Avatar, Icon, T, tap } from '@/components/ui';
-import { company, people, server } from '@/data';
 import { useStore } from '@/store';
 import { C } from '@/theme';
 
 // Your profile with a banner in your avatar colour, like the popout on the web. Settings are plain iOS lists in Chatforce orange.
 export default function You() {
   const insets = useSafeAreaInsets();
-  const { settings, setSetting, setSignedIn } = useStore();
-  const me = people.owner;
+  const { settings, setSetting, signOut, world, offline } = useStore();
+  const { company, server, live } = world;
+  const me = world.people.owner;
   const toggle = (k: keyof typeof settings, label: string, first?: boolean) => (
     <View style={[st.item, !first && st.rule]}>
       <T size={16} lh={21} color={C.text} style={{ flex: 1 }}>{label}</T>
-      <Switch value={settings[k]} onValueChange={(v) => { tap(); setSetting(k, v); }} trackColor={{ true: C.accent, false: '#3f4046' }} ios_backgroundColor="#3f4046" />
+      <Toggle value={settings[k]} onChange={(v) => setSetting(k, v)} label={label} />
     </View>
   );
   return (
@@ -37,13 +38,13 @@ export default function You() {
         <T size={15} lh={20} color={C.muted}>{`Owner · ${company}`}</T>
       </View>
 
-      <Head>Notify me when</Head>
+      <Head>Show me when</Head>
       <View style={st.group}>
         {toggle('replies', 'Someone replies to me', true)}
         {toggle('blocked', 'A task is blocked')}
         {toggle('finished', 'An agent finishes')}
-        {toggle('anyMessage', 'Any new message')}
       </View>
+      <T size={13} lh={18} color={C.muted} style={{ paddingHorizontal: 32, paddingTop: 6 }}>{'These shape the Notifications tab. Push alerts need the App Store build.'}</T>
 
       <Head>Lock Screen</Head>
       <View style={st.group}>{toggle('liveActivity', 'Agents at work', true)}</View>
@@ -51,18 +52,47 @@ export default function You() {
 
       <Head>Server</Head>
       <View style={st.group}>
-        <Line icon="globe" label={server} right={<><Icon name="checkmark" size={12} color={C.green} weight="bold" /><T size={14} color={C.muted}>Connected</T></>} />
-        <Pressable
-          style={({ pressed }) => [st.item, st.rule, pressed && { backgroundColor: 'rgba(255,255,255,0.05)' }]}
-          onPress={() =>
-            Alert.alert('Sign out?', `You'll need the password for ${server} to come back.`, [
-              { text: 'Cancel', style: 'cancel' },
-              { text: 'Sign out', style: 'destructive', onPress: () => { setSignedIn(false); router.replace('/signin'); } },
-            ])
-          }>
-          <Icon name="rectangle.portrait.and.arrow.right" size={18} color={C.redText} />
-          <T size={16} lh={21} color={C.redText} style={{ flex: 1 }}>Sign out</T>
-        </Pressable>
+        {live ? (
+          <Line
+            icon="globe"
+            label={server}
+            right={
+              offline ? (
+                <>
+                  <Icon name="wifi.slash" size={12} color={C.amber} weight="bold" />
+                  <T size={14} color={C.muted}>Offline</T>
+                </>
+              ) : (
+                <>
+                  <Icon name="checkmark" size={12} color={C.green} weight="bold" />
+                  <T size={14} color={C.muted}>Connected</T>
+                </>
+              )
+            }
+          />
+        ) : (
+          <Pressable style={({ pressed }) => [st.item, pressed && { backgroundColor: 'rgba(255,255,255,0.05)' }]} onPress={() => { tap(); signOut(); }}>
+            <Icon name="link" size={18} color={C.accent} />
+            <View style={{ flex: 1 }}>
+              <T size={16} lh={21} color={C.text}>Connect your HQ</T>
+              <T size={13} lh={17} color={C.muted}>{"You're looking at a made-up company."}</T>
+            </View>
+            <Icon name="chevron.right" size={12} color={C.dim} weight="semibold" />
+          </Pressable>
+        )}
+        {live ? (
+          <Pressable
+            style={({ pressed }) => [st.item, st.rule, pressed && { backgroundColor: 'rgba(255,255,255,0.05)' }]}
+            onPress={() =>
+              Alert.alert('Sign out?', `You'll need the password for ${server} to come back.`, [
+                { text: 'Cancel', style: 'cancel' },
+                { text: 'Sign out', style: 'destructive', onPress: signOut },
+              ])
+            }>
+            <Icon name="rectangle.portrait.and.arrow.right" size={18} color={C.redText} />
+            <T size={16} lh={21} color={C.redText} style={{ flex: 1 }}>Sign out</T>
+          </Pressable>
+        ) : null}
       </View>
     </ScrollView>
   );

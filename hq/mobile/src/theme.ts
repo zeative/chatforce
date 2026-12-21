@@ -21,6 +21,7 @@ export const C = {
   redText: '#fa777c',
   link: '#74a7f1',
   glass: 'rgba(255,255,255,0.11)',
+  amber: '#f0b232',
 } as const;
 
 // DM Sans is the web's face. What iOS draws itself (keyboard, switches, sheets) stays in SF.

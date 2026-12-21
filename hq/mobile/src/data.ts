@@ -1,8 +1,9 @@
 // Demo data. A made-up company: no real names, servers or keys. The same story the iOS board tells.
 import type { SFSymbol } from 'expo-symbols';
 
-export type PersonId = 'owner' | 'manager' | 'ceo' | 'designer' | 'frontend' | 'backend' | 'devops' | 'qa';
-export type ChannelId = 'commands' | 'team-activity' | 'website-redesign' | 'billing-api' | 'onboarding-flow';
+// Ids are a member's key and a channel's slug: the demo's are fixed, a real HQ brings its own.
+export type PersonId = string;
+export type ChannelId = string;
 
 export type Person = {
   id: PersonId;
@@ -11,11 +12,14 @@ export type Person = {
   role: string;
   about: string;
   color: string;
-  avatar: number;
+  // A bundled SVG (the demo) or SVG markup drawn on the phone (a real HQ).
+  avatar: number | string;
   owner?: boolean;
   parent?: PersonId;
   model?: string;
-  live?: { step: string; channel: ChannelId; since: string; icon: SFSymbol };
+  // At work: what they are doing, where, since when (and since, in ms, for a running clock), and their work log.
+  live?: { step: string; channel: ChannelId; since: string; icon: SFSymbol; at?: number; log?: string };
+  gone?: boolean;
 };
 
 export const people: Record<PersonId, Person> = {
@@ -23,13 +27,12 @@ export const people: Record<PersonId, Person> = {
   manager: { id: 'manager', name: 'Manager', handle: 'manager', role: 'Takes your orders', about: 'Turns what you ask for into work for the team, and tells you when it is done.', color: '#e0a526', avatar: require('@/assets/avatars/manager.svg'), parent: 'owner', model: 'Claude Opus 5.5' },
   ceo: { id: 'ceo', name: 'CEO', handle: 'ceo', role: 'Leads the team', about: 'Splits projects into tasks and wakes the right people.', color: '#2aa6b8', avatar: require('@/assets/avatars/ceo.svg'), parent: 'manager', model: 'Claude Opus 5.5' },
   designer: { id: 'designer', name: 'Designer', handle: 'designer', role: 'UI and UX', about: 'Mocks pages before anyone builds them.', color: '#d1609c', avatar: require('@/assets/avatars/designer.svg'), parent: 'ceo', model: 'Claude Sonnet 5.5' },
-  frontend: { id: 'frontend', name: 'Frontend Dev', handle: 'frontend', role: 'Builds the screens', about: 'Builds the pages people click on.', color: '#2f9e62', avatar: require('@/assets/avatars/frontend.svg'), parent: 'ceo', model: 'Claude Sonnet 5.5', live: { step: 'Running the tests', channel: 'website-redesign', since: '14:21', icon: 'terminal' } },
-  backend: { id: 'backend', name: 'Backend Dev', handle: 'backend', role: 'API and data', about: 'Builds the API, the data model and integrations.', color: '#9b6ae0', avatar: require('@/assets/avatars/backend.svg'), parent: 'ceo', model: 'Claude Sonnet 5.5', live: { step: 'Editing limit.ts', channel: 'website-redesign', since: '14:36', icon: 'pencil' } },
-  devops: { id: 'devops', name: 'DevOps', handle: 'devops', role: 'Ships it', about: 'Keeps staging and production running.', color: '#e07a3f', avatar: require('@/assets/avatars/devops.svg'), parent: 'ceo', model: 'Claude Haiku 5.5', live: { step: 'Deploying to staging', channel: 'billing-api', since: '14:30', icon: 'arrow.up.circle' } },
+  frontend: { id: 'frontend', name: 'Frontend Dev', handle: 'frontend', role: 'Builds the screens', about: 'Builds the pages people click on.', color: '#2f9e62', avatar: require('@/assets/avatars/frontend.svg'), parent: 'ceo', model: 'Claude Sonnet 5.5', live: { step: 'Running the tests', channel: 'website-redesign', since: '14:21', icon: 'terminal', log: 'l2' } },
+  backend: { id: 'backend', name: 'Backend Dev', handle: 'backend', role: 'API and data', about: 'Builds the API, the data model and integrations.', color: '#9b6ae0', avatar: require('@/assets/avatars/backend.svg'), parent: 'ceo', model: 'Claude Sonnet 5.5', live: { step: 'Editing limit.ts', channel: 'website-redesign', since: '14:36', icon: 'pencil', log: 'l1' } },
+  devops: { id: 'devops', name: 'DevOps', handle: 'devops', role: 'Ships it', about: 'Keeps staging and production running.', color: '#e07a3f', avatar: require('@/assets/avatars/devops.svg'), parent: 'ceo', model: 'Claude Haiku 5.5', live: { step: 'Deploying to staging', channel: 'billing-api', since: '14:30', icon: 'arrow.up.circle', log: 'l9' } },
   qa: { id: 'qa', name: 'QA', handle: 'qa', role: 'Tests what was built', about: 'Tests what was built before it ships.', color: '#5b7cf0', avatar: require('@/assets/avatars/qa.svg'), parent: 'ceo', model: 'Claude Haiku 5.5' },
 };
 export const agents: PersonId[] = ['manager', 'ceo', 'designer', 'frontend', 'backend', 'devops', 'qa'];
-export const byName = (name: string) => Object.values(people).find((p) => p.name.toLowerCase() === name.toLowerCase());
 
 export type Channel = {
   id: ChannelId;
@@ -37,6 +40,7 @@ export type Channel = {
   kind: 'commands' | 'activity' | 'project';
   title?: string;
   stats?: { done: number; total: number; blocked: number; queued: number };
+  status?: 'active' | 'paused' | 'closed';
 };
 export const channels: Record<ChannelId, Channel> = {
   commands: { id: 'commands', name: 'commands', kind: 'commands' },
@@ -46,23 +50,43 @@ export const channels: Record<ChannelId, Channel> = {
   'onboarding-flow': { id: 'onboarding-flow', name: 'onboarding-flow', kind: 'project', title: 'Onboarding Flow', stats: { done: 5, total: 8, blocked: 0, queued: 3 } },
 };
 export const projects: ChannelId[] = ['website-redesign', 'billing-api', 'onboarding-flow'];
-export const isChannel = (id: string): id is ChannelId => id in channels;
 
 export type Reaction = { emoji: string; count: number; mine?: boolean };
+// A picture: a local file the owner picked, or an attachment on the server (with what the request needs).
+export type Src = string | { uri: string; headers?: Record<string, string> };
 export type Msg = {
   id: string;
   author: PersonId;
   time: string;
   text: string;
+  // Someone outside the team (a person in the Manager's Discord channel): their name, never a profile.
+  name?: string;
+  at?: string;
   day?: string;
   isNew?: boolean;
   replyTo?: string;
+  // A reply whose original isn't loaded: who wrote it and its first words.
+  quote?: { author: PersonId; name?: string; text: string };
   images?: ('dark-a' | 'dark-b' | 'light')[];
   reactions?: Reaction[];
-  tool?: { summary: string; steps: number };
+  tool?: { summary: string; steps: number; log?: string };
   thinking?: boolean;
+  // Still streaming in.
+  live?: boolean;
+  // Who it went to, when the message is one agent writing to (or waking, with woke) another.
+  wake?: PersonId[];
+  woke?: boolean;
+  // #team-activity says which project a message is from.
+  where?: ChannelId;
+  // Where the owner wrote it, when not here: Discord or WhatsApp.
+  via?: string;
+  // #commands' own message id, for a reply.
+  cid?: string;
+  // Not yet on the server.
+  pending?: boolean;
+  system?: boolean;
   files?: { name: string; size: string }[];
-  photos?: string[];
+  photos?: Src[];
 };
 
 export const seedMessages: Record<string, Msg[]> = {
@@ -120,7 +144,7 @@ export const cannedReplies: Partial<Record<PersonId, string[]>> = {
   ceo: ['Understood. I will split it into tasks.'],
 };
 
-export type Task = { id: number; title: string; owner: PersonId; state: 'blocked' | 'doing' | 'queued' | 'done'; note: string; why?: string };
+export type Task = { id: number; title: string; owner: PersonId; state: 'blocked' | 'doing' | 'queued' | 'done'; note: string; why?: string; detail?: string };
 export const tasks: Task[] = [
   { id: 98, title: 'Hook up Stripe checkout', owner: 'backend', state: 'blocked', note: '6m ago', why: 'Waiting on the live API keys from you.' },
   { id: 97, title: 'Rate limit the public API', owner: 'backend', state: 'doing', note: 'Working on it' },
@@ -138,10 +162,11 @@ export type WorkLog = {
   who: PersonId;
   channel: ChannelId;
   started: string;
-  day: 'Today' | 'Yesterday';
+  day: string;
   live?: boolean;
   task?: { id: number; title: string; brief: string };
   wokeBy?: PersonId;
+  at?: string;
 };
 export const workLogs: WorkLog[] = [
   { id: 'l1', who: 'backend', channel: 'website-redesign', started: '14:36', day: 'Today', live: true, wokeBy: 'ceo', task: { id: 97, title: 'Rate limit the public API', brief: '60 requests a minute per API key. Over that, answer 429 with Retry-After.' } },
@@ -155,7 +180,60 @@ export const workLogs: WorkLog[] = [
   { id: 'l9', who: 'devops', channel: 'billing-api', started: '14:30', day: 'Today', live: true, wokeBy: 'ceo', task: { id: 88, title: 'Ship billing-api v0.4.3 to staging', brief: 'Deploy, then hand over to QA.' } },
   { id: 'l10', who: 'qa', channel: 'billing-api', started: '14:02', day: 'Today', wokeBy: 'owner' },
 ];
-export const liveLogFor = (who: PersonId) => workLogs.find((l) => l.who === who && l.live);
+
+// What each work log says. Live ones stream paragraph a, run one more step, then stream b.
+type S = { kind: Step['kind']; arg: string };
+export type Script = { intro: string; summary: string; count: number; mid: string; steps: S[]; last: S; then: S; a: string; b: string };
+const scripts: Record<string, Script> = {
+  l1: {
+    intro: "I'll add a token bucket per API key in src/limit.ts and wire it into the router before the handlers.",
+    summary: 'Read 3 files, ran a command',
+    count: 4,
+    mid: 'The router already parses the key, so the bucket can sit right after auth. Tests pass, now the header.',
+    steps: [{ kind: 'edit', arg: 'src/router.ts' }, { kind: 'run', arg: 'npm test -- limit' }],
+    last: { kind: 'edit', arg: 'src/limit.ts' },
+    then: { kind: 'run', arg: 'npm test -- limit' },
+    a: 'Adding the Retry-After header so clients know when to try again. It counts down from the next free slot, in whole seconds.',
+    b: 'All 14 limit tests pass. #97 is ready for review.',
+  },
+  l2: {
+    intro: "Building Designer's left take: dark values for the pricing page and a theme toggle in the header.",
+    summary: 'Read 5 files',
+    count: 5,
+    mid: 'The pricing cards already use the colour tokens, so dark mode is mostly new values. The toggle goes in next.',
+    steps: [{ kind: 'edit', arg: 'src/theme/dark.css' }, { kind: 'edit', arg: 'src/components/Header.tsx' }],
+    last: { kind: 'run', arg: 'npm test -- pricing' },
+    then: { kind: 'run', arg: 'npm test -- header' },
+    a: 'Running the pricing tests with the toggle on and off. Sign in stays on the right; the toggle sits just before it.',
+    b: '12 of 12 pass in both themes. #101 is ready for @QA.',
+  },
+  l9: {
+    intro: 'Shipping billing-api v0.4.3 to staging, then QA gets it.',
+    summary: 'Checked the build and the migrations',
+    count: 3,
+    mid: 'The build is green and there is one new migration, so staging gets it before the app restarts.',
+    steps: [{ kind: 'run', arg: 'npm run build' }, { kind: 'run', arg: 'db migrate --env staging' }],
+    last: { kind: 'run', arg: 'deploy staging billing-api@0.4.3' },
+    then: { kind: 'run', arg: 'curl staging/health' },
+    a: 'Rolling it out one instance at a time. Health checks pass on the first two.',
+    b: 'v0.4.3 is up on staging. Handing over to @QA.',
+  },
+};
+export function scriptFor(l: WorkLog): Script {
+  if (scripts[l.id]) return scripts[l.id];
+  const by = people[l.wokeBy ?? 'ceo'].name;
+  return {
+    intro: l.task ? `Picking up #${l.task.id}: ${l.task.title.toLowerCase()}.` : `${by} woke me for #${channels[l.channel].name}. Reading the thread first.`,
+    summary: 'Read 4 files',
+    count: 4,
+    mid: 'Found where it goes. Making the change now.',
+    steps: [{ kind: 'read', arg: 'README.md' }, { kind: 'edit', arg: l.who === 'designer' ? 'mocks/pricing-dark.fig' : 'src/index.ts' }],
+    last: { kind: 'run', arg: 'npm test' },
+    then: { kind: 'run', arg: 'npm test' },
+    a: 'Done, and the tests pass.',
+    b: `Posted a summary in #${channels[l.channel].name} for ${by}.`,
+  };
+}
 
 export type Notif = {
   id: string;
@@ -168,6 +246,7 @@ export type Notif = {
   meta?: string;
   earlier?: boolean;
   href: string;
+  at?: number;
 };
 export const notifications: Notif[] = [
   { id: 'n1', kind: 'reply', who: 'manager', title: 'replied in', where: '#commands', ago: '1m', body: "Backend Dev needs the live keys to finish checkout. Put them in the server's .env as STRIPE_SECRET_KEY and tell me; I'll wake Backend Dev.", href: '/channel/commands' },
@@ -189,3 +268,43 @@ export const hairStyles: number[] = [require('@/assets/avatars/hair-1.svg'), req
 
 export const server = 'chat.kitelabs.example';
 export const company = 'Kite Labs';
+
+// Everything a screen needs to know about the company, from the demo or from a real HQ.
+export type World = {
+  live: boolean;
+  company: string;
+  server: string;
+  people: Record<PersonId, Person>;
+  // Members you can talk to and who can be at work, in the team's order.
+  agents: PersonId[];
+  channels: Record<ChannelId, Channel>;
+  // Active projects, most recently busy first.
+  projects: ChannelId[];
+  dmOrder: PersonId[];
+  notifications: Notif[];
+  lead: PersonId | null;
+  // Who works with whom, counted from who wakes and messages whom.
+  links: { from: PersonId; to: PersonId; n: number }[];
+  // Messages still waiting for the chat bridge to pick them up.
+  bridge: { ok: boolean; pending?: number; reason?: string | null } | null;
+};
+
+const demoLinks: World['links'] = [
+  ['manager', 'ceo', 40], ['manager', 'owner', 30], ['ceo', 'backend', 22], ['ceo', 'frontend', 20], ['ceo', 'designer', 12], ['backend', 'frontend', 8],
+  ['backend', 'qa', 6], ['frontend', 'designer', 9], ['devops', 'qa', 7], ['ceo', 'devops', 6], ['ceo', 'qa', 5],
+].map(([from, to, n]) => ({ from: from as string, to: to as string, n: n as number }));
+
+export const demo: World = {
+  live: false,
+  company,
+  server,
+  people,
+  agents,
+  channels,
+  projects,
+  dmOrder,
+  notifications,
+  lead: 'ceo',
+  links: demoLinks,
+  bridge: { ok: true },
+};

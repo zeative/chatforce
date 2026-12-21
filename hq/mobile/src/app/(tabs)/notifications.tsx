@@ -8,8 +8,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Rich } from '@/components/message';
 import { Avatar, Chip, Icon, Section, T, tap } from '@/components/ui';
-import { notifications, people, type Notif } from '@/data';
-import { useStore } from '@/store';
+import type { Notif } from '@/data';
+import { isUnreadNotif, personOf, useStore, wanted } from '@/store';
 import { C } from '@/theme';
 
 const FILTERS = [
@@ -22,9 +22,10 @@ const FILTERS = [
 // Only the three kinds the owner asked for: a reply, something blocked, an agent finished.
 export default function Notifications() {
   const insets = useSafeAreaInsets();
-  const { read, markRead, markAllRead } = useStore();
+  const s = useStore();
+  const { markRead, markAllRead, world } = s;
   const [only, setOnly] = useState<Notif['kind'] | null>(null);
-  const list = notifications.filter((n) => !only || n.kind === only);
+  const list = world.notifications.filter((n) => wanted(s, n) && (!only || n.kind === only));
   const now = list.filter((n) => !n.earlier);
   const earlier = list.filter((n) => n.earlier);
   return (
@@ -48,8 +49,14 @@ export default function Notifications() {
           ))}
         </ScrollView>
         {now.map((n) => (
-          <Item key={n.id} n={n} unread={!read.has(n.id)} onRead={() => markRead(n.id)} />
+          <Item key={n.id} n={n} unread={isUnreadNotif(s, n)} onRead={() => markRead(n.id)} />
         ))}
+        {list.length ? null : (
+          <View style={{ alignItems: 'center', paddingTop: 60, gap: 8 }}>
+            <Icon name="bell.slash" size={30} color={C.muted} />
+            <T size={15} color={C.muted}>{only ? 'Nothing of this kind yet.' : 'Nothing yet.'}</T>
+          </View>
+        )}
         {earlier.length ? <Section>Earlier</Section> : null}
         {earlier.map((n) => (
           <Item key={n.id} n={n} unread={false} onRead={() => markRead(n.id)} />
@@ -83,7 +90,8 @@ function Item({ n, unread, onRead }: { n: Notif; unread: boolean; onRead: () => 
             onRead();
             router.push(n.href as never);
           }}
-          style={({ pressed }) => [st.row, pressed && { backgroundColor: 'rgba(255,255,255,0.05)' }]}>
+          // Solid when pressed too: a see-through row let the orange Read action behind it show.
+          style={({ pressed }) => [st.row, pressed && { backgroundColor: PRESSED }]}>
           {unread ? <View style={st.pill} /> : null}
           <View style={{ width: 40, height: 40 }}>
             {n.who ? (
@@ -108,9 +116,11 @@ function Item({ n, unread, onRead }: { n: Notif; unread: boolean; onRead: () => 
               </T>
               <T size={12.5} lh={18} color={C.muted}>{n.ago}</T>
             </View>
-            <View style={st.body}>
-              <Rich text={n.body} size={14} color={C.sub} lines={2} />
-            </View>
+            {n.body ? (
+              <View style={st.body}>
+                <Rich text={n.body} size={14} color={C.sub} lines={2} />
+              </View>
+            ) : null}
             {n.meta ? <T size={12.5} lh={17} color={C.muted} style={{ marginTop: 4 }}>{n.meta}</T> : null}
           </View>
         </Pressable>
@@ -119,7 +129,10 @@ function Item({ n, unread, onRead }: { n: Notif; unread: boolean; onRead: () => 
   );
 }
 
-const nameOf = (n: Notif) => (n.who ? people[n.who].name : '');
+// The surface with 5% white on top, as one opaque colour.
+const PRESSED = '#36373c';
+
+const nameOf = (n: Notif) => (n.who ? personOf(n.who).name : '');
 
 const st = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingBottom: 10, backgroundColor: C.surface },

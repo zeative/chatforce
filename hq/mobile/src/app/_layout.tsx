@@ -6,7 +6,7 @@ import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 
-import { StoreProvider } from '@/store';
+import { StoreProvider, useBoot, useMode } from '@/store';
 import { C, F } from '@/theme';
 
 SplashScreen.preventAutoHideAsync();
@@ -18,9 +18,12 @@ const theme = {
 
 export default function RootLayout() {
   const [loaded] = useFonts({ DMSans_400Regular, DMSans_500Medium, DMSans_600SemiBold, DMSans_700Bold, DMSans_800ExtraBold });
+  // The splash stays until the fonts are in and the app knows whether you're signed in, so nothing flashes.
+  useBoot();
+  const mode = useMode();
   useEffect(() => {
-    if (loaded) SplashScreen.hideAsync();
-  }, [loaded]);
+    if (loaded && mode !== 'loading') SplashScreen.hideAsync();
+  }, [loaded, mode]);
   if (!loaded) return null;
 
   const sheet = { presentation: 'formSheet', headerShown: false, sheetGrabberVisible: true, contentStyle: { backgroundColor: C.surface } } as const;
@@ -32,7 +35,8 @@ export default function RootLayout() {
             <StatusBar style="light" />
             <Stack
               screenOptions={{
-                headerTransparent: true,
+                headerTransparent: false,
+                headerStyle: { backgroundColor: C.base },
                 headerTintColor: C.text,
                 headerTitleStyle: { fontFamily: F.bold, fontSize: 17, color: '#fff' },
                 headerBackButtonDisplayMode: 'minimal',
