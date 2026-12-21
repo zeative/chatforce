@@ -50,6 +50,8 @@ const ICONS = {
   shuffle: '<path d="m18 14 4 4-4 4M18 2l4 4-4 4"/><path d="M2 18h2a4 4 0 0 0 3.3-1.7l5.4-7.6A4 4 0 0 1 16 7h6M2 6h2a4 4 0 0 1 3.6 2.2M22 18h-6a4 4 0 0 1-3.3-1.8l-.4-.4"/>',
   undo: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
   plus: '<path d="M5 12h14M12 5v14"/>',
+  minus: '<path d="M5 12h14"/>',
+  scan: '<path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/>',
   file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
   reply: '<path d="M9 17 4 12l5-5"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/>',
   copy: '<rect x="8" y="8" width="14" height="14" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
@@ -457,7 +459,7 @@ function parseRoute() {
     const view = p[2] === "tasks" ? "board" : p[2] || "chat";
     return { server: p[1], view, a: p[3], b: p[4], m: view === "chat" ? p[3] : undefined };
   }
-  if (p[0] === "team") return { server: "dm", view: "team" };
+  if (p[0] === "team") return { server: "dm", view: "team", mode: p[1] === "list" ? "list" : "graph" };
   if (p[0] === "commands") return { server: "hq", view: "commands", m: p[1] };
   if (p[0] === "dm") return { server: "dm", view: p[1] ? "dm" : "team", a: p[1], m: p[2] };
   if (p[0] === "home") {
@@ -794,6 +796,7 @@ function renderTopbar() {
   let topic = "";
   if (r.server === "dm") {
     title = r.view === "team" ? [icon("users", "ico-20"), el("span", {}, L.ch.team)] : [avatar(r.a, 24, true), el("span", {}, member(r.a).name)];
+    if (r.view === "team") tabs = [tabLink("#/team", L.graph.tab, r.mode !== "list"), tabLink("#/team/list", L.graph.list, r.mode === "list")];
   } else if (r.view === "overview") {
     title = [icon("grid", "ico-20"), el("span", {}, L.ch.overview)];
   } else if (r.view === "commands") {
@@ -1864,6 +1867,7 @@ function teamRow(m) {
   );
 }
 function viewTeam() {
+  if (S.route.mode !== "list") return viewGraph();
   const everyone = S.st.members.filter((m) => matches(m.name, m.key, m.role));
   const by = (st) => everyone.filter((m) => statusOf(m) === st);
   const groups = [
@@ -1872,6 +1876,501 @@ function viewTeam() {
     [L.mg.standby, by("idle")],
   ].filter(([, list]) => list.length);
   keepScroll(() => patchView(el("div", { class: "team" }, groups.length ? groups.map(([name, list]) => [el("h2", { class: "sec-label" }, `${name} — ${list.length}`), list.map(teamRow)]) : noResults())));
+}
+
+// ---------- team graph: who leads whom, who is at work, who works with whom ----------
+// The Team page's default view. The team is a tree read left to right: the owner, the Manager who passes the owner's
+// orders on, the lead and any workspace leads, then the people they lead. A working agent's line back to the owner
+// turns green and flows; a wake or message that lands while the graph is open travels between the two as an orange
+// pulse. Selecting someone shows who they work with (agents/_edges.jsonl) and what they do. Narrow screens get the
+// same tree as an indented outline. Calm when the team is idle: grey lines, quiet cards.
+const GN = { w: 212, h: 42, gx: 56, gy: 8, gap: 14, ind: 22 };
+const G = { root: null, world: null, edges: null, links: null, pulses: null, box: null, insp: null, nodes: new Map(), view: { x: 0, y: 0, k: 1 }, touched: false, narrow: null, sel: null, model: null, seen: null, ptrs: new Map(), drag: null };
+const gk = (k) => (isOwner(k) ? "owner" : String(k));
+function svgEl(tag, attrs = {}) {
+  const n = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  // style goes through the CSSOM: the page's CSP blocks style attributes.
+  for (const [k, v] of Object.entries(attrs)) if (v != null) k === "style" ? (n.style.cssText = v) : n.setAttribute(k, v);
+  return n;
+}
+const clampK = (k) => Math.min(1.6, Math.max(0.3, k));
+// The first clause of a role, when it is a short title ("Tech Lead: …" → "Tech Lead"); the card cuts the rest.
+function shortRole(r) {
+  const s = String(r || "");
+  const head = s.split(/[:.](?:\s|$)/)[0].trim();
+  return head.length >= 3 && head.length <= 40 ? head : s;
+}
+const modelName = (id) => {
+  const m = String(id || "").match(/^claude-([a-z]+)-(\d+)(?:-(\d+))?/);
+  return m ? `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ""}` : String(id || "");
+};
+
+function graphModel(narrow, width) {
+  const ms = S.st.members.filter((m) => !m.gone && !m.merged && !isOwner(m.key));
+  const keys = new Set(ms.map((m) => m.key));
+  const mgr = keys.has("manager") ? "manager" : null;
+  const lead = S.st.lead && keys.has(S.st.lead) && S.st.lead !== mgr ? S.st.lead : null;
+  const top = mgr ?? "owner";
+  const parent = new Map();
+  for (const m of ms) {
+    let p;
+    if (m.key === mgr) p = "owner";
+    else if (m.key === lead) p = top;
+    else if (m.workspace && m.workspace !== m.key && keys.has(m.workspace) && m.workspace !== mgr) p = m.workspace;
+    else if (m.workspace === m.key) p = top;
+    else p = m.agent && lead ? lead : top;
+    parent.set(m.key, p);
+  }
+  // Two workspaces naming each other would make a loop; it is cut at the Manager.
+  for (const m of ms) {
+    const seen = new Set();
+    for (let k = m.key; k !== "owner"; k = parent.get(k)) {
+      if (seen.has(k) || !parent.has(k)) {
+        parent.set(m.key, top);
+        break;
+      }
+      seen.add(k);
+    }
+  }
+  const kids = new Map([["owner", []], ...ms.map((m) => [m.key, []])]);
+  for (const m of ms) kids.get(parent.get(m.key)).push(m.key);
+  // The lead first, then those who lead others, then the rest, each in the team's own order.
+  const rank = (k) => (k === lead ? 0 : kids.get(k).length ? 1 : 2);
+  for (const list of kids.values()) list.sort((a, b) => rank(a) - rank(b));
+
+  const pos = new Map();
+  let cur = 0;
+  if (narrow) {
+    // An outline: one row each, indented by depth, the lines running down the left.
+    const walk = (k, d) => {
+      pos.set(k, { x: d * GN.ind, y: cur, w: Math.max(150, width - d * GN.ind), d });
+      cur += GN.h + GN.gy;
+      for (const c of kids.get(k)) walk(c, d + 1);
+    };
+    walk("owner", 0);
+  } else {
+    const place = (k, d) => {
+      const c = kids.get(k);
+      const x = d * (GN.w + GN.gx);
+      if (!c.length) {
+        pos.set(k, { x, y: cur, w: GN.w, d });
+        cur += GN.h + GN.gy;
+        return;
+      }
+      for (const n of c) place(n, d + 1);
+      pos.set(k, { x, y: (pos.get(c[0]).y + pos.get(c.at(-1)).y) / 2, w: GN.w, d });
+      if (d > 0) cur += GN.gap; // a little air after each group
+    };
+    place("owner", 0);
+  }
+  let w = 0;
+  let h = 0;
+  for (const p of pos.values()) (w = Math.max(w, p.x + p.w)), (h = Math.max(h, p.y + GN.h));
+  const up = new Map([...parent].filter(([k]) => pos.has(k)));
+  // A working agent's line back to the owner is live: every edge on the way, named by its lower end.
+  const live = new Set();
+  for (const k of ["owner", ...ms.map((m) => m.key)]) {
+    if (statusOf(member(k)) !== "working") continue;
+    for (let c = k; up.has(c); c = up.get(c)) live.add(c);
+  }
+  return { pos, up, kids, live, size: { w, h }, narrow };
+}
+
+// Everyone a member wakes or writes to, or hears from, busiest first.
+function worksWith(key) {
+  const by = new Map();
+  for (const l of S.st.links || []) {
+    const a = gk(l.from);
+    const b = gk(l.to);
+    const other = a === key ? b : b === key ? a : null;
+    if (!other || other === key || !G.model?.pos.has(other)) continue;
+    const x = by.get(other) ?? { key: other, n: 0, last: l.last };
+    x.n += l.n;
+    if (l.last > x.last) x.last = l.last;
+    by.set(other, x);
+  }
+  return [...by.values()].sort((p, q) => q.n - p.n);
+}
+
+// A line in the tree, from a parent's card to a child's: a right angle with round corners.
+function treePath(P, C, narrow) {
+  if (narrow) {
+    const x = P.x + 14;
+    const y1 = P.y + GN.h;
+    const y2 = C.y + GN.h / 2;
+    const r = Math.min(8, (y2 - y1) / 2);
+    return `M${x} ${y1}V${y2 - r}Q${x} ${y2} ${x + r} ${y2}H${C.x}`;
+  }
+  const x1 = P.x + P.w;
+  const y1 = P.y + GN.h / 2;
+  const x2 = C.x;
+  const y2 = C.y + GN.h / 2;
+  const mx = x1 + GN.gx / 2;
+  if (Math.abs(y2 - y1) < 1) return `M${x1} ${y1}H${x2}`;
+  const s = Math.sign(y2 - y1);
+  const r = Math.min(8, Math.abs(y2 - y1) / 2);
+  return `M${x1} ${y1}H${mx - r}Q${mx} ${y1} ${mx} ${y1 + s * r}V${y2 - s * r}Q${mx} ${y2} ${mx + r} ${y2}H${x2}`;
+}
+// A link between two members who aren't next to each other in the tree: a curve between their cards, or, in the
+// same column, an arc out to the right. Drawn from a to b, so a pulse can travel it.
+function linkPath(A, B) {
+  const ay = A.y + GN.h / 2;
+  const by = B.y + GN.h / 2;
+  if (A.d === B.d) {
+    const x = A.x + A.w;
+    const off = 26 + Math.min(110, Math.abs(by - ay) * 0.22);
+    return `M${x} ${ay}C${x + off} ${ay} ${x + off} ${by} ${x} ${by}`;
+  }
+  const [x1, x2] = A.x < B.x ? [A.x + A.w, B.x] : [A.x, B.x + B.w];
+  const dx = Math.max(36, Math.abs(x2 - x1) / 2) * Math.sign(x2 - x1);
+  return `M${x1} ${ay}C${x1 + dx} ${ay} ${x2 - dx} ${by} ${x2} ${by}`;
+}
+const adjacent = (a, b) => G.model.up.get(a) === b || G.model.up.get(b) === a;
+
+function graphRoot() {
+  if (G.root) return G.root;
+  G.edges = svgEl("g");
+  G.links = svgEl("g", { class: "g-links" });
+  G.pulses = svgEl("g", { class: "g-pulses" });
+  const lines = svgEl("svg", { class: "g-lines", "aria-hidden": "true" });
+  lines.append(G.edges, G.links, G.pulses);
+  G.lines = lines;
+  G.box = el("div", { class: "g-nodes" });
+  G.world = el("div", { class: "g-world" }, lines, G.box);
+  G.insp = el("aside", { class: "g-insp", hidden: true });
+  const btn = (label, ic, f) => el("button", { type: "button", class: "g-btn", "data-tip": label, "aria-label": label, onclick: f }, icon(ic, "ico-16"));
+  const ctl = el("div", { class: "g-ctl" }, btn(L.graph.zoomIn, "plus", () => zoomBy(1.25)), btn(L.graph.zoomOut, "minus", () => zoomBy(0.8)), btn(L.graph.fit, "scan", () => fitGraph(true)));
+  G.root = el("div", { class: "graph", role: "group", "aria-label": L.graph.label }, G.world, ctl, G.insp);
+  const R = G.root;
+  R.addEventListener(
+    "wheel",
+    (e) => {
+      if (e.target.closest(".g-insp")) return;
+      e.preventDefault();
+      const unit = e.deltaMode === 1 ? 16 : 1;
+      // A pinch on a trackpad arrives as a wheel with Ctrl held; a plain wheel or two-finger swipe pans.
+      if (e.ctrlKey || e.metaKey) zoomAt(Math.exp(-e.deltaY * unit * 0.01), e.clientX, e.clientY);
+      else panBy(-e.deltaX * unit, -e.deltaY * unit);
+    },
+    { passive: false },
+  );
+  R.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (e.target.closest(".g-ctl, .g-insp")) return;
+    G.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (G.ptrs.size === 1) G.drag = { moved: false, x: e.clientX, y: e.clientY };
+  });
+  R.addEventListener("pointermove", (e) => {
+    const p = G.ptrs.get(e.pointerId);
+    if (!p || !G.drag) return;
+    if (G.ptrs.size === 2) {
+      const [a, b] = [...G.ptrs.values()];
+      const d0 = Math.hypot(a.x - b.x, a.y - b.y);
+      const c0 = [(a.x + b.x) / 2, (a.y + b.y) / 2];
+      Object.assign(p, { x: e.clientX, y: e.clientY });
+      const d1 = Math.hypot(a.x - b.x, a.y - b.y);
+      const c1 = [(a.x + b.x) / 2, (a.y + b.y) / 2];
+      G.drag.moved = true;
+      if (d0 > 0) zoomAt(d1 / d0, c1[0], c1[1]);
+      panBy(c1[0] - c0[0], c1[1] - c0[1]);
+      return;
+    }
+    if (!G.drag.moved) {
+      if (Math.hypot(e.clientX - G.drag.x, e.clientY - G.drag.y) < 4) return;
+      G.drag.moved = true;
+      R.setPointerCapture(e.pointerId);
+      R.classList.add("panning");
+    }
+    panBy(e.clientX - p.x, e.clientY - p.y);
+    Object.assign(p, { x: e.clientX, y: e.clientY });
+  });
+  const lift = (e) => {
+    G.ptrs.delete(e.pointerId);
+    if (!G.ptrs.size) R.classList.remove("panning");
+  };
+  R.addEventListener("pointerup", lift);
+  R.addEventListener("pointercancel", lift);
+  R.addEventListener(
+    "click",
+    (e) => {
+      // The end of a drag is not a click.
+      if (G.drag?.moved) {
+        G.drag = null;
+        e.stopPropagation();
+        e.preventDefault();
+        return;
+      }
+      if (e.target.closest(".g-ctl, .g-insp")) return;
+      const n = e.target.closest(".gnode");
+      selectNode(n ? (n.dataset.key === G.sel ? null : n.dataset.key) : null);
+    },
+    true,
+  );
+  // Escape lets go of the selection wherever focus is, unless a menu, popout or dialog is open to close first.
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !G.sel || !R.isConnected || document.querySelector("#ctx:not([hidden]), #popout:not([hidden]), #modal:not([hidden]), .viewer:not([hidden])")) return;
+    const back = G.nodes.get(G.sel);
+    selectNode(null);
+    back?.focus({ preventScroll: true });
+  }, true); // before the page's own Escape, which closes popouts and menus first
+  // Focus moving to a card out of sight scrolls the canvas; that becomes a pan instead.
+  R.addEventListener("scroll", () => {
+    if (!R.scrollTop && !R.scrollLeft) return;
+    panBy(-R.scrollLeft, -R.scrollTop);
+    R.scrollTop = R.scrollLeft = 0;
+  });
+  R.addEventListener("keydown", (e) => {
+    if ((e.key === "+" || e.key === "=") && !e.target.closest("input, textarea")) zoomBy(1.25);
+    else if (e.key === "-" && !e.target.closest("input, textarea")) zoomBy(0.8);
+  });
+  R.addEventListener("animationend", (e) => e.target === R && R.classList.remove("enter"));
+  new ResizeObserver(() => {
+    if (!R.isConnected || !S.st) return;
+    const narrow = R.clientWidth < 640;
+    if (narrow !== G.narrow || (narrow && G.model && Math.abs(G.model.width - R.clientWidth) > 1)) drawGraph();
+    else if (!G.touched) fitGraph();
+  }).observe(R);
+  return R;
+}
+
+function applyView(glide = false) {
+  const { x, y, k } = G.view;
+  G.world.classList.toggle("glide", glide && !RM.matches);
+  G.world.style.transform = `translate(${x}px, ${y}px) scale(${k})`;
+  G.root.style.setProperty("--gx", `${x}px`);
+  G.root.style.setProperty("--gy", `${y}px`);
+  G.root.style.setProperty("--gs", `${16 * k}px`);
+}
+function panBy(dx, dy) {
+  G.view.x += dx;
+  G.view.y += dy;
+  G.touched = true;
+  applyView();
+}
+function zoomAt(f, cx, cy, glide = false) {
+  const r = G.root.getBoundingClientRect();
+  const k = clampK(G.view.k * f);
+  const s = k / G.view.k;
+  const px = cx - r.left;
+  const py = cy - r.top;
+  G.view = { k, x: px - (px - G.view.x) * s, y: py - (py - G.view.y) * s };
+  G.touched = true;
+  applyView(glide);
+}
+function zoomBy(f) {
+  const r = G.root.getBoundingClientRect();
+  zoomAt(f, r.left + r.width / 2, r.top + r.height / 2, true);
+}
+function fitGraph(glide = false) {
+  const m = G.model;
+  const r = G.root?.getBoundingClientRect();
+  if (!m || !r?.width) return;
+  if (m.narrow) {
+    G.view = { k: 1, x: 12, y: 12 };
+  } else {
+    const pad = 40;
+    const k = clampK(Math.min(1, (r.width - 2 * pad) / m.size.w, (r.height - 2 * pad) / m.size.h));
+    G.view = { k, x: (r.width - m.size.w * k) / 2, y: Math.max(pad / 2, (r.height - m.size.h * k) / 2) };
+  }
+  G.touched = false;
+  applyView(glide);
+}
+
+function nodeKids(m, st, run) {
+  const busy = st === "working";
+  const sub = run ? shimmer(stepPhrase(run.step)) : busy ? shimmer(L.live.working) : shortRole(isOwner(m.key) ? L.ownerRole : m.role);
+  // The speaking ring around someone at work keeps the page clock, so a rebuilt card doesn't restart it.
+  return [
+    inStep(avatar(m.key, 28, true), 2400),
+    el(
+      "span",
+      { class: "gn-text" },
+      el("span", { class: "gn-name" }, el("span", {}, m.name), isOwner(m.key) ? icon("crown", "ico-12 crown") : null),
+      el("span", { class: `gn-sub ${busy ? "act" : ""}` }, busy ? icon("terminal", "ico-12") : null, sub),
+    ),
+  ];
+}
+function drawGraph() {
+  const R = G.root;
+  const narrow = R.clientWidth < 640;
+  const model = graphModel(narrow, R.clientWidth - 24);
+  model.width = R.clientWidth;
+  const fresh = !G.model || G.narrow !== narrow;
+  const grew = G.model && (G.model.size.w !== model.size.w || G.model.size.h !== model.size.h);
+  G.model = model;
+  G.narrow = narrow;
+  R.classList.toggle("narrow", narrow);
+  G.world.style.width = `${model.size.w}px`;
+  G.world.style.height = `${model.size.h}px`;
+  G.lines.setAttribute("width", model.size.w);
+  G.lines.setAttribute("height", model.size.h);
+  if (G.sel && !model.pos.has(G.sel)) G.sel = null;
+
+  const ws = G.sel ? worksWith(G.sel) : [];
+  const shown = ws.slice(0, 6);
+  const focus = new Set(G.sel ? [G.sel, ...(narrow ? ws : shown).map((x) => x.key)] : []);
+  if (G.sel) for (const k of [model.up.get(G.sel), ...(model.kids.get(G.sel) || [])]) k && focus.add(k);
+
+  // Cards: the same element per member across repaints, so focus, hover and the loops carry on.
+  for (const [k, n] of G.nodes) if (!model.pos.has(k)) n.remove(), G.nodes.delete(k);
+  for (const [k, p] of model.pos) {
+    const m = member(k);
+    const st = statusOf(m);
+    const run = runningOf(k)[0];
+    let n = G.nodes.get(k);
+    if (!n) G.nodes.set(k, (n = el("button", { type: "button", class: "gnode", "data-key": k })));
+    const sig = JSON.stringify([m.name, m.role, st, run ? stepPhrase(run.step) : "", hueOf(k), lookOf(k)]);
+    if (n.dataset.sig !== sig) fill(n, nodeKids(m, st, run)), (n.dataset.sig = sig);
+    n.style.cssText = `left:${p.x}px;top:${p.y}px;width:${p.w}px`;
+    n.className = `gnode ${st} ${k === G.sel ? "sel" : ""} ${(G.sel && !focus.has(k)) || (S.q && !matches(m.name, m.key, m.role)) ? "dim" : ""}`;
+    n.setAttribute("aria-pressed", k === G.sel ? "true" : "false");
+    n.setAttribute("aria-label", `${m.name}, ${tr(L.status[st] ?? st)}`);
+    if (n.parentNode !== G.box) G.box.append(n);
+  }
+
+  // Lines: grey, lit green on the way to someone at work, lighter next to the one selected.
+  const edges = [];
+  const flows = [];
+  for (const [c, p] of model.up) {
+    const d = treePath(model.pos.get(p), model.pos.get(c), narrow);
+    const on = G.sel && (c === G.sel || p === G.sel);
+    const dim = (G.sel && !on) || (S.q && !matches(member(c).name, c, member(c).role));
+    edges.push(svgEl("path", { d, class: `ge ${model.live.has(c) ? "live" : ""} ${on ? "on" : ""} ${dim ? "dim" : ""}` }));
+    if (model.live.has(c) && !RM.matches) flows.push(inStep(svgEl("path", { d, class: "ge-flow" }), 1200));
+  }
+  // Live lines go on top, so a trunk shared with idle siblings shows green.
+  edges.sort((a, b) => a.classList.contains("live") - b.classList.contains("live"));
+  fill(G.edges, edges, flows);
+  const arcs = [];
+  if (G.sel && !narrow) {
+    const max = shown[0]?.n || 1;
+    for (const x of shown) {
+      if (adjacent(G.sel, x.key)) continue;
+      const d = linkPath(model.pos.get(G.sel), model.pos.get(x.key));
+      arcs.push(svgEl("path", { d, class: "gl", style: `opacity:${(0.4 + 0.6 * (x.n / max)).toFixed(2)}` }));
+    }
+  }
+  fill(G.links, arcs);
+
+  if (G.sel) fill(G.insp, inspector(G.sel, ws.slice(0, 5)));
+  G.insp.hidden = !G.sel;
+
+  // Wakes and messages since the last look travel their line; the first look only takes note.
+  const links = S.st.links || [];
+  if (G.seen && !RM.matches) {
+    const now = Date.now();
+    for (const l of links) {
+      const was = G.seen.get(`${l.from}>${l.to}`);
+      if ((was && l.last <= was) || now - Date.parse(l.last) > 120000) continue;
+      pulse(gk(l.from), gk(l.to));
+    }
+  }
+  G.seen = new Map(links.map((l) => [`${l.from}>${l.to}`, l.last]));
+
+  if (fresh) fitGraph();
+  else if (grew && !G.touched) fitGraph();
+}
+function pulse(a, b) {
+  const m = G.model;
+  const A = m.pos.get(a);
+  const B = m.pos.get(b);
+  if (!A || !B || a === b) return;
+  if (adjacent(a, b)) {
+    // Along the tree line, which runs from parent to child; a reply upward travels it backwards.
+    const down = m.up.get(b) === a;
+    travel(treePath(down ? A : B, down ? B : A, m.narrow), !down);
+  } else if (!m.narrow) travel(linkPath(A, B), false);
+}
+function travel(d, back) {
+  const trail = svgEl("path", { d, class: "gp-trail" });
+  const dot = svgEl("circle", { r: 3.5, class: "gp-dot" });
+  G.pulses.append(trail, dot);
+  const len = trail.getTotalLength();
+  const t0 = performance.now();
+  const T = 900;
+  const step = (t) => {
+    const f = Math.min(1, (t - t0) / T);
+    const e = 1 - Math.pow(1 - f, 3);
+    const pt = trail.getPointAtLength((back ? 1 - e : e) * len);
+    dot.setAttribute("cx", pt.x);
+    dot.setAttribute("cy", pt.y);
+    if (f < 1) return requestAnimationFrame(step);
+    trail.classList.add("out");
+    dot.classList.add("out");
+    setTimeout(() => (trail.remove(), dot.remove()), 420);
+  };
+  requestAnimationFrame(step);
+}
+
+function inspector(key, ws) {
+  const m = member(key);
+  const st = statusOf(m);
+  const run = runningOf(key)[0];
+  const go = m.agent ? href("dm", "dm", key) : null;
+  const status = st === "working" ? [icon("terminal", "ico-12"), shimmer(run ? stepPhrase(run.step) : L.live.working)] : tr(L.status[st] ?? st);
+  const facts = [run ? tr(L.live.inProject, { p: run.project, when: fmtSince(run.since) }) : null, m.model ? modelName(m.model) : null].filter(Boolean).join(" · ");
+  return [
+    el(
+      "div",
+      { class: "gi-head" },
+      avatar(key, 40, true),
+      el("div", { class: "gi-id" }, el("div", { class: "gi-name" }, el("span", {}, m.name), isOwner(key) ? icon("crown", "ico-14 crown") : null), el("div", { class: `gi-status ${st}` }, status)),
+      el("button", { type: "button", class: "gi-x", "aria-label": L.graph.close, "data-tip": L.graph.close, onclick: () => selectNode(null) }, icon("x", "ico-16")),
+    ),
+    m.role ? el("p", { class: "gi-role" }, m.role) : null,
+    facts ? el("p", { class: "gi-model" }, facts) : null,
+    ws.length
+      ? [
+          el("h3", { class: "sec-label gi-label" }, L.graph.worksWith),
+          el(
+            "div",
+            { class: "gi-links" },
+            ws.map((x) =>
+              el(
+                "button",
+                { type: "button", class: "gi-link", onclick: () => (selectNode(x.key), G.nodes.get(x.key)?.focus({ preventScroll: true })) },
+                avatar(x.key, 20),
+                el("span", { class: "gi-link-name" }, member(x.key).name),
+                el("span", { class: "gi-link-at", "data-tip": fullDate(x.last) }, ago(x.last)),
+              ),
+            ),
+          ),
+        ]
+      : null,
+    go || run ? el("div", { class: "gi-acts" }, go ? el("a", { class: "btn", href: go }, L.sendMessage) : null, run ? el("a", { class: "btn grey", href: runHref("hq", run) }, L.viewWorkLog) : null) : null,
+  ];
+}
+function selectNode(key) {
+  G.sel = key;
+  drawGraph();
+  if (!key) return;
+  // Keep the selected card clear of the inspector (top left, over the tree's empty corner; a sheet on a phone).
+  requestAnimationFrame(() => {
+    const n = G.nodes.get(key);
+    if (!n || G.insp.hidden) return;
+    const a = n.getBoundingClientRect();
+    const b = G.insp.getBoundingClientRect();
+    const r = G.root.getBoundingClientRect();
+    if (a.right <= b.left - 12 || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom) return;
+    if (G.narrow) G.view.y -= a.bottom - b.top + 12;
+    else G.view.x += Math.min(b.right - a.left + 24, r.right - a.right - 12);
+    G.touched = true;
+    applyView(true);
+  });
+}
+function viewGraph() {
+  const ch = chEl();
+  const R = graphRoot();
+  if (ch.firstElementChild !== R || ch.children.length !== 1) {
+    TOOLS.node.remove();
+    fill(ch, R);
+    ch.dataset.view = S.chKey;
+    G.touched = false;
+    G.model = null;
+    G.seen = null;
+  }
+  if (S.enter) R.classList.add("enter"), (S.enter = false);
+  drawGraph();
 }
 
 // ---------- work logs: a channel's runs, newest first, like Discord's thread browser ----------
@@ -2644,7 +3143,7 @@ function openPop(key, anchor) {
 }
 function popTrigger(target) {
   const t = target.closest("[data-key]");
-  if (!t || target.closest("#popout") || target.closest("a") || target.closest(".frow")) return null;
+  if (!t || target.closest("#popout") || target.closest("a") || target.closest(".frow, .gnode, .g-insp")) return null;
   return t.matches(".who, .mention, .mrow, .av, .owner-link") || t.closest(".members:not(.wide), .stack") ? t : null;
 }
 document.addEventListener("click", (e) => {
@@ -3249,7 +3748,7 @@ function ctxFor(t) {
   if (ch) return { items: channelItems(ch.dataset.chan === "hq" ? null : ch.dataset.chan), from: ch, label: ch.textContent };
   const log = t.closest(".frow.log");
   if (log && LOGDATA.has(log)) return { items: logItems(LOGDATA.get(log), log), from: log };
-  const person = t.closest(".who, .mention, .msg > .av, .reply-ref .av, .mrow, .owner-link, .stack [data-key], .frow[data-key], .pop-body .av, .prof-av .av, #me-av");
+  const person = t.closest(".who, .mention, .msg > .av, .reply-ref .av, .mrow, .owner-link, .stack [data-key], .frow[data-key], .gnode[data-key], .pop-body .av, .prof-av .av, #me-av");
   if (person?.dataset.key) return { items: personItems(person.dataset.key, person), from: person, label: member(person.dataset.key).name };
   const card = t.closest(".post");
   if (card && POSTDATA.has(card)) return { items: taskItems(POSTDATA.get(card), card), from: card };

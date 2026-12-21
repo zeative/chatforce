@@ -79,6 +79,11 @@ To restyle someone, open their profile (click their name or avatar) and click th
 
 `avatar` in `team.json` is a different setting: the image URL of the member's Discord webhook. HQ doesn't use it.
 
+The Team graph places people from `team.json` and `config.json`: the owner, then `manager`, then the `lead`, then the
+lead's agents. Three optional member fields change that: `workspace` (a member's key; that member leads them, and a
+member whose `workspace` is their own key leads a workspace under the Manager), `mergedInto` and `firedAt` (either
+one leaves the member out of the graph). Who works with whom comes from `agents/_edges.jsonl`.
+
 `public/vendor/dicebear-open-peeps.js` is DiceBear's renderer with only the Open Peeps style. To update DiceBear, change the versions at the top of `scripts/vendor-peeps.sh` and run it with Bun.
 
 ## Running it

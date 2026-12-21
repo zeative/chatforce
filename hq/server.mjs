@@ -174,6 +174,11 @@ function members() {
       role: role.length > 220 ? `${role.slice(0, 217)}…` : role,
       agent: v?.agent === true,
       model: typeof v?.model === "string" ? v.model : null,
+      // Where a member sits in the team graph: a workspace led by the member with that key, or folded into another
+      // member, or let go. All three are optional in team.json.
+      ...(SLUG.test(String(v?.workspace ?? "")) ? { workspace: String(v.workspace) } : {}),
+      ...(SLUG.test(String(v?.mergedInto ?? "")) ? { merged: String(v.mergedInto) } : {}),
+      ...(v?.firedAt ? { gone: true } : {}),
     };
   });
 }
@@ -326,6 +331,23 @@ function edges() {
   }
   edgeCache = { st, list };
   return list;
+}
+// Who wakes or writes to whom: one row per pair, for the team graph. n counts both kinds; last is the newest.
+let linkCache = { list: null, of: null };
+function links() {
+  const all = edges();
+  if (linkCache.of === all) return linkCache.list;
+  const by = new Map();
+  for (const e of all) {
+    if (!e.to || !e.at || e.to === e.from) continue;
+    const k = `${e.from}>${e.to}`;
+    let x = by.get(k);
+    if (!x) by.set(k, (x = { from: e.from, to: e.to, n: 0, last: e.at, kind: e.kind }));
+    x.n++;
+    if (e.at >= x.last) Object.assign(x, { last: e.at, kind: e.kind });
+  }
+  linkCache = { list: [...by.values()], of: all };
+  return linkCache.list;
 }
 // _channel.jsonl: whole messages, or a reply streamed as { stream, delta } chunks closed by { stream, text }.
 let postCache = { st: null, list: [] };
@@ -877,7 +899,7 @@ async function api(req, url) {
     const v = Bun.hash([stamp(teamFile()), stamp(CONFIG), stamp(AVATARS), stamp(MARKS), stamp(RUNNING), stamp(PROJECTS), stamp(OUTBOX), stamp(EDGES), stamp(CHANNEL), stamp(COMMANDS), ...chats, ...logs, ...listDir(PROJECTS).map((s) => stamp(join(PROJECTS, s, "project.json")))].join("|")).toString(36);
     return versioned(req, v, () => {
       const cmd = commands();
-      return { members: members(), lead: lead(), avatars: avatars(), marks: marks(), running: running(true), projects: projects(), bridge: bridgeStatus(), activity: activity(), commands: cmd ? { manager: cmd.manager } : null };
+      return { members: members(), lead: lead(), avatars: avatars(), marks: marks(), running: running(true), projects: projects(), bridge: bridgeStatus(), activity: activity(), links: links(), commands: cmd ? { manager: cmd.manager } : null };
     });
   }
   if (path === "/api/feed" && req.method === "GET") {

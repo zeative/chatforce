@@ -91,6 +91,17 @@ window.I18N = {
 
     // the channel header
     tabs: { chat: "Chat", tasks: "Tasks", logs: "Work logs" },
+    // the Team page as a graph: who leads whom, who is at work, who works with whom
+    graph: {
+      tab: "Graph",
+      list: "List",
+      label: "Team graph",
+      zoomIn: "Zoom in",
+      zoomOut: "Zoom out",
+      fit: "Fit to screen",
+      worksWith: "Works with",
+      close: "Close",
+    },
     channelViews: "Channel views",
 
     // jump to (the quick switcher)

@@ -509,6 +509,81 @@ a.attach-file:hover .af-dl { color: var(--strong); }
 .team .day:first-child { margin-top: 2px; }
 .frow-sub { display: block; font-size: var(--fs-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .frow-actions { display: flex; gap: 8px; }
+
+/* Team graph: a canvas with the dot grid that moves and scales with it, cards in the --deep of popouts, quiet grey
+   lines, green ones on the way to someone at work, and the accent only for what is selected or just happened. */
+.graph { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab;
+  background: var(--dots) var(--gx, 0) var(--gy, 0) / var(--gs, 16px) var(--gs, 16px); }
+.graph.panning { cursor: grabbing; }
+.graph.panning .gnode { cursor: grabbing; }
+.g-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+.g-world.glide { transition: transform 0.32s var(--ease); }
+.g-lines { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.ge { fill: none; stroke: #45474d; stroke-width: 1.25; transition: stroke 0.2s, opacity 0.2s; }
+.ge.on { stroke: #75777e; }
+.ge.live { stroke: var(--green); stroke-width: 1.5; }
+.ge.dim { opacity: 0.35; }
+.ge-flow { fill: none; stroke: rgba(255, 255, 255, 0.75); stroke-width: 1.5; stroke-linecap: round; stroke-dasharray: 0.5 11.5; animation: g-flow 1.2s linear infinite; }
+@keyframes g-flow { to { stroke-dashoffset: -12; } }
+.gl { fill: none; stroke: var(--accent); stroke-width: 1.25; stroke-dasharray: 3 4; animation: cf-fade 0.2s ease-out both; }
+.gp-trail { fill: none; stroke: var(--accent); stroke-width: 1.5; opacity: 0.4; transition: opacity 0.4s; }
+.gp-dot { fill: var(--accent); filter: drop-shadow(0 0 4px rgba(255, 122, 43, 0.8)); transition: opacity 0.4s; }
+.gp-trail.out, .gp-dot.out { opacity: 0; }
+
+.gnode { --ring: var(--deep); position: absolute; display: flex; align-items: center; gap: 9px; height: 42px; padding: 0 10px 0 7px; border-radius: 9px; text-align: left;
+  background: var(--deep); border: 1px solid #36373c; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); cursor: pointer;
+  transition: border-color 0.12s, background-color 0.12s, opacity 0.2s, box-shadow 0.12s; }
+.gnode:hover { --ring: #26272b; background: #26272b; border-color: #4a4b51; }
+.gnode.idle { opacity: 0.78; }
+.gnode.idle:hover, .gnode.idle:focus-visible { opacity: 1; }
+.gnode.working { border-color: rgba(35, 165, 90, 0.5); }
+.gnode.working .av { outline: 2px solid var(--green); outline-offset: 1px; animation: cf-speak 2.4s ease-in-out infinite; }
+.gnode.sel { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(255, 122, 43, 0.16); opacity: 1; }
+.gnode.dim { opacity: 0.28; }
+.gnode.dim:hover { opacity: 0.8; }
+.gnode:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.av-28 { width: 28px; height: 28px; font-size: 10.5px; }
+.av-28 .st { width: 11px; height: 11px; border-width: 2.5px; right: -2px; bottom: -2px; }
+.gn-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 15px; }
+.gn-name { display: flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; color: var(--strong); min-width: 0; }
+.gn-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gn-name .crown { color: #f0b232; flex: none; }
+.gn-sub { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: var(--fs-xs); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gn-sub.act .ico { color: var(--green); }
+.gn-sub .shimmer { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+.g-ctl { position: absolute; left: 12px; bottom: 12px; display: flex; flex-direction: column; padding: 3px; gap: 2px; border-radius: 9px; background-color: var(--deep); border: 1px solid #36373c; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25); cursor: default; }
+.g-btn { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 6px; color: var(--icon); transition: background-color 0.1s, color 0.1s; }
+.g-btn:hover { background: var(--hover); color: var(--strong); }
+
+.g-insp { position: absolute; top: 12px; left: 12px; width: 288px; max-height: calc(100% - 132px); overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain; padding: 14px; border-radius: 10px; cursor: default; user-select: text; -webkit-user-select: text;
+  background-color: var(--deep); background-image: var(--grain); background-blend-mode: overlay; border: 1px solid #36373c; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); --ring: var(--deep);
+  animation: cf-pop-l 0.18s var(--ease); }
+@keyframes cf-pop-l { from { opacity: 0; transform: translateX(-6px); } }
+.gi-head { display: flex; align-items: center; gap: 10px; }
+.gi-id { flex: 1; min-width: 0; }
+.gi-name { display: flex; align-items: center; gap: 5px; font-size: 15px; font-weight: 700; color: var(--strong); line-height: 19px; }
+.gi-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gi-name .crown { color: #f0b232; flex: none; }
+.gi-status { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; overflow: hidden; }
+.gi-status.working .ico { color: var(--green); flex: none; }
+.gi-status .shimmer { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.gi-x { align-self: flex-start; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 6px; color: var(--icon); }
+.gi-x:hover { background: var(--hover); color: var(--strong); }
+.gi-role { margin: 12px 0 0; font-size: var(--fs-sm); line-height: 17px; color: var(--sub); }
+.gi-model { margin: 6px 0 0; font-size: var(--fs-xs); color: var(--muted); }
+.gi-label { margin: 14px 0 0; padding-bottom: 6px; }
+.gi-links { display: flex; flex-direction: column; margin: 0 -6px; }
+.gi-link { --ring: var(--deep); display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 6px; border-radius: 6px; text-align: left; color: var(--sub); font-size: var(--fs-sm); font-weight: 500; }
+.gi-link:hover { background: var(--hover); color: var(--strong); }
+.gi-link-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gi-link-at { flex: none; font-size: var(--fs-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
+.gi-acts { display: flex; gap: 8px; margin-top: 14px; }
+.gi-acts .btn { text-decoration: none !important; }
+
+/* On a narrow screen the tree is an outline and the inspector a sheet at the bottom. */
+.graph.narrow .g-ctl { display: none; }
+.graph.narrow .g-insp { top: auto; left: 8px; right: 8px; max-height: 56%; bottom: calc(8px + env(safe-area-inset-bottom)); width: auto; border-radius: 14px; animation: cf-sheet 0.24s var(--ease); }
 .round { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--deep); color: var(--icon); transition: color 0.12s, background-color 0.12s; }
 .frow:hover .round { background: var(--base); }
 .round:hover { color: var(--strong); }
@@ -859,6 +934,8 @@ pre:hover > .pre-copy, .pre-copy:focus-visible { opacity: 1; }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .gnode.working .av { animation: none; }
+  .g-insp, .graph.narrow .g-insp, .gl { animation-name: cf-fade; }
   .msg.arrive { animation: cf-glow 1.8s ease-out; }
   .popout, .menu, .modal, .jump, .mention-pop, .tool-detail.enter, .login-card, .app.show-members .members { animation-name: cf-fade; }
   .voice-user .av, .dots i, .ae-tab[aria-selected="true"]::after { animation: none; }

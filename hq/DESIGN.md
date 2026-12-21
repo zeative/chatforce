@@ -40,8 +40,9 @@ Two quiet materials give HQ its own feel without moving away from Discord's grey
   panel, popouts, menus, modals, login), blended with `overlay` in sRGB so each surface keeps its measured colour
   on average (checked: `#27282c` stays 39/40/44). It reads as material at 1:1 and disappears at a glance.
 - **Dot grid** (`--dots`, `--dots-dark`): 1px dots on a 16px (12px on banners) grid, only where a surface needs
-  structure: behind the login card (fading out radially), the top of a channel's intro (fading down), and over
-  the colour of profile, popout and editor banners. Nowhere else.
+  structure: behind the login card (fading out radially), the top of a channel's intro (fading down), over
+  the colour of profile, popout and editor banners, and under the Team graph (where it pans and scales with the
+  canvas). Nowhere else.
 
 ## Type
 
@@ -186,8 +187,22 @@ header (40px), the channel and the member list (222px). The user panel floats ov
   Arrow keys move, Enter goes, Escape closes and returns focus.
 - **Member list**: grouped Working, Online, Standby with uppercase labels; the owner isn't listed. Standby rows are
   dimmed to 40% and come back on hover. Hidden on the Team page, which is the same list at full width.
-- **Team**: everyone but the owner in the same groups, each row with what the member does (or what they are working
-  on), and buttons to message them or watch their work. Rows stop at 900px.
+- **Team**: two tabs, Graph (the default, `#/team`) and List (`#/team/list`).
+  - **Graph**: the team as a tree read left to right on the dot grid: the owner, the Manager, the lead and any
+    workspace leads (team.json `workspace`), then the people they lead. Members folded into another (`mergedInto`)
+    or let go (`firedAt`) aren't drawn. Cards are 212 × 42px in `--deep`: a 28px avatar with its status dot, the
+    name, and what they do (the first clause of the role) or, at work, a green terminal icon and the shimmering step.
+    Standby cards sit at 78%. Lines are right angles with round corners in quiet grey; the way from the owner to
+    anyone at work is green. Clicking a card selects it (an accent ring): everyone it doesn't work with fades, dashed
+    accent curves join it to the six it works with most (agents/_edges.jsonl, wakes and messages), and a 288px card
+    at the top left (the tree's empty corner) shows the role, where and since when they work, the model, "Works
+    with" (five people, with when they last talked; a row selects that person) and Message and Watch work log.
+    Escape or a click on the canvas lets go. Drag or scroll to move around, pinch or Ctrl+scroll to zoom, + and -
+    keys too; zoom in, zoom out and fit sit at the bottom left. The view fits the tree when it opens and when the
+    window changes, until you move it. Search fades whoever doesn't match. Under 640px the tree becomes an outline
+    (one row each, indented 22px per level, the lines down the left) and the card a sheet at the bottom.
+  - **List**: everyone but the owner in the member list's groups, each row with what the member does (or what they
+    are working on), and buttons to message them or watch their work. Rows stop at 900px.
 - **Board**: a forum channel; tags (Blocked, Doing, Queued, Done) filter it and carry no counts, because each group
   heading already does. A card shows only its number (`#98`) before the title, never its status again, and says
   "Working on it" only on an in-progress task whose owner is running in that project.
@@ -234,14 +249,17 @@ Motion explains a change; it never decorates. One easing everywhere, `--ease` = 
   widens from 168 to 232px while focused or holding a query, the editor's tab underline grows in when the tab changes.
 - **Feedback**: buttons press down 1px; the send arrow nudges right.
 - **Live**: the speaking ring around a working agent breathes slowly (2.4s), the typing dots hop and live phrases
-  shimmer; all exist only while an agent is really running or thinking.
+  shimmer; all exist only while an agent is really running or thinking. In the Team graph, small light dots flow
+  along the green lines toward whoever is at work (1.2s), and a wake or message that lands while the graph is open
+  travels between the two as an orange dot over 0.9s, leaving a faint trail that fades.
 - **One entrance**: something animates in when it first appears or really changes, never because the screen
   repainted. A repaint keeps every row that didn't change (the same element, so images, focus and hover survive)
   and only swaps the rows that did; a dialog that's already open is updated in place.
 - **One clock**: every looping animation (shimmer, speaking ring, typing dots, spinners, the streaming dot) takes
   its phase from the page clock, so a row that is rebuilt continues the loop instead of starting it over.
 - **Reduced motion**: every movement becomes a plain fade, loops stop (shimmer, streaming dot and skeletons hold
-  still), streamed text appears as it arrives instead of typing out, the glow on arrivals stays.
+  still), streamed text appears as it arrives instead of typing out, the glow on arrivals stays. The Team graph keeps
+  its green lines but nothing flows or travels along them.
 
 ## Logo
 
