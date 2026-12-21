@@ -1046,7 +1046,7 @@ function patchView(...parts) {
 }
 function keepScroll(build) {
   const old = chEl().querySelector(".scroller, .forum, .page, .team");
-  const atBottom = !old || old.scrollHeight - old.scrollTop - old.clientHeight < 80;
+  const atBottom = !old || fromEnd(old) < 80 || performance.now() < END.until;
   const top = old?.scrollTop ?? 0;
   const ta = chEl().querySelector("textarea");
   const draft = ta?.value;
@@ -1079,7 +1079,59 @@ function keepScroll(build) {
   }
   if (TIP.on && !TIP.on.isConnected) hideTip();
   S.firstPaint = false;
+  paintEnd();
 }
+
+// ---------- back to the present: scrolled up, a bar on the composer takes you to the latest message, as on Discord ----------
+// It also counts the messages that have landed below since you left the end.
+const END = { key: null, mark: 0, until: 0, raf: 0, node: null };
+const fromEnd = (sc) => sc.scrollHeight - sc.scrollTop - sc.clientHeight;
+const rowAt = (row) => Date.parse(row.querySelector("time")?.dateTime ?? "") || 0;
+function newestAt(sc) {
+  const rows = sc.querySelectorAll(".msg");
+  for (let i = rows.length - 1; i >= 0; i--) if (rowAt(rows[i])) return rowAt(rows[i]);
+  return 0;
+}
+function landedBelow(sc) {
+  const rows = sc.querySelectorAll(".msg");
+  let n = 0;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const t = rowAt(rows[i]);
+    if (!t) continue;
+    if (t <= END.mark) break;
+    n++;
+  }
+  return n;
+}
+function paintEnd() {
+  END.raf = 0;
+  const sc = chEl().querySelector(".scroller");
+  const wrap = COMP.node && chEl().contains(COMP.node) ? COMP.node : null;
+  if (END.key !== S.chKey) Object.assign(END, { key: S.chKey, mark: 0, until: 0 });
+  if (!sc || !wrap) return void END.node?.remove();
+  const dist = fromEnd(sc);
+  if (dist < 80 || !END.mark) END.mark = newestAt(sc);
+  const n = dist < 80 ? 0 : landedBelow(sc);
+  END.node ??= el("button", { type: "button", class: "to-end", hidden: true, onclick: () => toEnd() }, el("span", { class: "te-text" }), el("span", { class: "te-go" }, L.toEnd.jump, icon("chevD", "ico-14")));
+  if (END.node.parentNode !== wrap) wrap.prepend(END.node);
+  // A note above the composer (sync trouble, a message that didn't send) stays readable: the bar floats over it.
+  const lift = Math.max(0, Math.round(wrap.getBoundingClientRect().top - (wrap.parentElement?.getBoundingClientRect().top ?? 0)));
+  END.node.classList.toggle("float", lift > 0);
+  END.node.style.setProperty("--lift", `${lift}px`);
+  END.node.hidden = !(dist > 320 || n > 0);
+  const text = n ? tr(L.toEnd.landed, { n }) : L.toEnd.older;
+  if (END.node.firstChild.textContent !== text) END.node.firstChild.textContent = text;
+  END.node.classList.toggle("landed", n > 0);
+}
+function toEnd(glide = !RM.matches) {
+  const sc = chEl().querySelector(".scroller");
+  if (!sc) return;
+  // From far back, skip to the last two screens first: the glide covers those, not the whole history.
+  if (glide && fromEnd(sc) > sc.clientHeight * 2) sc.scrollTop = sc.scrollHeight - sc.clientHeight * 2;
+  END.until = glide ? performance.now() + 900 : 0;
+  sc.scrollTo({ top: sc.scrollHeight, behavior: glide ? "smooth" : "auto" });
+}
+chEl().addEventListener("scroll", (e) => e.target.classList?.contains("scroller") && !END.raf && (END.raf = requestAnimationFrame(paintEnd)), { capture: true, passive: true });
 const welcome = (lead, title) => el("div", { class: "welcome" }, lead, el("h2", {}, title));
 function dayRow(at, last) {
   const d = new Date(at);
@@ -2013,6 +2065,7 @@ function composer(opts) {
       picker?.close();
       COMP.files = [];
       paintTray();
+      toEnd(false);
       COMP.opts.onSend(text, ta, reply, files);
     };
     ta.addEventListener("paste", (e) => {

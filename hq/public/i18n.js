@@ -70,6 +70,8 @@ window.I18N = {
       download: "Download",
       longText: "Your message was long, so it's attached as a file.",
     },
+    // the bar on the composer once you've scrolled up
+    toEnd: { older: "You're viewing older messages", landed: ({ n }) => (n === 1 ? "1 new message" : `${n} new messages`), jump: "Jump to present" },
     viewer: {
       label: "Image viewer",
       zoomIn: "Zoom in",

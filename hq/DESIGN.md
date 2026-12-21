@@ -110,6 +110,10 @@ header (40px), the channel and the member list (222px). The user panel floats ov
 - **Replies**: Reply puts a "Replying to Name" bar above the composer (Escape or × cancels it). The message is sent
   as `> @key: snippet` plus the text, and shows as Discord's reply line above the message: a curved spine, a 16px
   avatar, the name and a one-line snippet that jumps to the quoted message and flashes it.
+- **Jump to present**: scrolled more than 320px up, a 30px bar sits on the composer (tucked under its top edge, or
+  floating 6px above a note): "You're viewing older messages" on the left, "Jump to present" on the right. Messages that
+  land below while you read turn the left side into "2 new messages" in the accent text. A click glides back to the
+  end (skipping to the last two screens first); sending a message jumps there at once.
 - **Context menus**: right-click (or the menu key, Shift+F10, or a long press) on a message, person, channel, direct
   message, task card, work log or tool step opens a 188px menu at the pointer, Discord's current style: 30px rows of
   13px text with the icon first, a quiet white-tint hover (never the accent), a red item for anything destructive,
