@@ -1,0 +1,70 @@
+import { Image } from 'expo-image';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
+import { Pressable, ScrollView, Share, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { Shot } from '@/components/message';
+import { Avatar, Icon, T, tap } from '@/components/ui';
+import { people } from '@/data';
+import { useStore } from '@/store';
+
+// Same as the web's viewer: who and when top left, share and close top right. Swipe across, pinch to zoom.
+export default function Viewer() {
+  const { thread, id, i } = useLocalSearchParams<{ thread: string; id: string; i: string }>();
+  const { messages } = useStore();
+  const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const m = (messages[thread] ?? []).find((x) => x.id === id);
+  const [at, setAt] = useState(Number(i) || 0);
+  if (!m) return null;
+  const pages: ({ kind: 'shot'; v: 'dark-a' | 'dark-b' | 'light' } | { kind: 'photo'; uri: string })[] = [
+    ...(m.images ?? []).map((v) => ({ kind: 'shot' as const, v })),
+    ...(m.photos ?? []).map((uri) => ({ kind: 'photo' as const, uri })),
+  ];
+  const share = () => {
+    tap();
+    const p = pages[at];
+    Share.share(p.kind === 'photo' ? { url: p.uri } : { message: m.text });
+  };
+  return (
+    <View style={{ flex: 1, backgroundColor: '#000' }}>
+      <ScrollView
+        horizontal
+        pagingEnabled
+        showsHorizontalScrollIndicator={false}
+        contentOffset={{ x: at * width, y: 0 }}
+        onMomentumScrollEnd={(e) => setAt(Math.round(e.nativeEvent.contentOffset.x / width))}>
+        {pages.map((p, k) => (
+          <ScrollView key={k} style={{ width, height }} maximumZoomScale={3} minimumZoomScale={1} centerContent bouncesZoom showsVerticalScrollIndicator={false} showsHorizontalScrollIndicator={false} contentContainerStyle={{ width, height, alignItems: 'center', justifyContent: 'center' }}>
+            {p.kind === 'shot' ? <Shot kind={p.v} w={width - 24} h={p.v === 'light' ? (width - 24) * 1.4 : (width - 24) * 0.84} /> : <Image source={{ uri: p.uri }} style={{ width, height: height * 0.8 }} contentFit="contain" />}
+          </ScrollView>
+        ))}
+      </ScrollView>
+      <View style={[st.top, { paddingTop: insets.top + 6 }]}>
+        <Avatar id={m.author} size={34} />
+        <View style={{ flex: 1 }}>
+          <T w="semibold" size={15} lh={19} color="#fff">{people[m.author].name}</T>
+          <T size={12.5} lh={16} color="rgba(255,255,255,0.65)">{`Today at ${m.time}`}</T>
+        </View>
+        <Pressable style={st.btn} onPress={share} accessibilityLabel="Share">
+          <Icon name="square.and.arrow.up" size={18} color="#fff" />
+        </Pressable>
+        <Pressable style={st.btn} onPress={() => router.back()} accessibilityLabel="Close">
+          <Icon name="xmark" size={16} color="#fff" weight="semibold" />
+        </Pressable>
+      </View>
+      {pages.length > 1 ? (
+        <View style={[st.count, { bottom: insets.bottom + 18 }]}>
+          <T w="semibold" size={13} lh={17} color="#fff">{`${at + 1} of ${pages.length}`}</T>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const st = StyleSheet.create({
+  top: { position: 'absolute', left: 0, right: 0, top: 0, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingBottom: 10, backgroundColor: 'rgba(0,0,0,0.35)' },
+  btn: { width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(255,255,255,0.14)', alignItems: 'center', justifyContent: 'center' },
+  count: { position: 'absolute', alignSelf: 'center', paddingHorizontal: 12, height: 28, justifyContent: 'center', borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.14)' },
+});

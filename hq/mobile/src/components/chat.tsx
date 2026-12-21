@@ -1,0 +1,265 @@
+import { Image } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Alert, FlatList, Pressable, StyleSheet, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent, type TextInputInstance } from 'react-native';
+import { KeyboardAvoidingView, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
+import Animated, { FadeIn, FadeOut, interpolate, LinearTransition, useAnimatedStyle } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { MessageRow } from '@/components/message';
+import { Avatar, Icon, Shimmer, T, tap } from '@/components/ui';
+import { agents, people, type Msg, type PersonId } from '@/data';
+import { useStore } from '@/store';
+import { C } from '@/theme';
+
+type Props = {
+  thread: string;
+  list: Msg[];
+  placeholder: string;
+  onSend: (text: string, photos: string[], replyTo?: string) => void;
+  needsMention?: boolean;
+  mentions?: boolean;
+  intro?: ReactNode;
+  working?: { who: PersonId; step: string; secs: number }[];
+};
+
+export function Chat({ thread, list, placeholder, onSend, needsMention, mentions = true, intro, working }: Props) {
+  const ref = useRef<FlatList<Msg>>(null);
+  const [away, setAway] = useState(false);
+  const [unseen, setUnseen] = useState(0);
+  const count = useRef(list.length);
+  const atEnd = useRef(true);
+
+  // Newest first, drawn upside down: the list opens on the latest message and stays pinned to it,
+  // the way every chat app on iOS does it.
+  const data = useMemo(() => [...list].reverse(), [list]);
+  const byId = useMemo(() => new Map(list.map((m) => [m.id, m])), [list]);
+  const { replyTo, setReply } = useStore();
+  const re = replyTo[thread];
+  const reMsg = re ? byId.get(re) : undefined;
+
+  useEffect(() => {
+    if (list.length > count.current && !atEnd.current) setUnseen((n) => n + list.length - count.current);
+    count.current = list.length;
+  }, [list.length]);
+
+  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const y = e.nativeEvent.contentOffset.y;
+    atEnd.current = y < 80;
+    setAway(y > 320);
+    if (y < 80) setUnseen(0);
+  };
+  const toEnd = () => ref.current?.scrollToOffset({ offset: 0, animated: true });
+
+  return (
+    <View style={{ flex: 1, backgroundColor: C.base }}>
+      <KeyboardAvoidingView behavior="padding" automaticOffset style={{ flex: 1 }}>
+        <FlatList
+          ref={ref}
+          data={data}
+          inverted
+          keyExtractor={(m) => m.id}
+          renderItem={({ item: m, index }) => {
+            const prev = data[index + 1];
+            const compact = !!prev && prev.author === m.author && !m.day && !m.isNew && !m.replyTo && !prev.thinking && !m.thinking;
+            return <MessageRow m={m} thread={thread} compact={compact} replyOf={m.replyTo ? byId.get(m.replyTo) : undefined} />;
+          }}
+          ListFooterComponent={<>{intro}</>}
+          contentInsetAdjustmentBehavior="never"
+          automaticallyAdjustContentInsets={false}
+          keyboardDismissMode="interactive"
+          keyboardShouldPersistTaps="handled"
+          onScroll={onScroll}
+          scrollEventThrottle={32}
+          maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 120 }}
+          contentContainerStyle={{ paddingTop: 10 }}
+        />
+        {away ? (
+          <Animated.View entering={FadeIn.duration(160)} exiting={FadeOut.duration(120)}>
+            <Pressable
+              onPress={() => {
+                tap();
+                setUnseen(0);
+                toEnd();
+              }}
+              style={st.jump}>
+              <T w="medium" size={14} lh={18} color={unseen ? C.accentText : C.sub}>
+                {unseen ? `${unseen} new message${unseen > 1 ? 's' : ''}` : "You're viewing older messages"}
+              </T>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <T w="semibold" size={14} lh={18} color={C.text}>Jump to present</T>
+                <Icon name="arrow.down" size={13} color={C.text} weight="semibold" />
+              </View>
+            </Pressable>
+          </Animated.View>
+        ) : null}
+        {working?.length && !reMsg ? <Working list={working} /> : null}
+        {reMsg ? (
+          <Animated.View entering={FadeIn.duration(140)} style={st.replyBar}>
+            <Icon name="arrowshape.turn.up.left.fill" size={12} color={C.muted} />
+            <T size={14} lh={18} color={C.muted} style={{ flex: 1 }} numberOfLines={1}>
+              {'Replying to '}
+              <T w="semibold" size={14} lh={18} color={C.text}>{people[reMsg.author].name}</T>
+            </T>
+            <Pressable hitSlop={10} onPress={() => { tap(); setReply(thread, undefined); }} accessibilityLabel="Cancel reply">
+              <Icon name="xmark.circle.fill" size={18} color={C.muted} />
+            </Pressable>
+          </Animated.View>
+        ) : null}
+        <Composer
+          focusKey={re}
+          placeholder={placeholder}
+          mentions={mentions}
+          onSend={(text, photos, clear) => {
+            const send = () => {
+              clear();
+              atEnd.current = true;
+              setUnseen(0);
+              onSend(text, photos, re);
+              requestAnimationFrame(toEnd);
+            };
+            if (needsMention && !/@\w/.test(text)) {
+              Alert.alert('Nobody will get this', 'In a project channel an agent only picks up a message that @mentions them.', [
+                { text: 'Add a mention', style: 'cancel' },
+                { text: 'Send anyway', onPress: send },
+              ]);
+              return;
+            }
+            send();
+          }}
+        />
+      </KeyboardAvoidingView>
+    </View>
+  );
+}
+
+// "Backend Dev · Editing limit.ts  2m 32s" above the box, like the web's activity strip.
+function Working({ list }: { list: { who: PersonId; step: string; secs: number }[] }) {
+  const [n, tick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => tick((x) => x + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const w = list[0];
+  const secs = w.secs + n;
+  return (
+    <View style={st.working}>
+      <View style={{ flexDirection: 'row' }}>
+        {list.map((x, i) => (
+          <View key={x.who} style={{ marginLeft: i ? -5 : 0, borderRadius: 12, borderWidth: 2, borderColor: C.base }}>
+            <Avatar id={x.who} size={18} />
+          </View>
+        ))}
+      </View>
+      <T w="semibold" size={13} lh={17} color={C.sub}>{list.length > 1 ? `${people[w.who].name} +${list.length - 1}` : people[w.who].name}</T>
+      <Shimmer size={13} style={{ flex: 1 }}>{`· ${w.step}`}</Shimmer>
+      <T size={12} lh={16} color={C.muted} style={{ fontVariant: ['tabular-nums'] }}>{`${Math.floor(secs / 60)}m ${String(secs % 60).padStart(2, '0')}s`}</T>
+    </View>
+  );
+}
+
+function Composer({ placeholder, mentions, onSend, focusKey }: { placeholder: string; mentions: boolean; onSend: (text: string, photos: string[], clear: () => void) => void; focusKey?: string }) {
+  const input = useRef<TextInputInstance>(null);
+  useEffect(() => {
+    if (focusKey) input.current?.focus();
+  }, [focusKey]);
+  const insets = useSafeAreaInsets();
+  const { progress } = useReanimatedKeyboardAnimation();
+  const [text, setText] = useState('');
+  const [photos, setPhotos] = useState<string[]>([]);
+  const pad = useAnimatedStyle(() => ({ paddingBottom: interpolate(progress.value, [0, 1], [Math.max(insets.bottom, 10), 10]) }));
+
+  const q = mentions ? /(?:^|\s)@(\w*)$/.exec(text)?.[1] : undefined;
+  const matches = q === undefined ? [] : agents.filter((id) => people[id].name.toLowerCase().startsWith(q.toLowerCase()) || people[id].handle.startsWith(q.toLowerCase()));
+
+  const pick = async () => {
+    tap();
+    const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, selectionLimit: 10, quality: 0.8 });
+    if (!r.canceled) setPhotos((p) => [...p, ...r.assets.map((a) => a.uri)].slice(0, 10));
+  };
+  const send = () => {
+    const t = text.trim();
+    if (!t && !photos.length) return;
+    onSend(t, photos, () => {
+      tap();
+      setText('');
+      setPhotos([]);
+    });
+  };
+  const ready = text.trim().length > 0 || photos.length > 0;
+
+  return (
+    <Animated.View style={[st.bar, pad]} layout={LinearTransition.duration(180)}>
+      {matches.length ? (
+        <View style={st.pop}>
+          <T w="bold" size={12} lh={16} color={C.muted} style={{ paddingHorizontal: 14, paddingTop: 10, paddingBottom: 4, letterSpacing: 0.3 }}>AGENTS</T>
+          {matches.slice(0, 5).map((id) => (
+            <Pressable
+              key={id}
+              onPress={() => {
+                tap();
+                setText((t) => t.replace(/@(\w*)$/, `@${people[id].name} `));
+              }}
+              style={({ pressed }) => [st.popRow, pressed && { backgroundColor: C.sel }]}>
+              <Avatar id={id} size={28} />
+              <T w="semibold" size={16} lh={20} color={C.text} style={{ flex: 1 }}>{people[id].name}</T>
+              <T size={14} lh={18} color={C.muted}>{`@${people[id].handle}`}</T>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+      {photos.length ? (
+        <View style={st.tray}>
+          {photos.map((u) => (
+            <View key={u}>
+              <Image source={{ uri: u }} style={st.thumb} contentFit="cover" />
+              <Pressable hitSlop={8} onPress={() => setPhotos((p) => p.filter((x) => x !== u))} style={st.thumbX}>
+                <Icon name="xmark" size={10} color="#fff" weight="bold" />
+              </Pressable>
+            </View>
+          ))}
+        </View>
+      ) : null}
+      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
+        <Pressable onPress={pick} style={st.round} accessibilityLabel="Add photos">
+          <Icon name="plus" size={20} color={C.icon} weight="semibold" />
+        </Pressable>
+        <View style={st.field}>
+          <TextInput
+            ref={input}
+            value={text}
+            onChangeText={setText}
+            placeholder={placeholder}
+            placeholderTextColor={C.muted}
+            multiline
+            style={st.input}
+            keyboardAppearance="dark"
+            selectionColor={C.accent}
+          />
+        </View>
+        {ready ? (
+          <Animated.View entering={FadeIn.duration(120)}>
+            <Pressable onPress={send} style={[st.round, { backgroundColor: C.accent }]} accessibilityLabel="Send">
+              <Icon name="arrow.up" size={18} color={C.ink} weight="bold" />
+            </Pressable>
+          </Animated.View>
+        ) : null}
+      </View>
+    </Animated.View>
+  );
+}
+
+const st = StyleSheet.create({
+  bar: { paddingHorizontal: 12, paddingTop: 8, backgroundColor: C.base },
+  field: { flex: 1, minHeight: 40, maxHeight: 140, borderRadius: 20, backgroundColor: C.deep, flexDirection: 'row', alignItems: 'flex-end', paddingLeft: 14, paddingRight: 10 },
+  input: { flex: 1, color: C.text, fontSize: 16, lineHeight: 21, paddingTop: 9, paddingBottom: 9, fontFamily: 'DMSans_400Regular' },
+  round: { width: 40, height: 40, borderRadius: 20, backgroundColor: C.raised, alignItems: 'center', justifyContent: 'center' },
+  jump: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginHorizontal: 12, marginBottom: 6, height: 38, paddingHorizontal: 14, borderRadius: 12, backgroundColor: C.raised },
+  working: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 16, height: 26 },
+  replyBar: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 12, paddingHorizontal: 12, height: 34, borderTopLeftRadius: 12, borderTopRightRadius: 12, backgroundColor: C.deep },
+  pop: { marginBottom: 8, borderRadius: 14, backgroundColor: C.raised, paddingBottom: 6, overflow: 'hidden' },
+  popRow: { flexDirection: 'row', alignItems: 'center', gap: 10, height: 44, paddingHorizontal: 14 },
+  tray: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingBottom: 8 },
+  thumb: { width: 64, height: 64, borderRadius: 10, backgroundColor: C.deep },
+  thumbX: { position: 'absolute', top: -5, right: -5, width: 20, height: 20, borderRadius: 10, backgroundColor: C.sel, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: C.base },
+});

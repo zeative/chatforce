@@ -1,0 +1,52 @@
+{
+  "expo": {
+    "name": "Chatforce",
+    "slug": "chatforce",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/icon.png",
+    "scheme": "chatforce",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#27282c",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.chatforce.hq"
+    },
+    "android": {
+      "package": "app.chatforce.hq",
+      "adaptiveIcon": {
+        "backgroundColor": "#ff7a2b",
+        "foregroundImage": "./assets/images/android-icon-foreground.png",
+        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#27282c",
+          "image": "./assets/images/splash-icon.png",
+          "imageWidth": 88
+        }
+      ],
+      "expo-font"
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "a7711dfa-1f93-4006-80dc-0f0750bfc30d"
+      }
+    },
+    "owner": "zaadevofc"
+  }
+}
