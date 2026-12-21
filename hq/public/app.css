@@ -929,7 +929,8 @@ pre:hover > .pre-copy, .pre-copy:focus-visible { opacity: 1; }
 .vw-btn:hover { color: var(--strong); background: rgba(255, 255, 255, 0.08); }
 .vw-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .vw-close { width: 44px; height: 44px; border-radius: 8px; background: rgba(30, 31, 34, 0.92); border: 1px solid rgba(255, 255, 255, 0.06); }
-.vw-stage { position: relative; display: grid; place-items: center; min-height: 0; padding: 0 72px; overflow: hidden; touch-action: none; }
+/* One cell exactly the stage's size, so a tall or wide image is fitted to it rather than shown at full size. */
+.vw-stage { position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; min-height: 0; padding: 0 72px; overflow: hidden; touch-action: none; }
 .vw-stage img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 4px; cursor: zoom-in; user-select: none; -webkit-user-drag: none; transition: transform 0.2s var(--ease); }
 .vw-stage img.swap { animation: vw-in 0.22s var(--ease); }
 @keyframes vw-in { from { opacity: 0; transform: scale(0.97); } }
