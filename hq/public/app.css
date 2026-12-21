@@ -373,11 +373,10 @@ kbd { font: 600 10.5px/16px var(--font); padding: 0 5px; border-radius: 4px; bac
 /* skeleton */
 .skel { padding: 18px 16px; display: grid; gap: 18px; }
 .skel-row { display: grid; grid-template-columns: 32px 1fr; gap: 14px; }
-.skel-row i { display: block; border-radius: 9px; background: #35363b; animation: shimmer 1.4s ease-in-out infinite; }
+.skel-row i { display: block; border-radius: 9px; }
 .skel-row i:first-child { width: 32px; height: 32px; border-radius: 50%; }
 .skel-row div { display: grid; gap: 7px; align-content: start; padding-top: 3px; }
 .skel-row div i { height: 9px; }
-@keyframes shimmer { 50% { opacity: 0.45; } }
 
 .empty { margin: 48px auto; max-width: 380px; padding: 0 16px; text-align: center; color: var(--muted); font-size: var(--fs-sm); }
 .empty b { display: block; color: var(--sub); font-size: 15px; font-weight: 600; }
@@ -403,7 +402,7 @@ kbd { font: 600 10.5px/16px var(--font); padding: 0 5px; border-radius: 4px; bac
 .send:active:not(:disabled) { transform: translateX(2px); }
 .send:disabled { opacity: 0.35; cursor: default; }
 .typing { height: 22px; display: flex; align-items: center; gap: 4px; padding-left: 6px; font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; overflow: hidden; }
-.typing > * { animation: cf-fade 0.2s ease-out; }
+.typing.enter > :not(.shimmer) { animation: cf-fade 0.2s ease-out; }
 .typing b { font-weight: 700; color: var(--sub); }
 .typing a { margin-left: 6px; color: var(--link); }
 .dots { display: inline-flex; gap: 3px; margin-right: 3px; }
@@ -557,7 +556,8 @@ kbd { font: 600 10.5px/16px var(--font); padding: 0 5px; border-radius: 4px; bac
 .ae-tab { position: relative; height: 34px; padding: 0 10px; color: var(--muted); font-weight: 600; border-radius: 6px 6px 0 0; transition: color 0.12s; }
 .ae-tab:hover { color: var(--sub); }
 .ae-tab[aria-selected="true"] { color: var(--strong); }
-.ae-tab[aria-selected="true"]::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--accent); animation: cf-grow 0.22s var(--ease); }
+.ae-tab[aria-selected="true"]::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--accent); }
+.ae-tab.grow[aria-selected="true"]::after { animation: cf-grow 0.22s var(--ease); }
 @keyframes cf-grow { from { transform: scaleX(0.4); opacity: 0; } }
 .ae-panel { min-height: 0; overflow-y: auto; padding: 4px 16px 20px; }
 .ae-sec { padding-top: 16px; }
@@ -634,11 +634,153 @@ kbd { font: 600 10.5px/16px var(--font); padding: 0 5px; border-radius: 4px; bac
   .ae-tools { margin-top: 0; }
   .ae-tool { padding: 0 10px; }
 }
+/* ---------- live: what the agents are doing this moment ---------- */
+/* Text for something happening right now (Thinking…, Reading server.mjs, a tool call still running) carries a band
+   of light that sweeps across it, then rests. Every shimmer runs on one clock (see inStep in app.js). */
+.shimmer {
+  color: transparent; -webkit-text-fill-color: transparent;
+  background: linear-gradient(90deg, var(--sh-base, var(--muted)) 0 36%, var(--sh-light, #f6f6f7) 50%, var(--sh-base, var(--muted)) 64% 100%) 100% 0 / 260% 100% no-repeat;
+  -webkit-background-clip: text; background-clip: text;
+  animation: cf-shimmer 2.2s linear infinite;
+}
+@keyframes cf-shimmer { 0% { background-position: 100% 0; } 72%, 100% { background-position: 0 0; } }
+.typing > .shimmer { min-width: 0; overflow: hidden; text-overflow: ellipsis; animation: cf-shimmer 2.2s linear infinite; }
+.typing .sep-dot { color: var(--muted); }
+.elapsed { margin-left: 2px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.typing > .elapsed { flex: none; }
+.mrow-act .shimmer, .frow-sub .shimmer { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.frow-sub .shimmer { --sh-base: var(--muted); }
+
+/* A reply being written ends in the accent dot; it pulses while more is on its way. */
+.caret { display: inline-block; width: 7px; height: 7px; margin: 0 0 1px 5px; border-radius: 50%; background: var(--accent); vertical-align: middle; animation: cf-caret 1.1s ease-in-out infinite; }
+@keyframes cf-caret { 50% { opacity: 0.35; transform: scale(0.7); } }
+/* Whoever the owner wrote to shows "Thinking…" until their first word arrives; that word takes its place in situ. */
+.msg.thinking.enter { animation: cf-fade 0.3s ease-out; }
+.msg.thinking .txt { line-height: 20px; }
+.msg.arrive.calm { animation: cf-glow 1.8s ease-out; }
+.msg.writing .txt { color: var(--sub); }
+
+/* A stretch of a run in a direct message: one quiet row that opens to its steps. */
+.msg.act-row:not(.head) { margin: 3px 0; }
+.activity {
+  display: inline-flex; align-items: center; gap: 7px; max-width: min(100%, 560px); min-height: 26px; padding: 3px 10px 3px 8px; margin: 2px 0;
+  border-radius: 8px; border: 1px solid #36373c; background: var(--surface); color: var(--muted); font-size: var(--fs-sm); text-align: left;
+  transition: background-color 0.12s, border-color 0.12s, color 0.12s;
+}
+.activity:hover { background: var(--hover); border-color: #404147; color: var(--sub); }
+.act-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sub); font-weight: 500; }
+.act-label.shimmer { --sh-base: var(--muted); }
+.act-n { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.act-n::before { content: "·"; margin-right: 7px; }
+.activity .act-ico { color: var(--icon); flex: none; }
+.activity .wait { flex: none; color: var(--accent); animation: spin 1s linear infinite; }
+.activity .chev { flex: none; transition: transform 0.15s ease-out; }
+.activity[aria-expanded="true"] .chev { transform: rotate(90deg); }
+.steps { display: grid; gap: 1px; max-width: 860px; margin: 6px 0 4px 2px; }
+/* Opening the row lists its steps one after another (24ms apart, ten at most). */
+.steps.enter > .step { animation: cf-step 0.26s var(--ease) both; animation-delay: calc(var(--i, 0) * 24ms); }
+@keyframes cf-step { from { opacity: 0; transform: translateY(-4px); } }
+.tool-sum.shimmer { --sh-base: var(--muted); }
+
+/* Loading: one light passes over every bone of the skeleton together. */
+.skel-row i { background: linear-gradient(100deg, #35363b 42%, #404147 50%, #35363b 58%) fixed 0 0 / 200vw 100vh; animation: cf-sweep 1.6s linear infinite; }
+@keyframes cf-sweep { from { background-position: -150vw 0; } to { background-position: 50vw 0; } }
+
+/* ---------- message actions ---------- */
+/* Discord's toolbar on a hovered message, top right. */
+.msg-tools {
+  position: absolute; top: -16px; right: 14px; z-index: 3; display: flex; padding: 2px; border-radius: 8px;
+  background-color: var(--surface); border: 1px solid #36373c; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3); animation: cf-fade 0.1s ease-out;
+}
+.mt-btn { width: 32px; height: 28px; display: grid; place-items: center; border-radius: 6px; color: var(--icon); transition: background-color 0.1s, color 0.1s; }
+.mt-btn:hover { background: var(--hover); color: var(--strong); }
+.msg:has(> .msg-tools) { background: var(--msg-hover); --ring: var(--msg-hover); }
+.msg:has(> .msg-tools) .hover-time { opacity: 1; }
+
+/* A reply: the curved line from the avatar to whom it answers, their face, name and first words. */
+.reply-ref { position: relative; display: flex; align-items: center; gap: 5px; min-width: 0; max-width: 860px; height: 18px; margin-bottom: 3px; font-size: 12.5px; color: var(--muted); cursor: pointer; }
+.reply-ref::before { content: ""; position: absolute; left: -31px; top: 8px; width: 25px; height: 11px; border: 2px solid #4e5058; border-right: 0; border-bottom: 0; border-top-left-radius: 6px; }
+.reply-ref .av { flex: none; cursor: pointer; }
+.rr-name { flex: none; font-weight: 600; color: var(--sub); }
+.rr-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reply-ref:hover .rr-text { color: var(--sub); }
+.msg.has-ref > .av { top: 24px; }
+.msg.flash { animation: cf-flash 1.6s ease-out; }
+@keyframes cf-flash { 0%, 35% { background-color: var(--mention); } }
+
+/* The reply bar sits on the composer, which loses its top corners while it's there. */
+.reply-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 34px; padding: 0 6px 0 14px; border-radius: 9px 9px 0 0; background: var(--deep); border: 1px solid #38393e; border-bottom: 0; font-size: var(--fs-sm); color: var(--muted); animation: cf-drop 0.18s var(--ease); }
+.reply-bar b { color: var(--sub); font-weight: 700; }
+.rb-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reply-bar:not([hidden]) + .composer { border-top-left-radius: 0; border-top-right-radius: 0; }
+.rb-x { flex: none; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; color: var(--icon); }
+.rb-x:hover { color: var(--strong); background: var(--hover); }
+
+/* Copy on code and tool output, top right, on hover. */
+.txt pre, .tool-detail pre { position: relative; }
+.pre-copy { position: absolute; top: 5px; right: 5px; width: 28px; height: 26px; display: grid; place-items: center; border-radius: 6px; background: var(--raised); border: 1px solid #3a3b40; color: var(--icon); opacity: 0; transition: opacity 0.12s, color 0.12s; }
+pre:hover > .pre-copy, .pre-copy:focus-visible { opacity: 1; }
+.pre-copy:hover { color: var(--strong); }
+
+/* ---------- sidebar shortcuts ---------- */
+.ch-row { position: relative; }
+.ch-acts { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: none; gap: 2px; }
+.ch-row:hover .ch-acts, .ch-row:focus-within .ch-acts, .ch-row.on .ch-acts { display: flex; }
+.ch-row.on:not(:hover):not(:focus-within):has(> .ch.dm) .ch-acts { display: none; }
+.ch-act { width: 20px; height: 20px; display: grid; place-items: center; border-radius: 4px; color: var(--icon); transition: color 0.1s; }
+.ch-act:hover { color: var(--strong); }
+.ch-row:hover > .ch:not(.on) { background: var(--hover); color: var(--sub); --ring: var(--hover); }
+.ch-row.acts-1:is(:hover, :focus-within) > .ch, .ch-row.acts-1.on:not(:has(> .ch.dm)) > .ch { padding-right: 30px; }
+.ch-row.acts-2:is(:hover, :focus-within, .on) > .ch { padding-right: 52px; }
+
+/* ---------- right-click menus, tooltips, toast ---------- */
+.ctx { min-width: 188px; max-width: 280px; }
+.ctx button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctx button .ico { flex: none; }
+.menu button:focus-visible { background: var(--accent); color: var(--ink); outline: none; }
+.menu-sep { height: 1px; margin: 4px 6px; background: #2a2b2f; }
+.ctx-back { position: fixed; inset: 0; z-index: 39; background: rgba(0, 0, 0, 0.55); animation: cf-fade 0.16s ease-out; }
+/* On a phone the menu is a sheet from the bottom, with rows a thumb can hit. */
+.ctx.sheet { left: 8px; right: 8px; top: auto; bottom: calc(8px + env(safe-area-inset-bottom)); max-width: none; padding: 8px; border-radius: 14px; animation: cf-sheet 0.24s var(--ease); }
+.ctx.sheet button { height: 46px; padding: 0 12px; font-size: 15px; }
+@keyframes cf-sheet { from { opacity: 0; transform: translateY(24px); } }
+
+.tip {
+  position: fixed; z-index: 60; max-width: 260px; padding: 6px 10px; border-radius: 6px; background: #111214; color: var(--text);
+  font-size: 12.5px; line-height: 16px; font-weight: 600; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35); pointer-events: none;
+  overflow-wrap: anywhere; transform-origin: var(--ax) 100%; animation: cf-tip 0.12s var(--ease);
+}
+.tip::after { content: ""; position: absolute; left: var(--ax); top: 100%; margin-left: -5px; border: 5px solid transparent; border-top-color: #111214; }
+.tip.bottom { transform-origin: var(--ax) 0; }
+.tip.bottom::after { top: auto; bottom: 100%; border-top-color: transparent; border-bottom-color: #111214; }
+.tip.right { transform-origin: 0 50%; }
+.tip.right::after { left: auto; right: 100%; top: 50%; margin: -5px 0 0; border-top-color: transparent; border-right-color: #111214; }
+@keyframes cf-tip { from { opacity: 0; transform: scale(0.94); } }
+
+.toast {
+  position: fixed; left: 50%; bottom: calc(28px + env(safe-area-inset-bottom)); z-index: 70; display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 32px);
+  padding: 9px 14px 9px 11px; border-radius: 9px; background: #111214; border: 1px solid #2a2b2f; color: var(--text); font-size: var(--fs-sm); font-weight: 600;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45); transform: translateX(-50%); animation: cf-toast 0.26s var(--ease);
+}
+.toast .ico { flex: none; color: var(--green); }
+@keyframes cf-toast { from { opacity: 0; transform: translate(-50%, 8px); } }
+.sr-copy { position: fixed; left: -9999px; top: 0; opacity: 0; }
+
+/* A long press opens the menu, so the phone's own press-and-hold callout stays out of the way. */
+@media (pointer: coarse) {
+  .msg, .ch, .voice-user, .mrow, .frow, .post { -webkit-touch-callout: none; }
+  .ch, .voice-user, .mrow, .frow { -webkit-user-select: none; user-select: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .msg.arrive { animation: cf-glow 1.8s ease-out; }
-  .popout, .menu, .modal, .jump, .mention-pop, .tool-detail.enter, .login-card, .typing > *, .app.show-members .members { animation-name: cf-fade; }
+  .popout, .menu, .modal, .jump, .mention-pop, .tool-detail.enter, .login-card, .app.show-members .members { animation-name: cf-fade; }
   .voice-user .av, .dots i, .ae-tab[aria-selected="true"]::after { animation: none; }
-  .tool .wait { animation-duration: 3s; }
+  .tool .wait, .activity .wait { animation-duration: 3s; }
+  /* Live text keeps its words and loses the moving light; a reply appears whole (app.js); steps fade in together. */
+  .shimmer, .typing > .shimmer, .caret, .skel-row i { animation: none; }
+  .msg-tools, .tip, .toast, .ctx.sheet, .reply-bar { animation-name: cf-fade; }
+  .steps.enter > .step { animation-name: cf-fade; animation-delay: 0s; }
   .btn, .send, .login-card button, .search, .sidebar, .userpanel { transition-property: background-color, color, opacity; }
   .btn:active:not(:disabled), .send:active:not(:disabled), .login-card button:active { transform: none; }
 }

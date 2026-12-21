@@ -92,6 +92,34 @@ header (40px), the channel and the member list (222px). The user panel floats ov
   divider marks what arrived while the owner was away; what lands while they watch, or after they write, gets none.
   In a channel, who a message went to leads it as a mention (`@CEO tambah dark mode`) unless the text already
   mentions them, so the owner sees where each order went without a separate "sent to" line.
+- **Hover toolbar**: hovering a message (or focusing into it) floats Discord's toolbar at its top right: Reply,
+  Copy Text, More. It's one element moved between rows, so it never multiplies, and it stays put while its menu is
+  open. Touch has no hover; a long press opens the menu instead.
+- **Replies**: Reply puts a "Replying to Name" bar above the composer (Escape or × cancels it). The message is sent
+  as `> @key: snippet` plus the text, and shows as Discord's reply line above the message: a curved spine, a 16px
+  avatar, the name and a one-line snippet that jumps to the quoted message and flashes it.
+- **Context menus**: right-click (or the menu key, Shift+F10, or a long press) on a message, person, channel, direct
+  message, task card, work log or tool step opens a 188px `--deep` menu at the pointer: icon on the right, a red
+  item for anything destructive, separators between groups, arrow keys and Escape. Links, code and selected text
+  keep the browser's own menu. Under 760px it's a bottom sheet.
+- **Tooltips**: every icon button and truncated label explains itself in Discord's black tooltip with an arrow,
+  after 300ms (instantly while another tooltip was just open), also on keyboard focus. A timestamp's tooltip is the
+  full date. The `title` attribute is never used.
+- **Toasts**: one short line at the bottom center for 1.8s after copying something; nothing else uses them.
+- **Sidebar shortcuts**: a project row shows Tasks and Work logs icons on hover, `#team-activity` shows Work logs, a
+  direct message row shows × to close it (it comes back when a new message arrives).
+- **Live line**: while an agent runs, a line above the composer says who and what, in words, from the run's latest
+  step: `Backend Dev · Editing limit.ts 2m 32s`. The phrase shimmers (a light band sweeping the text, 2.2s); the
+  same phrase shows under the name in the member list, on the Team page and in the tooltip of the at-work row.
+- **Thinking**: right after the owner writes to an agent that isn't running yet, a placeholder message with
+  the agent's avatar and a shimmering "Thinking…" holds the place of the answer, for up to 90 seconds.
+- **Streaming**: a reply that arrives (in pieces or whole, while its channel is open) types itself out in about a
+  second, ending in a pulsing accent dot that stays until the reply is complete. A work log streams its newest
+  text the same way.
+- **Activity**: in a direct message, the tool calls between two replies fold into one row, "Ran 2 commands, read 3
+  files · 5 steps". While steps are still running it shows the current one, shimmering. Opening it lists each step
+  (name, what it was for or its input, and a check, a cross or a spinner); the steps fade in 24ms apart.
+- **Copy code**: a code block shows a copy button at its top right on hover.
 - **Composer**: one in every channel and direct message, placeholder `Message #channel` / `Message @name`, Enter
   sends, Shift+Enter breaks the line. It is the same element across repaints, so the caret, the draft and an open
   mention list survive new messages arriving, and a draft stays with its conversation when you switch away and back.
@@ -169,11 +197,17 @@ Motion explains a change; it never decorates. One easing everywhere, `--ease` = 
   4px over a fading backdrop (0.2s), the modal rises 10px over a fading backdrop (0.3s), the member overlay on narrow
   screens slides in from the right (0.24s) and the sidebar from the left (0.22s). They close instantly.
 - **Continuity**: a channel fades in when opened (0.18s), a tool row's detail drops open (0.22s), the search box
-  widens from 168 to 232px while focused or holding a query, the editor's tab underline grows in.
+  widens from 168 to 232px while focused or holding a query, the editor's tab underline grows in when the tab changes.
 - **Feedback**: buttons press down 1px; the send arrow nudges right.
-- **Live**: the speaking ring around a working agent breathes slowly (2.4s) and the typing dots hop; both exist
-  only while an agent is really running.
-- **Reduced motion**: every movement becomes a plain fade, loops stop, the glow on arrivals stays.
+- **Live**: the speaking ring around a working agent breathes slowly (2.4s), the typing dots hop and live phrases
+  shimmer; all exist only while an agent is really running or thinking.
+- **One entrance**: something animates in when it first appears or really changes, never because the screen
+  repainted. A repaint keeps every row that didn't change (the same element, so images, focus and hover survive)
+  and only swaps the rows that did; a dialog that's already open is updated in place.
+- **One clock**: every looping animation (shimmer, speaking ring, typing dots, spinners, the streaming dot) takes
+  its phase from the page clock, so a row that is rebuilt continues the loop instead of starting it over.
+- **Reduced motion**: every movement becomes a plain fade, loops stop (shimmer, streaming dot and skeletons hold
+  still), streamed text appears as it arrives instead of typing out, the glow on arrivals stays.
 
 ## Logo
 

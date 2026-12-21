@@ -201,14 +201,18 @@ function saveAvatar(key, a) {
   }
 }
 
-function running() {
+// Who is running right now. With steps, each entry also says what the agent is doing this moment (see liveStep).
+function running(steps = false) {
   const r = readJSON(RUNNING) || {};
   return Object.entries(r).map(([k, v]) => {
     const [agent, project] = k.split("@");
     const live = String(v?.live ?? "");
-    return { agent, project: project || "general", since: v?.since ?? null, file: live.split("/").pop() || null };
+    const x = { agent, project: project || "general", since: v?.since ?? null, file: live.split("/").pop() || null };
+    if (steps && x.file && RUNFILE.test(x.file) && SLUG.test(agent)) x.step = liveStep(parseRun(runPath(agent, x.file)));
+    return x;
   });
 }
+const runPath = (agent, file) => join(AGENTS, agent, "live", file);
 
 function projects() {
   const out = [];
@@ -276,12 +280,13 @@ function posts() {
     if (e.stream) {
       let m = streams.get(e.stream);
       if (!m) {
-        m = { at: e.at, from, to: null, kind: "post", project, text: "" };
+        m = { id: `s:${e.stream}`, at: e.at, from, to: null, kind: "post", project, text: "", open: true, last: e.at };
         streams.set(e.stream, m);
         list.push(m);
       }
-      if (typeof e.text === "string") m.text = e.text.slice(0, 6000);
+      if (typeof e.text === "string") (m.text = e.text.slice(0, 6000)), (m.open = false);
       else if (m.text.length < 6000) m.text += String(e.delta ?? "");
+      m.last = e.at;
       continue;
     }
     const text = typeof e.text === "string" ? e.text.slice(0, 6000) : "";
@@ -296,7 +301,9 @@ function posts() {
 // A channel shows the agents' messages to each other (edges) and the channel's own messages (posts), oldest first.
 function feed(project) {
   const a = (project ? edges().filter((e) => e.project === project) : edges()).slice(-400);
-  const b = (project ? posts().filter((e) => e.project === project) : posts()).slice(-400);
+  const now = Date.now();
+  // A streamed reply says whether it is still coming in; the cache keeps what it was parsed as.
+  const b = (project ? posts().filter((e) => e.project === project) : posts()).slice(-400).map(({ open, last, ...e }) => (e.id?.startsWith("s:") ? { ...e, live: streamLive({ open, last }, now) } : e));
   const out = [];
   for (let i = 0, j = 0; i < a.length || j < b.length; ) out.push(j >= b.length || (i < a.length && String(a[i].at) <= String(b[j].at)) ? a[i++] : b[j++]);
   return out.slice(-400);
@@ -360,6 +367,21 @@ function toolSummary(input) {
   const pick = input.command ?? input.file_path ?? input.path ?? input.pattern ?? input.url ?? input.query ?? input.description ?? input.prompt;
   return typeof pick === "string" ? pick.slice(0, 300) : JSON.stringify(input).slice(0, 300);
 }
+const toolDesc = (input) => (typeof input?.description === "string" ? input.description.slice(0, 120) : "");
+// What a running agent is doing this moment: writing text, waiting on a tool call, or thinking between steps.
+// `n` counts the tool calls so far.
+function liveStep(c) {
+  if (!c) return null;
+  let n = 0;
+  for (const it of c.items) if (it.t === "tool") n++;
+  if (c.partial) return { kind: "write", n };
+  for (let i = c.items.length - 1; i >= 0; i--) {
+    const it = c.items[i];
+    if (it.t === "tool") return it.out == null ? { kind: "tool", name: it.name, sum: it.sum.slice(0, 160), desc: it.desc, n } : { kind: "think", n };
+    if (it.t === "text" || it.t === "start") break;
+  }
+  return { kind: "think", n };
+}
 function parseRun(path) {
   let c = runCache.get(path);
   let size;
@@ -396,7 +418,7 @@ function parseRun(path) {
         for (const b of ev.message?.content ?? []) {
           if (b.type === "text" && b.text?.trim()) c.items.push({ t: "text", text: clip(b.text, 6000) });
           else if (b.type === "tool_use") {
-            const item = { t: "tool", name: String(b.name), sum: toolSummary(b.input), input: clip(JSON.stringify(b.input, null, 2), 3000), out: null, err: false };
+            const item = { t: "tool", name: String(b.name), sum: toolSummary(b.input), desc: toolDesc(b.input), input: clip(JSON.stringify(b.input, null, 2), 3000), out: null, err: false };
             c.tools.set(b.id, item);
             c.items.push(item);
           }
@@ -426,23 +448,74 @@ function parseRun(path) {
   return c;
 }
 
-// Owner ⇄ agent chat (jsonl written by the chat bridge: whole messages or streamed chunks).
+// Owner ⇄ agent chat, written by the chat bridge: whole messages; replies streamed as { stream, delta } chunks closed by
+// { stream, text }; and an agent's full run mirrored as it happens, one line per step: "▶ Tool {input}", then
+// "◀ output" or "✖ error", and "■ done (success, 11 steps, 100s)" at the end (the wording may be another language).
+// Steps become tool items the client folds into one activity row; a reply still streaming is `live`.
 const chatIdOf = (key) => `hq-owner-${key}`;
+const STREAM_IDLE_MS = 45_000; // a stream that hasn't grown for this long has stopped, closed or not
+const streamLive = (m, now = Date.now()) => m.open && now - Date.parse(m.last) < STREAM_IDLE_MS;
+// Changes every 15 s while a file is fresh, so a stream that stalls stops being live on the client too.
+const freshness = (st) => (Date.now() - Number(st.split(":")[0]) < 60_000 ? Math.floor(Date.now() / 15_000) : 0);
 function chatOf(key) {
-  const lines = parseLines(readTail(join(AGENTS, key, "chat", `${chatIdOf(key)}.jsonl`), 800_000));
+  const lines = parseLines(readTail(chatFile(key), 800_000));
   const out = [];
   const streams = new Map();
+  const waiting = new Map(); // from → tool calls still waiting for their result, oldest first
+  const n = new Map(); // ids: same-millisecond lines get a counter
+  const idOf = (at, from) => {
+    const k = `${at}|${from}`;
+    const i = (n.get(k) ?? 0) + 1;
+    n.set(k, i);
+    return i > 1 ? `${k}|${i}` : k;
+  };
   for (const e of lines) {
     const from = e.from === "founder" ? "owner" : String(e.from ?? "");
     if (e.stream) {
       let m = streams.get(e.stream);
       if (!m) {
-        m = { from, text: "", at: e.at };
+        m = { id: `s:${e.stream}`, from, text: "", at: e.at, open: true, last: e.at };
         streams.set(e.stream, m);
         out.push(m);
       }
-      m.text += String(e.delta ?? "");
-    } else if (typeof e.text === "string") out.push({ from, text: e.text.slice(0, 6000), at: e.at });
+      if (typeof e.text === "string") (m.text = e.text.slice(0, 6000)), (m.open = false);
+      else if (m.text.length < 6000) m.text += String(e.delta ?? "");
+      m.last = e.at;
+      continue;
+    }
+    if (typeof e.text !== "string") continue;
+    const t = e.text;
+    let x;
+    if (from !== "owner" && from !== "system") {
+      if ((x = t.match(/^▶ (\S+) ?([\s\S]*)$/))) {
+        let input = null;
+        try {
+          input = JSON.parse(x[2]);
+        } catch {}
+        const step = { id: idOf(e.at, from), from, at: e.at, kind: "tool", name: x[1].slice(0, 80), sum: input ? toolSummary(input) : x[2].slice(0, 300), desc: toolDesc(input), input: clip(input ? JSON.stringify(input, null, 2) : x[2], 3000), out: null, err: false };
+        if (!waiting.has(from)) waiting.set(from, []);
+        waiting.get(from).push(step);
+        out.push(step);
+        continue;
+      }
+      if ((x = t.match(/^([◀✖]) ?([\s\S]*)$/))) {
+        const step = waiting.get(from)?.shift();
+        if (step) (step.out = clip(x[2], 2500)), (step.err = x[1] === "✖");
+        continue;
+      }
+      if ((x = t.match(/^■ \S+ \(([^,]*), (\d+) [^,]+, (\d+) [^)]+\)/))) {
+        out.push({ id: idOf(e.at, from), from, at: e.at, kind: "done", ok: x[1] === "success", turns: Number(x[2]), ms: Number(x[3]) * 1000 });
+        waiting.delete(from);
+        continue;
+      }
+    }
+    out.push({ id: idOf(e.at, from), from, text: t.slice(0, 6000), at: e.at });
+  }
+  const now = Date.now();
+  for (const m of streams.values()) {
+    m.live = streamLive(m, now);
+    delete m.open;
+    delete m.last;
   }
   return out.slice(-300);
 }
@@ -584,13 +657,16 @@ async function api(req, url) {
     const chats = members()
       .filter((x) => x.agent)
       .map((x) => stamp(chatFile(x.key)));
-    const v = Bun.hash([stamp(teamFile()), stamp(CONFIG), stamp(AVATARS), stamp(RUNNING), stamp(PROJECTS), stamp(OUTBOX), stamp(EDGES), stamp(CHANNEL), ...chats, ...listDir(PROJECTS).map((s) => stamp(join(PROJECTS, s, "project.json")))].join("|")).toString(36);
-    return versioned(req, v, () => ({ members: members(), lead: lead(), avatars: avatars(), running: running(), projects: projects(), bridge: bridgeStatus(), activity: activity() }));
+    // Each running agent's log is part of the version, so the live step under their name follows the work.
+    const logs = running().map((x) => (x.file && RUNFILE.test(x.file) && SLUG.test(x.agent) ? stamp(runPath(x.agent, x.file)) : ""));
+    const v = Bun.hash([stamp(teamFile()), stamp(CONFIG), stamp(AVATARS), stamp(RUNNING), stamp(PROJECTS), stamp(OUTBOX), stamp(EDGES), stamp(CHANNEL), ...chats, ...logs, ...listDir(PROJECTS).map((s) => stamp(join(PROJECTS, s, "project.json")))].join("|")).toString(36);
+    return versioned(req, v, () => ({ members: members(), lead: lead(), avatars: avatars(), running: running(true), projects: projects(), bridge: bridgeStatus(), activity: activity() }));
   }
   if (path === "/api/feed" && req.method === "GET") {
     const p = url.searchParams.get("project");
     if (p && !SLUG.test(p)) return json({ error: MSG.badProject }, 400);
-    return versioned(req, `${stamp(EDGES)}|${stamp(CHANNEL)}`, () => feed(p));
+    const st = stamp(CHANNEL);
+    return versioned(req, `${stamp(EDGES)}|${st}|${freshness(st)}`, () => feed(p));
   }
   let m = path.match(/^\/api\/board\/([a-z0-9-]+)$/);
   if (m && req.method === "GET") {
@@ -636,7 +712,8 @@ async function api(req, url) {
     const f = chatFile(m[1]);
     if (req.method === "GET") {
       const act = running().some((x) => x.agent === m[1]);
-      return versioned(req, `${stamp(f)}|${act}|${stamp(OUTBOX)}`, () => ({ messages: chatOf(m[1]), working: act, canChat: who.agent, bridge: bridgeStatus() }));
+      const st = stamp(f);
+      return versioned(req, `${st}|${freshness(st)}|${act}|${stamp(OUTBOX)}`, () => ({ messages: chatOf(m[1]), working: act, canChat: who.agent, bridge: bridgeStatus() }));
     }
     if (req.method === "POST") {
       if (!sameOrigin(req, url)) return json({ error: MSG.badOrigin }, 403);

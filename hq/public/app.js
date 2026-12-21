@@ -50,6 +50,14 @@ const ICONS = {
   undo: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
   plus: '<path d="M5 12h14M12 5v14"/>',
   file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
+  reply: '<path d="M9 17 4 12l5-5"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/>',
+  copy: '<rect x="8" y="8" width="14" height="14" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+  listChecks: '<path d="m3 17 2 2 4-4M3 7l2 2 4-4M13 6h8M13 12h8M13 18h8"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+  at: '<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>',
+  external: '<path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+  messageDot: '<path d="M11.7 3H5a2 2 0 0 0-2 2v16l4-4h12a2 2 0 0 0 2-2v-2.7"/><circle cx="18" cy="6" r="3"/>',
 };
 function icon(name, cls = "") {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -75,7 +83,7 @@ const tr = (v, args) => (typeof v === "function" ? v(args || {}) : v);
 function label(id, text) {
   const n = $(`#${id}`);
   n.setAttribute("aria-label", text);
-  n.title = text;
+  n.dataset.tip = text;
 }
 function applyMeta(m) {
   META = { ...META, ...m };
@@ -99,7 +107,7 @@ function applyMeta(m) {
 }
 
 // ---------- state ----------
-const S = { st: null, stV: null, route: null, chKey: null, chV: null, ch: null, open: new Set(), pending: {}, firstPaint: true, showAllDone: false, q: "", tag: null, newSince: null, newUntil: null, offline: false };
+const S = { st: null, stV: null, route: null, chKey: null, chV: null, ch: null, open: new Set(), pending: {}, firstPaint: true, showAllDone: false, q: "", tag: null, newSince: null, newUntil: null, offline: false, hot: false, thinking: new Set(), thinkTimer: 0, reply: {}, holdUnread: null, focusComposer: false };
 const store = {
   get(k, d) {
     try {
@@ -341,7 +349,7 @@ const bannerEdit = (key) =>
     {
       class: "banner-edit",
       type: "button",
-      title: L.av.edit,
+      "data-tip": L.av.edit,
       "aria-label": tr(L.av.editFor, { name: member(key).name }),
       onclick: (e) => editFrom(e, key),
     },
@@ -355,7 +363,7 @@ function paintMe() {
 const agentTag = (key) => (isOwner(key) ? icon("crown", "ico-14 crown") : el("span", { class: "tag-agent" }, L.agentTag));
 const who = (key) => el("span", { class: `who ${isOwner(key) ? "owner" : ""}`, "data-key": key, role: "button", tabindex: "0" }, member(key).name);
 const mention = (key, wake) =>
-  el("span", { class: "mention", "data-key": key, role: "button", tabindex: "0", title: wake ? tr(L.wokeUp, { name: member(key).name }) : null }, wake ? icon("zap", "ico-12") : null, `@${member(key).name}`);
+  el("span", { class: "mention", "data-key": key, role: "button", tabindex: "0", "data-tip": wake ? tr(L.wokeUp, { name: member(key).name }) : null }, wake ? icon("zap", "ico-12") : null, `@${member(key).name}`);
 
 // ---------- api ----------
 async function api(path, opts) {
@@ -442,6 +450,13 @@ window.addEventListener("hashchange", () => {
   S.showAllDone = false;
   S.q = "";
   S.tag = null;
+  S.hot = false;
+  S.holdUnread = null;
+  S.thinking = new Set();
+  clearTimeout(S.thinkTimer);
+  closeCtx(false);
+  detachTools();
+  hideTip();
   $("#q").value = "";
   searchIcon();
   if (runsKey() !== null && runsCache.key !== runsKey()) loadRuns().then(() => S.st && renderMembers());
@@ -479,10 +494,33 @@ async function loadRuns() {
 function chLink(to, lead, text, opt = {}) {
   return el(
     "a",
-    { class: `ch ${opt.on ? "on" : ""} ${opt.unread && !opt.on ? "unread" : ""} ${opt.cls || ""}`, href: to, "aria-current": opt.on ? "page" : null, title: opt.title || null },
+    {
+      class: `ch ${opt.on ? "on" : ""} ${opt.unread && !opt.on ? "unread" : ""} ${opt.cls || ""}`,
+      href: to,
+      "aria-current": opt.on ? "page" : null,
+      "data-tip": opt.title || null,
+      "data-tip-side": opt.title ? "right" : null,
+      "data-chan": opt.chan ?? null,
+      "data-key": opt.key ?? null,
+    },
     lead,
     el("span", { class: "ch-label" }, el("span", { class: "ch-name" }, text)),
   );
+}
+// Like Discord's channel rows, a row shows a few shortcuts on hover (and while it is the open one): a project's
+// Tasks and Work logs, or closing a direct message.
+function withActs(link, acts) {
+  const on = link.classList.contains("on");
+  return el("div", { class: `ch-row acts-${acts.length} ${on ? "on" : ""} ${link.classList.contains("unread") ? "unread" : ""}` }, link, el("span", { class: "ch-acts" }, acts));
+}
+const actLink = (to, ic, text) => el("a", { class: "ch-act", href: to, "aria-label": text, "data-tip": text }, icon(ic, "ico-16"));
+// Closing a direct message hides it until the agent writes again, as in Discord.
+let closedDMs = store.get("cf.closed-dms.v1", {});
+function closeDM(key) {
+  closedDMs = { ...closedDMs, [key]: new Date().toISOString() };
+  store.set("cf.closed-dms.v1", closedDMs);
+  if (S.route.server === "dm" && S.route.a === key) location.hash = href("dm", "team");
+  else renderSidebar();
 }
 function category(id, text, kids, action) {
   const shut = collapsed.has(id);
@@ -514,7 +552,13 @@ function category(id, text, kids, action) {
 function voiceUser(server, x) {
   const r = S.route;
   const on = r.view === "run" && r.a === x.agent && r.b === x.file;
-  return el("a", { class: `voice-user ${on ? "on" : ""}`, href: runHref(server, x), title: tr(L.watchRun, { name: member(x.agent).name }), "aria-current": on ? "page" : null }, avatar(x.agent, 20), el("span", { class: "vu-name" }, member(x.agent).name), el("span", { class: "live-tag" }, L.liveTag));
+  return el(
+    "a",
+    { class: `voice-user ${on ? "on" : ""}`, href: runHref(server, x), "aria-label": tr(L.watchRun, { name: member(x.agent).name }), "data-tip": `${stepPhrase(x.step)} · #${x.project}`, "data-tip-side": "right", "data-agent": x.agent, "aria-current": on ? "page" : null },
+    inStep(avatar(x.agent, 20), 2400),
+    el("span", { class: "vu-name" }, member(x.agent).name),
+    el("span", { class: "live-tag" }, L.liveTag),
+  );
 }
 // Who can be messaged from the web: the agents, in team.json order.
 const dmMembers = () => S.st.members.filter((m) => m.agent);
@@ -523,11 +567,16 @@ function dmRows() {
   const r = S.route;
   const last = act().dms || {};
   const open = (k) => r.view === "dm" && r.a === k;
+  const shut = (k) => closedDMs[k] && (!last[k] || closedDMs[k] >= last[k]);
   const list = dmMembers()
-    .filter((m) => last[m.key] || open(m.key) || S.pending[m.key]?.length)
+    .filter((m) => (last[m.key] && !shut(m.key)) || open(m.key) || S.pending[m.key]?.length)
     .sort((x, y) => String(last[y.key] || "~").localeCompare(String(last[x.key] || "~")));
   if (!list.length) return [el("button", { class: "ch ch-new", type: "button", onclick: (e) => openJump("@", e.currentTarget) }, icon("plus", "ico-18"), el("span", { class: "ch-label" }, el("span", { class: "ch-name" }, L.newMessage)))];
-  return list.map((m) => chLink(href("dm", "dm", m.key), avatar(m.key, 24, true), m.name, { on: open(m.key), unread: isUnread(dmKey(m.key), last[m.key]), cls: "dm" }));
+  return list.map((m) =>
+    withActs(chLink(href("dm", "dm", m.key), avatar(m.key, 24, true), m.name, { on: open(m.key), unread: isUnread(dmKey(m.key), last[m.key]), cls: "dm", key: m.key }), [
+      el("button", { class: "ch-act", type: "button", "aria-label": `${L.act.closeDM}: ${m.name}`, "data-tip": L.act.closeDM, onclick: () => closeDM(m.key) }, icon("x", "ico-16")),
+    ]),
+  );
 }
 function renderSidebar() {
   const r = S.route;
@@ -539,15 +588,14 @@ function renderSidebar() {
   // Work outside the listed projects (general chores, archived projects) sits under the company channel.
   const elsewhere = live.filter((x) => !listed.has(x.project));
   const dms = dmRows();
-  const hasDMs = dms[0]?.tagName === "A";
-  fill(
-    $("#channels"),
+  const hasDMs = !dms[0]?.classList.contains("ch-new");
+  patchKids($("#channels"), [
     el(
       "div",
       { class: "top-items" },
       chLink(href("hq", "overview"), icon("grid", "ico-18"), L.ch.overview, { on: r.server === "hq" && r.view === "overview" }),
       chLink(href("dm", "team"), icon("users", "ico-18"), L.ch.team, { on: r.server === "dm" && r.view === "team" }),
-      chLink("#/hq", icon("hash", "ico-18"), L.ch.activity, { on: r.server === "hq" && r.view !== "overview" && !watching(elsewhere), unread: isUnread("f:all", act().all) }),
+      withActs(chLink("#/hq", icon("hash", "ico-18"), L.ch.activity, { on: r.server === "hq" && r.view !== "overview" && !watching(elsewhere), unread: isUnread("f:all", act().all), chan: "hq" }), [actLink(href("hq", "logs"), "thread", L.act.logs)]),
       elsewhere.map((x) => voiceUser("hq", x)),
     ),
     ps.length
@@ -556,12 +604,18 @@ function renderSidebar() {
           L.cat.projects,
           ps.map((p) => {
             const here = liveIn(p.slug);
-            return [chLink(href(p.slug, "chat"), icon("hash", "ico-18"), p.slug, { on: r.server === p.slug && !watching(here), unread: projectUnread(p.slug), title: p.name }), here.map((x) => voiceUser(p.slug, x))];
+            return [
+              withActs(chLink(href(p.slug, "chat"), icon("hash", "ico-18"), p.slug, { on: r.server === p.slug && !watching(here), unread: projectUnread(p.slug), title: p.name, chan: p.slug }), [
+                actLink(href(p.slug, "board"), "listChecks", L.act.tasks),
+                actLink(href(p.slug, "logs"), "thread", L.act.logs),
+              ]),
+              here.map((x) => voiceUser(p.slug, x)),
+            ];
           }),
         )
       : null,
-    category("dms", L.cat.dms, dms, hasDMs ? el("button", { class: "cat-act", type: "button", title: L.newMessage, "aria-label": L.newMessage, onclick: (e) => openJump("@", e.currentTarget) }, icon("plus", "ico-16")) : null),
-  );
+    category("dms", L.cat.dms, dms, hasDMs ? el("button", { class: "cat-act", type: "button", "data-tip": L.newMessage, "aria-label": L.newMessage, onclick: (e) => openJump("@", e.currentTarget) }, icon("plus", "ico-16")) : null),
+  ]);
 }
 
 // ---------- company menu ----------
@@ -613,7 +667,7 @@ function personRow(m, line, dim) {
       "span",
       { class: "mrow-text" },
       el("span", { class: "mrow-name" }, el("span", {}, m.name)),
-      line ?? (run ? el("span", { class: "mrow-act" }, icon("volume", "ico-12"), tr(L.workingOn, { p: run.project })) : null),
+      line ?? (run ? el("span", { class: "mrow-act", "data-tip": tr(L.live.inProject, { p: run.project, when: fmtSince(run.since) }) }, icon("volume", "ico-12"), shimmer(stepPhrase(run.step))) : null),
     ),
   );
 }
@@ -625,7 +679,7 @@ function renderMembers() {
   const team = r.server === "dm" && r.view === "team";
   $(".app").classList.toggle("no-side-panel", team);
   $("#members-toggle").hidden = team;
-  if (team) return fill(box);
+  if (team) return patchKids(box, []);
   const dm = r.server === "dm";
   box.classList.toggle("wide", dm);
   box.setAttribute("aria-label", dm ? L.profile : L.memberList);
@@ -638,12 +692,11 @@ function renderMembers() {
     const working = all.filter((m) => statusOf(m) === "working");
     const online = all.filter((m) => statusOf(m) === "online");
     const standby = all.filter((m) => statusOf(m) === "idle");
-    fill(
-      box,
+    patchKids(box, [
       group(L.mg.working, working.length, working.map((m) => personRow(m))),
       group(L.mg.online, online.length, online.map((m) => personRow(m))),
       group(L.mg.standby, standby.length, standby.map((m) => personRow(m, null, true))),
-    );
+    ]);
     return;
   }
   const here = new Map();
@@ -651,12 +704,18 @@ function renderMembers() {
   const seen = new Set(runsCache.key === r.server ? runsCache.data.map((x) => x.agent) : []);
   const working = [...here.keys()].map(member);
   const involved = S.st.members.filter((m) => !here.has(m.key) && seen.has(m.key));
-  fill(
-    box,
-    group(L.mg.working, working.length, working.map((m) => personRow(m, el("span", { class: "mrow-act" }, icon("volume", "ico-12"), tr(L.startedAt, { when: fmtTime(new Date(here.get(m.key).since)) }))))),
+  patchKids(box, [
+    group(
+      L.mg.working,
+      working.length,
+      working.map((m) => {
+        const x = here.get(m.key);
+        return personRow(m, el("span", { class: "mrow-act", "data-tip": tr(L.startedAt, { when: fmtSince(x.since) }) }, icon("volume", "ico-12"), shimmer(stepPhrase(x.step))));
+      }),
+    ),
     group(L.mg.involved, involved.length, involved.map((m) => personRow(m, null, true))),
     !working.length && !involved.length && runsCache.key === r.server ? el("p", { class: "ch-empty" }, L.nobodyYet) : null,
-  );
+  ]);
 }
 function profileSections(key) {
   const m = member(key);
@@ -677,8 +736,7 @@ function profileSections(key) {
 }
 function renderProfilePanel(box, key) {
   const m = member(key);
-  fill(
-    box,
+  patchKids(box, [
     el(
       "div",
       { class: "profile" },
@@ -686,7 +744,7 @@ function renderProfilePanel(box, key) {
       el("span", { class: "prof-av" }, editableAvatar(key, 80)),
       el("div", { class: "prof-body" }, el("p", { class: "prof-name" }, m.name, agentTag(key)), el("p", { class: "prof-handle" }, m.key), el("div", { class: "prof-card" }, profileSections(key))),
     ),
-  );
+  ]);
 }
 
 // ---------- topbar: where you are, and the views of a channel as tabs (like Discord's Friends page) ----------
@@ -721,8 +779,8 @@ function renderTopbar() {
       tabLink(href(r.server, "logs"), L.tabs.logs, r.view === "logs"),
     ];
   }
-  fill($("#topbar-title"), title);
-  fill($("#topbar-tabs"), tabs);
+  patchKids($("#topbar-title"), [title]);
+  patchKids($("#topbar-tabs"), [tabs]);
   $("#topbar-tabs").hidden = !tabs;
   $("#topbar-topic").textContent = topic;
 }
@@ -882,6 +940,47 @@ function arrived(id) {
   ARR.ids.add(id);
   return fresh;
 }
+// Repainting keeps what hasn't changed. A view is rebuilt as new nodes, then compared with what is on screen child by
+// child: a row that reads the same stays (with its decoded avatar, its running animations, its hover state) and only
+// rows that changed are swapped in. Polling a busy channel every 0.7 s then costs a row or two, not the whole list.
+const STRIP = /animation-delay:\s*[^;"]*;?\s?|\s(?:arrive|enter|calm|flash|grow)(?=[\s"])/g;
+const sigOf = (n) => (n.nodeType === 1 ? n.outerHTML : n.nodeType === 3 ? `#${n.data}` : "").replace(STRIP, "");
+const isStreaming = (n) => n.nodeType === 1 && (n.classList.contains("streaming") || !!n.querySelector(".streaming"));
+function patchKids(parent, kids) {
+  const want = kids.flat(Infinity).filter((x) => x != null && x !== false).map((x) => (x instanceof Node ? x : document.createTextNode(String(x))));
+  const pool = new Map();
+  for (const o of parent.childNodes) {
+    if (want.includes(o) || isStreaming(o)) continue;
+    const k = sigOf(o);
+    if (!pool.has(k)) pool.set(k, []);
+    pool.get(k).push(o);
+  }
+  // A reply still typing out is always the new node: its reveal writes into that one.
+  const final = want.map((n) => (n.parentNode === parent || isStreaming(n) ? n : (pool.get(sigOf(n))?.shift() ?? n)));
+  const keep = new Set(final);
+  for (const o of [...parent.childNodes]) if (!keep.has(o)) o.remove();
+  let cur = parent.firstChild;
+  for (const n of final) {
+    if (n === cur) cur = cur.nextSibling;
+    else parent.insertBefore(n, cur);
+  }
+}
+// The channel's own containers (scroller and composer area, a board, a list) stay while the same view repaints.
+function patchView(...parts) {
+  const ch = chEl();
+  parts = parts.flat(Infinity).filter(Boolean);
+  const old = [...ch.children];
+  const fits = ch.dataset.view === S.chKey && old.length === parts.length && parts.every((p, i) => old[i].tagName === p.tagName && old[i].className.replace(/\s?enter\b/, "") === p.className);
+  const tools = TOOLS.row;
+  TOOLS.node.remove();
+  PRECOPY.remove();
+  if (!fits) {
+    fill(ch, parts);
+    ch.dataset.view = S.chKey;
+  } else parts.forEach((p, i) => patchKids(old[i], [...p.childNodes]));
+  if (tools?.isConnected) tools.append(TOOLS.node);
+  else TOOLS.row = null;
+}
 function keepScroll(build) {
   const old = chEl().querySelector(".scroller, .forum, .page, .team");
   const atBottom = !old || old.scrollHeight - old.scrollTop - old.clientHeight < 80;
@@ -908,6 +1007,14 @@ function keepScroll(build) {
     nta.focus({ preventScroll: true });
     if (nta === ta) nta.setSelectionRange(...sel);
   }
+  // "Ask … about #98" from a task opens the chat with the question started.
+  if (nta && S.focusComposer) {
+    S.focusComposer = false;
+    nta.focus({ preventScroll: true });
+    nta.setSelectionRange(nta.value.length, nta.value.length);
+    autosize(nta);
+  }
+  if (TIP.on && !TIP.on.isConnected) hideTip();
   S.firstPaint = false;
 }
 const welcome = (lead, title) => el("div", { class: "welcome" }, lead, el("h2", {}, title));
@@ -917,7 +1024,12 @@ function dayRow(at, last) {
   const k = dayKey(d);
   return k === last ? [null, last] : [el("div", { class: "day", role: "separator" }, fmtDay(d)), k];
 }
-const stamp = (at, cls = "stamp") => (at ? el("time", { class: cls, datetime: at, title: new Date(at).toLocaleString(L.locale) }, cls === "stamp" ? fmtWhen(at) : fmtTime(new Date(at))) : null);
+// Hovering a time shows the full date, as in Discord: "Saturday 21 December 2026 at 07:52".
+const fullDate = (at) => {
+  const d = new Date(at);
+  return isNaN(d) ? "" : new Intl.DateTimeFormat(L.locale, { dateStyle: "full", timeStyle: "short" }).format(d);
+};
+const stamp = (at, cls = "stamp") => (at && !isNaN(new Date(at)) ? el("time", { class: cls, datetime: at, "data-tip": fullDate(at) }, cls === "stamp" ? fmtWhen(at) : fmtTime(new Date(at))) : null);
 const skeleton = () =>
   el(
     "div",
@@ -930,14 +1042,21 @@ const skeleton = () =>
     ].map((ws) => el("div", { class: "skel-row" }, el("i"), el("div", {}, ws.map((w) => el("i", { style: `width:${w}%` }))))),
   );
 // Discord's cozy message: a head row (avatar, name, tag, time), then follow-up rows that show the time on hover.
-function msgRow({ key, at, head, extra, body, cls = "", id }) {
-  return el(
+// A reply starts with what it answers (`ref`) above the head. `data` (who sent it, what it says, whether it can be
+// answered) feeds the hover toolbar and the right-click menu.
+const MSGDATA = new WeakMap();
+function msgRow({ key, at, head, extra, body, cls = "", id, fresh, ref, data }) {
+  const full = head || !!ref;
+  const n = el(
     "div",
-    { class: `msg ${head ? "head" : ""} ${cls} ${id != null && arrived(id) ? "arrive" : ""}` },
-    head ? avatar(key, 32) : at ? stamp(at, "hover-time") : null,
-    head ? el("div", { class: "meta" }, who(key), stamp(at), extra || null) : null,
+    { class: `msg ${full ? "head" : ""} ${ref ? "has-ref" : ""} ${cls} ${(fresh ?? (id != null && arrived(id))) ? "arrive" : ""}` },
+    ref || null,
+    full ? avatar(key, 32) : at ? stamp(at, "hover-time") : null,
+    full ? el("div", { class: "meta" }, who(key), stamp(at), extra || null) : null,
     body,
   );
+  if (data) MSGDATA.set(n, { key, at, ...data });
+  return n;
 }
 const sysRow = (ic, tone, at, ...content) => el("div", { class: "msg sys" }, el("span", { class: `sys-ico ${tone}` }, icon(ic, "ico-16")), el("span", {}, content), stamp(at));
 const newLine = () => el("div", { class: "new-line", role: "separator" }, el("span", {}, L.newTag));
@@ -951,14 +1070,59 @@ function freezeNew(list) {
 }
 const CLIP = 139; // _edges.jsonl cuts text at 140 characters
 
-// "Frontend Dev is working…", "A and B are working…", "3 agents are working…"
-function typingLine(runs) {
+// The line under the composer, Discord's "is typing" spot: who is working and what they are doing this moment.
+// "Backend Dev · Reading server.mjs 2m 14s", "A and B are working…", "3 agents are working…"
+// The three hopping dots, on the shared clock so a repaint doesn't restart their hop.
+function typingDots() {
+  const t = performance.now() % 1200;
+  return el(
+    "span",
+    { class: "dots", "aria-hidden": "true" },
+    [0, 1, 2].map((n) => {
+      const i = el("i");
+      i.style.animationDelay = `${n * 160 - t}ms`;
+      return i;
+    }),
+  );
+}
+function liveLine(runs) {
   if (!runs.length) return null;
   const names = [...new Set(runs.map((x) => x.agent))].map((k) => member(k).name);
-  const dots = el("span", { class: "dots", "aria-hidden": "true" }, el("i"), el("i"), el("i"));
-  if (names.length === 1) return [dots, el("b", {}, names[0]), L.isWorking];
-  if (names.length === 2) return [dots, el("b", {}, names[0]), L.and, el("b", {}, names[1]), L.areWorking];
-  return [dots, el("b", {}, tr(L.nAgents, { n: names.length })), L.areWorking];
+  const dots = typingDots();
+  if (names.length === 1) {
+    const x = runs[0];
+    return [dots, el("b", {}, names[0]), el("span", { class: "sep-dot", "aria-hidden": "true" }, "·"), shimmer(stepPhrase(x.step)), x.since ? elapsed(x.since) : null];
+  }
+  if (names.length === 2) return [dots, el("b", {}, names[0]), L.and, el("b", {}, names[1]), shimmer(L.areWorking)];
+  return [dots, el("b", {}, tr(L.nAgents, { n: names.length })), shimmer(L.areWorking)];
+}
+// The live line of a channel or a direct message, also repainted on its own when the team's state changes.
+function liveFor(spec) {
+  const [kind, k] = spec.split(":");
+  if (kind === "feed") return liveLine(k ? liveIn(k) : S.st?.running || []);
+  const run = runningOf(k)[0];
+  return run ? [liveLine([run]), el("a", { href: runHref("hq", run) }, L.viewWorkLog)] : null;
+}
+const liveSig = (spec) => {
+  const [kind, k] = spec.split(":");
+  const runs = kind === "feed" ? (k ? liveIn(k) : S.st?.running || []) : runningOf(k).slice(0, 1);
+  return runs.map((x) => `${x.agent}|${x.file}|${stepPhrase(x.step)}`).join(",");
+};
+// The line fades in when what it says changes, not each time the channel repaints around it.
+const LIVE = { key: null, sig: "" };
+function typingBox(sig, content, attrs = {}) {
+  const enter = !!sig && (LIVE.key !== S.chKey || LIVE.sig !== sig);
+  Object.assign(LIVE, { key: S.chKey, sig });
+  return el("div", { class: `typing ${enter ? "enter" : ""}`, "aria-live": "polite", ...attrs }, content);
+}
+function liveBox(spec) {
+  return typingBox(liveSig(spec), liveFor(spec), { "data-live": spec });
+}
+function paintLive() {
+  const box = chEl().querySelector(".typing[data-live]");
+  if (!box) return;
+  if (liveSig(box.dataset.live) === LIVE.sig && LIVE.key === S.chKey) return;
+  box.replaceWith(liveBox(box.dataset.live));
 }
 
 // A file attached to a channel message: an image shows inline, anything else is a download.
@@ -972,12 +1136,12 @@ function attachment(e) {
     const sc = img.closest(".scroller");
     if (sc && sc.scrollHeight - sc.scrollTop - sc.clientHeight - img.offsetHeight < 80) sc.scrollTop = sc.scrollHeight;
   });
-  return el("a", { class: "attach-img", href: url, target: "_blank", rel: "noopener", title: e.name || null }, img);
+  return el("a", { class: "attach-img", href: url, target: "_blank", rel: "noopener", "data-tip": e.name || null }, img);
 }
 
 // A channel mixes two kinds of rows: what agents sent each other (edges: one line, cut at the source, led by who it woke)
 // and the channel's own messages (posts: the owner's, the agents' replies, what was said in the project's channel).
-function renderFeed(list, home) {
+function renderFeed(list, home, slug) {
   const out = [];
   let prev = null;
   let day = null;
@@ -986,8 +1150,9 @@ function renderFeed(list, home) {
     const post = e.kind === "post" || e.pending;
     const own = post && isOwner(e.from);
     const to = Array.isArray(e.to) ? e.to : e.to ? [e.to] : [];
-    // The owner's own message keeps one identity from "sending" to "sent", so it animates once.
-    const id = own ? `own|${e.text}` : `${e.at}|${e.from}|${to.join(",")}|${String(e.text ?? "").slice(0, 48)}`;
+    // The owner's own message keeps one identity from "sending" to "sent", so it animates once. A streamed reply
+    // keeps its stream's id while it grows.
+    const id = own ? `own|${e.text}` : (e.id ?? `${e.at}|${e.from}|${to.join(",")}|${String(e.text ?? "").slice(0, 48)}`);
     if (!matches(e.text, member(e.from).name, ...to.map((k) => member(k).name), e.project, e.name)) {
       arrived(id);
       continue;
@@ -1003,26 +1168,61 @@ function renderFeed(list, home) {
     if (!marked && isNew(e) && !own) out.push(newLine()), (marked = true), (prev = null);
     const t = new Date(e.at).getTime();
     const head = !(prev && prev.from === e.from && (!home || prev.project === e.project) && t - prev.t < GROUP_MS);
-    const raw = String(e.text ?? "");
-    // Who a message went to leads it, unless the text already @mentions them.
-    const lead = (post ? to.filter((k) => !new RegExp(`@${k}\\b`).test(raw)) : to).map((k) => [mention(k, e.kind === "wake"), " "]);
+    // The owner's reply quotes what it answers on its first line ("> @key: …"); that line becomes the reference above it.
+    const rq = own ? parseReply(String(e.text ?? "")) : null;
+    const raw = rq ? rq.body : String(e.text ?? "");
+    const fresh = arrived(id);
+    const agent = !isOwner(e.from) && e.from !== "system";
+    // Who a message went to leads it, unless the text already @mentions them or it replies to them.
+    const lead = (post ? to.filter((k) => !new RegExp(`@${k}\\b`).test(raw) && k !== rq?.key) : to).map((k) => [mention(k, e.kind === "wake"), " "]);
+    // An agent's channel reply types out as it is written.
+    const typed = post && agent && !lead.length && raw && (e.live || (fresh && !S.firstPaint) || revealing(id));
+    const text = post ? raw : stripSelf(e.from, raw);
     out.push(
       msgRow({
         key: e.from,
         at: e.at,
         head,
-        id,
-        cls: e.pending ? "partial" : "",
+        fresh,
+        ref: rq ? replyRef(rq) : null,
+        cls: `${e.pending ? "partial" : ""} ${fresh && S.thinking.has(e.from) ? "calm" : ""}`,
         extra: home && e.project ? el("span", { class: "where" }, el("a", { href: project(e.project) ? href(e.project, "chat") : "#/hq" }, `#${e.project}`)) : null,
         body: [
-          raw ? el("div", { class: "txt" }, lead, el("span", { html: md(post ? raw : stripSelf(e.from, raw)) }), !post && raw.length >= CLIP ? el("span", { class: "clip", title: L.clipped }, "…") : null) : null,
+          typed
+            ? streamed(id, raw, { live: !!e.live, fresh })
+            : raw
+              ? el("div", { class: "txt" }, lead, el("span", { html: md(text) }), !post && raw.length >= CLIP ? el("span", { class: "clip", "data-tip": L.clipped }, "…") : null)
+              : null,
           e.file ? attachment(e) : null,
         ],
+        data: e.pending ? null : { text, canReply: agent && !!member(e.from).agent },
       }),
     );
     prev = { ...e, t };
   }
   return out;
+}
+// Who still owes the owner an answer: everyone the owner's latest message went to, until a word from them arrives.
+// Not while they are running (the live line shows their work then), and not after THINK_MS.
+const THINK_MS = 90_000;
+function awaiting(list, to, isRunning) {
+  const mine = [...list].reverse().find((x) => isOwner(x.from) && !x.pending && (x.kind === "post" || x.kind == null));
+  if (!mine) return [];
+  const t = Date.parse(mine.at);
+  const left = t + THINK_MS - Date.now();
+  if (!(left > 0)) return [];
+  const keys = to(mine).filter((k) => member(k).agent && !isRunning(k) && !list.some((x) => x.from === k && x.at > mine.at));
+  S.thinkFor = mine.at;
+  if (keys.length) {
+    clearTimeout(S.thinkTimer);
+    S.thinkTimer = setTimeout(() => paintChannel(), left + 50);
+  }
+  return keys.slice(0, 3);
+}
+function thinkingRows(keys) {
+  S.thinking = new Set(keys);
+  // A thinking row fades in once, when it first appears; repaints while it waits leave it still.
+  return keys.map((k) => msgRow({ key: k, head: true, cls: `thinking ${arrived(`think|${k}|${S.thinkFor}`) ? "enter" : ""}`, body: el("div", { class: "txt" }, shimmer(L.live.thinking)) }));
 }
 const chanKey = (slug) => `#${slug ?? "team"}`;
 const chanName = (slug) => slug ?? L.ch.activity;
@@ -1039,15 +1239,17 @@ function sendError() {
   S.sendError = null;
   return err;
 }
-async function sendToChannel(slug, text, ta) {
-  const to = mentionsIn(text);
+async function sendToChannel(slug, typed, ta, reply) {
+  const ck = chanKey(slug);
+  // A reply goes to whoever wrote the message it answers, as well as anyone @mentioned.
+  const to = [...new Set([...(reply ? [reply.key] : []), ...mentionsIn(typed)])].slice(0, 5);
   if (!to.length && !S.st?.lead) {
-    ta.value = text;
+    ta.value = typed;
     autosize(ta);
     S.sendError = L.needMention;
     return paintChannel();
   }
-  const ck = chanKey(slug);
+  const text = reply ? `${quoteOf(reply)}\n${typed}` : typed;
   S.newSince = null;
   const p = { from: "owner", kind: "post", text, to: to.length ? to : [S.st.lead], project: slug, at: new Date().toISOString() };
   (S.pending[ck] ||= []).push(p);
@@ -1056,7 +1258,8 @@ async function sendToChannel(slug, text, ta) {
     await api("/api/channel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ project: slug, text, to }) });
   } catch (err) {
     S.pending[ck] = (S.pending[ck] || []).filter((x) => x !== p);
-    if (!ta.value) ta.value = text;
+    if (!ta.value) ta.value = typed;
+    if (reply) S.reply[ck] = reply;
     autosize(ta);
     S.sendError = err.message;
     paintChannel();
@@ -1070,12 +1273,16 @@ function viewFeed(data, slug) {
   // A message just sent shows at once, dimmed, until the bridge has recorded it.
   const pend = (S.pending[ck] || []).filter((p) => !data.some((x) => x.kind === "post" && isOwner(x.from) && x.text === p.text && new Date(x.at) >= new Date(p.at) - 5000));
   S.pending[ck] = pend;
-  const rows = renderFeed([...data, ...pend.map((p) => ({ ...p, pending: true }))], !slug);
+  const all = [...data, ...pend.map((p) => ({ ...p, pending: true }))];
+  const rows = renderFeed(all, !slug, slug);
+  // Thinking rows follow the owner's latest message; a reply that lands in their place doesn't slide in again.
+  const think = S.q ? [] : awaiting(all, (x) => (Array.isArray(x.to) ? x.to : x.to ? [x.to] : []), (k) => runningOf(k).some((r) => (slug ? r.project === slug : true)));
+  rows.push(...thinkingRows(think));
+  S.hot = think.length > 0 || data.some((x) => x.live) || (slug ? liveIn(slug) : S.st?.running || []).length > 0;
   // The top of a channel names what it covers in full: the project's own name, or the company.
   const intro = welcome(el("span", { class: "welcome-ico" }, icon("hash")), slug ? (project(slug)?.name ?? slug) : META.company);
   keepScroll(() =>
-    fill(
-      chEl(),
+    patchView(
       el(
         "div",
         { class: "scroller" },
@@ -1094,12 +1301,12 @@ function viewFeed(data, slug) {
           label: tr(L.messageChannel, { name: chanName(slug) }),
           onSend: (text, ta) => sendToChannel(slug, text, ta),
         }),
-        el("div", { class: "typing", "aria-live": "polite" }, typingLine(slug ? liveIn(slug) : S.st?.running || [])),
+        liveBox(`feed:${slug ?? ""}`),
       ),
     ),
   );
   const last = [...data].reverse().find((x) => !isOwner(x.from))?.at;
-  if (!document.hidden && markSeen(feedKey(slug), last)) renderSidebar();
+  if (!document.hidden && S.holdUnread !== S.chKey && markSeen(feedKey(slug), last)) renderSidebar();
 }
 
 // ---------- the task board, as a forum channel ----------
@@ -1114,20 +1321,22 @@ function post(t, slug) {
   const done = t.status === "done";
   // Only a task in progress can be the one its owner is working on right now.
   const working = t.status === "doing" && runningOf(t.owner).some((x) => x.project === slug);
-  return el(
+  const card = el(
     "article",
     { class: "post" },
     el("h3", { class: "post-title" }, el("span", { class: "post-id" }, `#${t.id}`), t.title),
-    t.note && !done ? el("p", { class: "post-note", title: t.note }, t.note) : null,
+    t.note && !done ? el("p", { class: "post-note", "data-tip": t.note }, t.note) : null,
     el(
       "div",
       { class: "post-foot" },
       el("span", { class: "owner-link", "data-key": t.owner, role: "button", tabindex: "0" }, avatar(t.owner, 16), member(t.owner).name),
       t.deps.length && !done ? [el("span", { class: "sep" }, "•"), el("span", {}, tr(L.waitingFor, { list: t.deps.map((x) => `#${x}`).join(", ") }))] : null,
       working ? [el("span", { class: "sep" }, "•"), el("span", { class: "live-now" }, icon("volume", "ico-12"), L.workingOnIt)] : null,
-      t.updated ? [el("span", { class: "sep" }, "•"), el("span", { title: fmtWhen(t.updated) }, ago(t.updated))] : null,
+      t.updated ? [el("span", { class: "sep" }, "•"), el("span", { "data-tip": fullDate(t.updated) }, ago(t.updated))] : null,
     ),
   );
+  POSTDATA.set(card, { t, slug });
+  return card;
 }
 function viewBoard(d) {
   const by = {};
@@ -1143,7 +1352,7 @@ function viewBoard(d) {
         "aria-pressed": S.tag === k ? "true" : "false",
         onclick: () => {
           S.tag = S.tag === k ? null : k;
-          viewBoard(d);
+          paintChannel();
         },
       },
       k ? el("span", { class: "sq", style: `--c:${tagColor(k)}` }) : null,
@@ -1159,14 +1368,13 @@ function viewBoard(d) {
         ? [
             el("h2", { class: "forum-group" }, el("span", { class: "sq", style: `--c:${tagColor(k)}` }), `${L.groups[k] ?? k} — ${by[k].length}`),
             ts.map((t) => post(t, d.slug)),
-            hidden ? el("button", { class: "more-btn", type: "button", onclick: () => ((S.showAllDone = true), viewBoard(d)) }, tr(L.showMoreDone, { n: hidden })) : null,
+            hidden ? el("button", { class: "more-btn", type: "button", onclick: () => ((S.showAllDone = true), paintChannel()) }, tr(L.showMoreDone, { n: hidden })) : null,
           ]
         : null;
     })
     .filter(Boolean);
   keepScroll(() =>
-    fill(
-      chEl(),
+    patchView(
       el(
         "div",
         { class: "forum" },
@@ -1182,8 +1390,7 @@ function viewOverview() {
   const ps = activeProjects().filter((p) => matches(p.name, p.slug));
   const T = L.table;
   keepScroll(() =>
-    fill(
-      chEl(),
+    patchView(
       el(
         "div",
         { class: "page" },
@@ -1206,7 +1413,7 @@ function viewOverview() {
                     el("td", { class: "r num" }, `${c.done || 0}/${total}`),
                     el("td", { class: `r num ${c.blocked ? "bad" : "zero"}` }, c.blocked || 0),
                     el("td", { class: `r hide-sm num ${c.todo ? "" : "zero"}` }, c.todo || 0),
-                    el("td", {}, workers.length ? el("span", { class: "stack" }, workers.map((w) => el("span", { "data-key": w.agent, title: member(w.agent).name }, avatar(w.agent, 24)))) : el("span", { class: "zero", "aria-label": L.nobody }, "—")),
+                    el("td", {}, workers.length ? el("span", { class: "stack" }, workers.map((w) => el("span", { "data-key": w.agent, "data-tip": member(w.agent).name, "aria-label": member(w.agent).name }, avatar(w.agent, 24)))) : el("span", { class: "zero", "aria-label": L.nobody }, "—")),
                     el("td", { class: "hide-sm when num" }, p.created ? fmtDate(p.created) : ""),
                   );
                 }),
@@ -1238,12 +1445,12 @@ function teamRow(m) {
       },
     },
     avatar(m.key, 32, true),
-    el("span", { class: "frow-text" }, el("span", { class: "frow-name" }, m.name), el("span", { class: "frow-sub", title: m.role || null }, run ? tr(L.workingOn, { p: run.project }) : m.role)),
+    el("span", { class: "frow-text" }, el("span", { class: "frow-name" }, m.name), run ? el("span", { class: "frow-sub" }, shimmer(stepPhrase(run.step)), ` · #${run.project}`) : el("span", { class: "frow-sub", "data-tip": m.role || null }, m.role)),
     el(
       "span",
       { class: "frow-actions" },
-      m.agent ? el("a", { class: "round", href: go, title: L.sendMessage, "aria-label": `${L.sendMessage}: ${m.name}` }, icon("message", "ico-18")) : null,
-      run ? el("a", { class: "round", href: runHref("hq", run), title: L.viewWorkLog, "aria-label": `${L.viewWorkLog}: ${m.name}` }, icon("watch", "ico-18")) : null,
+      m.agent ? el("a", { class: "round", href: go, "data-tip": L.sendMessage, "aria-label": `${L.sendMessage}: ${m.name}` }, icon("message", "ico-18")) : null,
+      run ? el("a", { class: "round", href: runHref("hq", run), "data-tip": L.viewWorkLog, "aria-label": `${L.viewWorkLog}: ${m.name}` }, icon("watch", "ico-18")) : null,
     ),
   );
 }
@@ -1255,7 +1462,7 @@ function viewTeam() {
     [L.mg.online, by("online")],
     [L.mg.standby, by("idle")],
   ].filter(([, list]) => list.length);
-  keepScroll(() => fill(chEl(), el("div", { class: "team" }, groups.length ? groups.map(([name, list]) => [el("h2", { class: "sec-label" }, `${name} — ${list.length}`), list.map(teamRow)]) : noResults())));
+  keepScroll(() => patchView(el("div", { class: "team" }, groups.length ? groups.map(([name, list]) => [el("h2", { class: "sec-label" }, `${name} — ${list.length}`), list.map(teamRow)]) : noResults())));
 }
 
 // ---------- work logs: a channel's runs, newest first, like Discord's thread browser ----------
@@ -1268,8 +1475,7 @@ function viewLogs(runs, server) {
     const [dv, nd] = dayRow(at, day);
     day = nd;
     if (dv) rows.push(dv);
-    rows.push(
-      el(
+    const row = el(
         "a",
         { class: "frow log", href: runHref(server, x) },
         avatar(x.agent, 32),
@@ -1280,10 +1486,11 @@ function viewLogs(runs, server) {
           el("span", { class: "frow-sub" }, [server === "hq" ? `#${x.project}` : null, fmtTime(new Date(at))].filter(Boolean).join(" · ")),
         ),
         icon("chevR", "ico-16 frow-go"),
-      ),
-    );
+      );
+    LOGDATA.set(row, { x, server });
+    rows.push(row);
   }
-  keepScroll(() => fill(chEl(), el("div", { class: "team logs" }, rows.length ? rows : S.q ? noResults() : emptyState(L.noLogs))));
+  keepScroll(() => patchView(el("div", { class: "team logs" }, rows.length ? rows : S.q ? noResults() : emptyState(L.noLogs))));
 }
 
 // ---------- run log ----------
@@ -1291,7 +1498,7 @@ function toolRow(item, idx, running, head, agent, opening = false) {
   const key = `${S.chKey}#${idx}`;
   const open = S.open.has(key);
   const pending = running && item.out == null;
-  const state = pending ? icon("loader", "ico-12 wait") : item.err ? icon("x", "ico-12 bad") : item.out != null ? icon("check", "ico-12 ok") : null;
+  const state = pending ? inStep(icon("loader", "ico-12 wait"), 1000) : item.err ? icon("x", "ico-12 bad") : item.out != null ? icon("check", "ico-12 ok") : null;
   const wrap = msgRow({
     key: agent,
     head,
@@ -1312,7 +1519,7 @@ function toolRow(item, idx, running, head, agent, opening = false) {
         },
         icon("chevR", "ico-12 chev"),
         el("span", { class: "cmd" }, `/${item.name}`),
-        el("span", { class: "tool-sum" }, item.sum),
+        pending ? shimmer(item.sum, "tool-sum") : el("span", { class: "tool-sum" }, item.sum),
         state,
       ),
       open
@@ -1327,11 +1534,26 @@ function toolRow(item, idx, running, head, agent, opening = false) {
         : null,
     ],
   });
+  TOOLDATA.set(wrap.querySelector(".tool"), item);
   return wrap;
+}
+// What the agent of an open work log is doing this moment, from the log itself (fresher than the team's state).
+function runStep(d) {
+  if (d.partial) return { kind: "write" };
+  for (let i = d.items.length - 1; i >= 0; i--) {
+    const it = d.items[i];
+    if (it.t === "tool") return it.out == null ? { kind: "tool", name: it.name, sum: it.sum, desc: it.desc } : { kind: "think" };
+    if (it.t === "text" || it.t === "start") break;
+  }
+  return { kind: "think" };
 }
 function viewRun(d) {
   const agent = d.agent;
   const out = [];
+  // The text being written streams in; when it is done it becomes a message that carries on from what was shown.
+  const pk = `p:${d.file}`;
+  const was = REVEAL.get(pk);
+  if (!d.partial) REVEAL.delete(pk);
   if (d.trimmed && !S.q) out.push(el("div", { class: "day" }, tr(L.earlierSteps, { n: d.trimmed })));
   let open = false; // a group head has been shown since the last system row
   let lastAt = null;
@@ -1341,7 +1563,7 @@ function viewRun(d) {
     if (S.q) {
       // While searching, only the agent's text and tool calls that match are shown, each with its own head.
       arrived(`t${idx}`);
-      if (it.t === "text" && matches(it.text)) out.push(msgRow({ key: agent, at: lastAt, head: true, id: `t${idx}`, body: el("div", { class: "txt", html: md(it.text) }) }));
+      if (it.t === "text" && matches(it.text)) out.push(msgRow({ key: agent, at: lastAt, head: true, id: `t${idx}`, body: el("div", { class: "txt", html: md(it.text) }), data: { text: it.text } }));
       else if (it.t === "tool" && matches(it.name, it.sum, it.input, it.out)) out.push(toolRow(it, idx, d.running, true, agent));
       return;
     }
@@ -1361,7 +1583,11 @@ function viewRun(d) {
       );
       open = false;
     } else if (it.t === "text") {
-      out.push(msgRow({ key: agent, at: lastAt, head: !open, id: `t${idx}`, body: el("div", { class: "txt", html: md(it.text) }) }));
+      const id = `t${idx}`;
+      const fresh = arrived(id);
+      const seed = fresh && was && it.text.startsWith(was.text.slice(0, 40)) ? was.shown : 0;
+      const typed = (fresh && !S.firstPaint) || revealing(id);
+      out.push(msgRow({ key: agent, at: lastAt, head: !open, fresh: fresh && !seed, body: typed ? streamed(id, it.text, { fresh, seed }) : el("div", { class: "txt", html: md(it.text) }), data: { text: it.text } }));
       open = true;
     } else if (it.t === "tool") {
       out.push(toolRow(it, idx, d.running, !open, agent));
@@ -1375,20 +1601,16 @@ function viewRun(d) {
       open = false;
     }
   });
-  if (d.partial && !S.q) out.push(msgRow({ key: agent, head: !open, cls: "partial", body: el("div", { class: "txt", html: md(d.partial) }) }));
-  const m = member(agent);
+  if (d.partial && !S.q) out.push(msgRow({ key: agent, head: !open, cls: "writing", body: streamed(pk, d.partial, { live: true, fresh: !S.firstPaint && !was }) }));
+  S.hot = !!d.running;
+  const live = (S.st?.running || []).find((x) => x.agent === agent && x.file === d.file);
   keepScroll(() =>
-    fill(
-      chEl(),
+    patchView(
       el("div", { class: "scroller" }, out.length ? out : S.q ? noResults() : emptyState(L.runStarted)),
       el(
         "div",
         { class: "foot" },
-        el(
-          "div",
-          { class: "typing", "aria-live": "polite" },
-          d.running ? [el("span", { class: "dots", "aria-hidden": "true" }, el("i"), el("i"), el("i")), el("b", {}, m.name), d.partial ? L.isWriting : L.isWorking] : null,
-        ),
+        d.running ? typingBox(`${agent}|${stepPhrase(runStep(d))}`, liveLine([{ agent, since: live?.since ?? Date.parse(d.meta?.at), step: runStep(d) }])) : typingBox("", null),
       ),
     ),
   );
@@ -1401,31 +1623,41 @@ function autosize(ta) {
 }
 // One composer per conversation, kept across repaints so the caret and an open @ list survive new messages.
 // A draft stays with its conversation when you switch away and back, as in Discord.
-const COMP = { key: null, node: null, ta: null, btn: null, opts: null, drafts: new Map() };
+const COMP = { key: null, node: null, ta: null, btn: null, opts: null, rbar: null, drafts: new Map() };
 function composer(opts) {
   if (COMP.key !== opts.key || !COMP.node) {
     if (COMP.ta) COMP.drafts.set(COMP.key, COMP.ta.value);
-    const ta = el("textarea", { rows: 1, maxlength: 2000 });
-    const btn = el("button", { class: "send", type: "submit", "aria-label": L.send, title: L.send }, icon("send", "ico-20"));
+    const ta = el("textarea", { rows: 1, maxlength: 1880 });
+    const btn = el("button", { class: "send", type: "submit", "aria-label": L.send, "data-tip": L.send }, icon("send", "ico-20"));
     const picker = opts.mentions ? mentionPicker(ta) : null;
+    const rbar = el("div", { class: "reply-bar", hidden: true });
     const send = () => {
       const text = ta.value.trim();
       if (!text || COMP.opts.disabled) return;
+      const reply = S.reply[COMP.key] ?? null;
+      delete S.reply[COMP.key];
+      paintReply();
       ta.value = "";
       autosize(ta);
       picker?.close();
-      COMP.opts.onSend(text, ta);
+      COMP.opts.onSend(text, ta, reply);
     };
     ta.addEventListener("input", () => autosize(ta));
     ta.addEventListener("keydown", (e) => {
       if (picker?.keydown(e)) return;
+      if (e.key === "Escape" && S.reply[COMP.key]) {
+        e.preventDefault();
+        e.stopPropagation();
+        delete S.reply[COMP.key];
+        return paintReply();
+      }
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
         send();
       }
     });
     const form = el("form", { class: "composer", onsubmit: (e) => (e.preventDefault(), send()) }, ta, btn);
-    Object.assign(COMP, { key: opts.key, ta, btn, node: el("div", { class: "composer-wrap" }, picker?.box, form) });
+    Object.assign(COMP, { key: opts.key, ta, btn, rbar, node: el("div", { class: "composer-wrap" }, picker?.box, rbar, form) });
     ta.value = COMP.drafts.get(opts.key) ?? "";
     requestAnimationFrame(() => autosize(ta));
   }
@@ -1434,7 +1666,76 @@ function composer(opts) {
   COMP.ta.disabled = !!opts.disabled;
   COMP.ta.setAttribute("aria-label", opts.label);
   COMP.btn.disabled = !!opts.disabled;
+  paintReply();
   return COMP.node;
+}
+// Discord's reply bar sits on top of the composer: "Replying to Backend Dev", and a button (or Escape) to drop it.
+function paintReply() {
+  if (!COMP.rbar) return;
+  const r = S.reply[COMP.key];
+  COMP.rbar.hidden = !r;
+  COMP.node.classList.toggle("replying", !!r);
+  fill(
+    COMP.rbar,
+    r ? [el("span", { class: "rb-text" }, `${L.replyingTo} `, el("b", {}, member(r.key).name)), el("button", { type: "button", class: "rb-x", "aria-label": L.cancelReply, "data-tip": L.cancelReply, onclick: () => (delete S.reply[COMP.key], paintReply(), COMP.ta.focus()) }, icon("x", "ico-14"))] : null,
+  );
+}
+function startReply(d) {
+  if (!COMP.node?.isConnected) return;
+  S.reply[COMP.key] = { key: d.key, text: d.text };
+  paintReply();
+  COMP.ta.focus();
+}
+function insertMention(key) {
+  const ta = COMP.ta;
+  if (!ta?.isConnected) return;
+  const at = ta.selectionStart ?? ta.value.length;
+  const before = ta.value.slice(0, at);
+  ta.setRangeText(`${before && !/\s$/.test(before) ? " " : ""}@${key} `, at, ta.selectionEnd ?? at, "end");
+  autosize(ta);
+  ta.focus();
+}
+// A reply carries what it answers as its first line, "> @key: the first words…", so an agent reading it knows too.
+const snippet = (t) => {
+  const s = String(t).replace(/```[\s\S]*?```/g, " … ").replace(/[*`#>]/g, "").replace(/\s+/g, " ").trim();
+  return s.length > 90 ? `${s.slice(0, 89)}…` : s;
+};
+const quoteOf = (r) => `> @${r.key}: ${snippet(r.text)}`;
+function parseReply(raw) {
+  const m = /^> @([a-z0-9-]+): ([^\n]*)\n([\s\S]*)$/.exec(raw);
+  return m && knownMember(m[1]) ? { key: m[1], text: m[2], body: m[3] } : null;
+}
+// The reference above a reply, as in Discord: a curved line from the avatar, the face and name of whom it answers,
+// and their first words. Clicking it scrolls to that message and lights it up.
+function replyRef(rq) {
+  return el(
+    "div",
+    {
+      class: "reply-ref",
+      role: "button",
+      tabindex: "0",
+      "data-tip": L.jumpToReply,
+      onclick: (e) => !e.target.closest(".av") && jumpToQuoted(rq, e.currentTarget.closest(".msg")),
+      onkeydown: (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), jumpToQuoted(rq, e.currentTarget.closest(".msg"))),
+    },
+    avatar(rq.key, 16),
+    el("span", { class: "rr-name" }, `@${member(rq.key).name}`),
+    el("span", { class: "rr-text" }, rq.text),
+  );
+}
+function jumpToQuoted(rq, from) {
+  const want = rq.text.replace(/…$/, "").slice(0, 40);
+  let hit = null;
+  for (const n of chEl().querySelectorAll(".msg")) {
+    if (n === from) break;
+    const d = MSGDATA.get(n);
+    if (d && d.key === rq.key && snippet(d.text).startsWith(want)) hit = n;
+  }
+  if (!hit) return;
+  hit.scrollIntoView({ block: "center", behavior: RM.matches ? "auto" : "smooth" });
+  hit.classList.remove("flash");
+  void hit.offsetWidth;
+  hit.classList.add("flash");
 }
 // Typing @ opens a list of the agents to mention; ↑ ↓ choose, Enter or Tab inserts, Esc closes.
 function mentionPicker(ta) {
@@ -1508,22 +1809,128 @@ function mentionPicker(ta) {
 }
 
 // ---------- direct messages ----------
+// A stretch of an agent's run mirrored into a direct message, folded into one row the way AI chats show tool use:
+// "Ran 3 commands, read 2 files · 5 steps" when done; while it runs, what the agent is doing now, shimmering.
+// It opens to the steps, each like a work log's tool call.
+function activityRow(g, live, opening = false) {
+  const k = `${S.chKey}#act:${g.steps[0].id}`;
+  const open = S.open.has(k);
+  const last = g.steps[g.steps.length - 1];
+  const row = msgRow({
+    key: g.from,
+    at: g.at,
+    head: g.head,
+    fresh: g.fresh,
+    cls: `act-row ${live ? "live" : ""}`,
+    body: [
+      el(
+        "button",
+        {
+          class: "activity",
+          type: "button",
+          "aria-expanded": open ? "true" : "false",
+          onclick: () => {
+            open ? S.open.delete(k) : S.open.add(k);
+            row.replaceWith(activityRow(g, live, !open));
+          },
+        },
+        live ? inStep(icon("loader", "ico-14 wait"), 1000) : icon("listChecks", "ico-14 act-ico"),
+        live ? shimmer(stepPhrase(last.out == null ? { kind: "tool", ...last } : { kind: "think" }), "act-label") : el("span", { class: "act-label" }, summarize(g.steps)),
+        el("span", { class: "act-n" }, tr(L.steps, { n: g.steps.length })),
+        icon("chevR", "ico-12 chev"),
+      ),
+      open ? el("div", { class: `steps ${opening ? "enter" : ""}` }, g.steps.map((s, i) => stepRow(s, live && s === last, false, opening ? i : -1))) : null,
+    ],
+  });
+  return row;
+}
+function stepRow(s, pending, opening = false, i = -1) {
+  const k = `${S.chKey}#step:${s.id}`;
+  const open = S.open.has(k);
+  const wait = pending && s.out == null;
+  const btn = el(
+    "button",
+    {
+      class: "tool",
+      type: "button",
+      "aria-expanded": open ? "true" : "false",
+      onclick: () => {
+        open ? S.open.delete(k) : S.open.add(k);
+        row.replaceWith(stepRow(s, pending, !open));
+      },
+    },
+    icon("chevR", "ico-12 chev"),
+    el("span", { class: "cmd" }, `/${s.name.startsWith("mcp__") ? s.name.split("__").pop() : s.name}`),
+    wait ? shimmer(s.desc || s.sum, "tool-sum") : el("span", { class: "tool-sum" }, s.desc || s.sum),
+    wait ? inStep(icon("loader", "ico-12 wait"), 1000) : s.err ? icon("x", "ico-12 bad") : s.out != null ? icon("check", "ico-12 ok") : null,
+  );
+  TOOLDATA.set(btn, s);
+  const row = el(
+    "div",
+    { class: "step" },
+    btn,
+    open
+      ? el(
+          "div",
+          { class: `tool-detail ${opening ? "enter" : ""}` },
+          el("h4", {}, L.input),
+          el("pre", {}, s.input),
+          el("h4", {}, s.err ? L.error : L.output),
+          el("pre", { class: s.err ? "err" : "" }, s.out ?? (wait ? L.waitingResult : L.noOutput)),
+        )
+      : null,
+  );
+  if (i >= 0) row.style.setProperty("--i", Math.min(i, 10));
+  return row;
+}
 function viewDM(d, key) {
   const m = member(key);
   const msgs = d.messages.slice();
   freezeNew(msgs);
   const pend = (S.pending[key] || []).filter((p) => !msgs.some((x) => isOwner(x.from) && x.text === p.text && new Date(x.at) >= new Date(p.at) - 5000));
   S.pending[key] = pend;
+  const run = runningOf(key)[0];
+  const all = [...msgs, ...pend.map((p) => ({ ...p, pending: true }))];
+  const lastTool = all.findLastIndex((x) => x.kind === "tool");
+  const lastDone = all.findLastIndex((x) => x.kind === "done");
   const out = [];
   let prev = null;
   let day = null;
   let marked = false;
-  for (const e of [...msgs, ...pend.map((p) => ({ ...p, pending: true }))]) {
+  let group = null; // the run steps since the last message, folded into one activity row
+  const flush = () => {
+    if (!group) return;
+    out.push(activityRow(group, !!run && group.end === lastTool && lastDone < lastTool));
+    prev = { from: group.from, t: Date.parse(group.steps[group.steps.length - 1].at) };
+    group = null;
+  };
+  all.forEach((e, i) => {
+    if (e.kind === "tool") {
+      if (S.q && !matches(e.name, e.sum, e.desc)) return;
+      if (!group) {
+        const [dv, nd] = dayRow(e.at, day);
+        day = nd;
+        if (dv) out.push(dv), (prev = null);
+        const t = Date.parse(e.at);
+        group = { from: e.from, at: e.at, steps: [], head: !(prev && prev.from === e.from && t - prev.t < GROUP_MS), fresh: arrived(`act|${e.id}`) };
+      }
+      group.steps.push(e);
+      group.end = i;
+      return;
+    }
+    flush();
+    if (e.kind === "done") {
+      if (S.q) return;
+      const parts = [e.ms ? tr(L.inDur, { d: dur(e.ms) }) : null, e.turns ? tr(L.steps, { n: e.turns }) : null].filter(Boolean).join(", ");
+      out.push(sysRow(e.ok ? "check" : "x", e.ok ? "" : "red", e.at, e.ok ? L.finished : L.failed, parts));
+      prev = null;
+      return;
+    }
     // The owner's own message keeps one identity from "sending" to "sent", so it animates once.
-    const id = isOwner(e.from) ? `own|${e.text}` : `${e.at}|${e.from}|${String(e.text).slice(0, 48)}`;
+    const id = isOwner(e.from) ? `own|${e.text}` : (e.id ?? `${e.at}|${e.from}|${String(e.text).slice(0, 48)}`);
     if (!matches(e.text)) {
       arrived(id);
-      continue;
+      return;
     }
     const [dv, nd] = dayRow(e.at, day);
     day = nd;
@@ -1531,16 +1938,36 @@ function viewDM(d, key) {
     if (e.from === "system") {
       out.push(sysRow("message", "grey", e.at, e.text));
       prev = null;
-      continue;
+      return;
     }
     if (!marked && isNew(e) && !isOwner(e.from)) out.push(newLine()), (marked = true), (prev = null);
     const t = new Date(e.at).getTime();
     const head = !(prev && prev.from === e.from && t - prev.t < GROUP_MS);
-    out.push(msgRow({ key: e.from, at: e.at, head, id, cls: e.pending ? "partial" : "", body: el("div", { class: "txt", html: md(e.text) }) }));
+    const rq = isOwner(e.from) ? parseReply(String(e.text)) : null;
+    const text = rq ? rq.body : String(e.text);
+    const fresh = arrived(id);
+    const typed = !isOwner(e.from) && (e.live || (fresh && !S.firstPaint) || revealing(id));
+    out.push(
+      msgRow({
+        key: e.from,
+        at: e.at,
+        head,
+        fresh,
+        ref: rq ? replyRef(rq) : null,
+        cls: `${e.pending ? "partial" : ""} ${fresh && S.thinking.has(e.from) ? "calm" : ""}`,
+        body: typed ? streamed(id, text, { live: !!e.live, fresh }) : el("div", { class: "txt", html: md(text) }),
+        data: e.pending ? null : { text, canReply: !isOwner(e.from) && !!d.canChat },
+      }),
+    );
     prev = { from: e.from, t };
-  }
+  });
+  flush();
+  const think = S.q || !d.canChat ? [] : awaiting(all, () => [key], () => !!run);
+  out.push(...thinkingRows(think));
+  S.hot = think.length > 0 || !!run || all.some((x) => x.live);
   const note = !d.canChat ? el("p", { class: "note" }, tr(L.noWebChat, { name: m.name })) : bridgeNote(d.bridge);
-  const send = async (text, ta) => {
+  const send = async (typed, ta, reply) => {
+    const text = reply ? `${quoteOf(reply)}\n${typed}` : typed;
     S.newSince = null;
     const p = { from: "owner", text, at: new Date().toISOString() };
     (S.pending[key] ||= []).push(p);
@@ -1549,16 +1976,15 @@ function viewDM(d, key) {
       await api(`/api/dm/${key}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
     } catch (err) {
       S.pending[key] = (S.pending[key] || []).filter((x) => x !== p);
-      if (!ta.value) ta.value = text;
+      if (!ta.value) ta.value = typed;
+      if (reply) S.reply[dmKey(key)] = reply;
       autosize(ta);
       S.sendError = err.message;
     }
     loadChannel();
   };
-  const run = runningOf(key)[0];
   keepScroll(() =>
-    fill(
-      chEl(),
+    patchView(
       el(
         "div",
         { class: "scroller" },
@@ -1576,20 +2002,12 @@ function viewDM(d, key) {
           label: tr(L.messageFor, { name: m.name }),
           onSend: send,
         }),
-        el(
-          "div",
-          { class: "typing", "aria-live": "polite" },
-          run
-            ? [el("span", { class: "dots", "aria-hidden": "true" }, el("i"), el("i"), el("i")), el("b", {}, m.name), tr(L.workingIn, { p: run.project }), el("a", { href: runHref("hq", run) }, L.viewWorkLog)]
-            : d.working
-              ? [el("span", { class: "dots", "aria-hidden": "true" }, el("i"), el("i"), el("i")), el("b", {}, m.name), L.isWorking]
-              : null,
-        ),
+        liveBox(`dm:${key}`),
       ),
     ),
   );
   const last = [...msgs].reverse().find((x) => !isOwner(x.from))?.at;
-  if (!document.hidden && markSeen(dmKey(key), last)) renderSidebar();
+  if (!document.hidden && S.holdUnread !== S.chKey && markSeen(dmKey(key), last)) renderSidebar();
 }
 
 // ---------- loading ----------
@@ -1672,6 +2090,7 @@ async function loadState() {
   if (!j.same || before !== runsCache.v) {
     renderAll();
     if (localView()) paintChannel();
+    else paintLive();
   }
 }
 
@@ -1724,6 +2143,7 @@ function popTrigger(target) {
   return t.matches(".who, .mention, .mrow, .av, .owner-link") || t.closest(".members:not(.wide), .stack") ? t : null;
 }
 document.addEventListener("click", (e) => {
+  if (e.target.closest("#ctx")) return;
   if (!e.target.closest("#menu, #server-btn")) closeMenu();
   const t = popTrigger(e.target);
   if (t) {
@@ -1758,7 +2178,7 @@ function searchIcon() {
   box.classList.toggle("has-q", !!S.q);
   box.querySelector("button")?.remove();
   box.querySelector(".ico")?.remove();
-  box.append(S.q ? el("button", { type: "button", "aria-label": L.clearSearch, title: L.clearSearch, onclick: clearSearch }, icon("x", "ico-14")) : icon("search", "ico-14"));
+  box.append(S.q ? el("button", { type: "button", "aria-label": L.clearSearch, "data-tip": L.clearSearch, onclick: clearSearch }, icon("x", "ico-14")) : icon("search", "ico-14"));
 }
 function paintSearch() {
   searchIcon();
@@ -1784,19 +2204,564 @@ $("#members-toggle").addEventListener("click", () => {
   $("#members-toggle").setAttribute("aria-pressed", String(shown));
 });
 
+// ---------- live: what the agents are doing this moment ----------
+const RM = matchMedia("(prefers-reduced-motion: reduce)");
+// A looping effect restarts whenever its list is repainted. Starting each one at the same point of one shared clock
+// keeps the light moving smoothly through repaints, and keeps every shimmer on screen in step.
+function inStep(node, period) {
+  node.style.animationDelay = `${-(performance.now() % period)}ms`;
+  return node;
+}
+// Text that is happening right now ("Thinking…", "Reading server.mjs") carries a band of light that sweeps across it.
+const shimmer = (text, cls = "") => inStep(el("span", { class: `shimmer ${cls}` }, text), 2200);
+const baseName = (p) => String(p).split(/[\\/]/).filter(Boolean).pop() || String(p);
+const hostOf = (u) => {
+  try {
+    return new URL(u).host;
+  } catch {
+    return String(u).slice(0, 40);
+  }
+};
+// The command doing the work, without "cd somewhere &&" in front of it.
+const shortCmd = (c) =>
+  (String(c).split(/\s*(?:&&|;|\|\|)\s*/).filter((x) => x.trim() && !/^cd\s/.test(x.trim())).pop() ?? "").trim().split("\n")[0].slice(0, 48);
+const clipTo = (s, n) => (String(s).length > n ? `${String(s).slice(0, n - 1)}…` : String(s));
+// A step in plain words, for someone who doesn't read tool names: "Reading server.mjs", "Running npm test".
+function stepPhrase(s) {
+  const T = L.live;
+  if (!s) return T.working;
+  if (s.kind === "write") return T.writing;
+  if (s.kind !== "tool") return T.thinking;
+  const n = String(s.name || "");
+  const sum = String(s.sum || "");
+  if (n === "Bash") return s.desc ? clipTo(s.desc, 60) : tr(T.running, { x: shortCmd(sum) });
+  if (n === "Read") return tr(T.reading, { x: clipTo(baseName(sum), 40) });
+  if (/^(Edit|MultiEdit|Write|NotebookEdit)$/.test(n)) return tr(T.editing, { x: clipTo(baseName(sum), 40) });
+  if (n === "Grep" || n === "Glob") return tr(T.searchingFor, { x: clipTo(sum, 32) });
+  if (n === "WebFetch") return tr(T.browsing, { x: hostOf(sum) });
+  if (n === "WebSearch") return tr(T.searchingWeb, { x: clipTo(sum, 32) });
+  if (n === "Task" || n === "Agent") return s.desc ? clipTo(s.desc, 60) : T.delegating;
+  if (n === "TodoWrite") return T.planning;
+  return tr(T.using, { x: n.startsWith("mcp__") ? n.split("__").pop().replace(/_/g, " ") : n });
+}
+// A finished stretch of work in one line: "Ran 3 commands, read 2 files, edited 1 file".
+const KIND = (n) =>
+  n === "Bash"
+    ? "commands"
+    : n === "Read"
+      ? "reads"
+      : /^(Edit|MultiEdit|Write|NotebookEdit)$/.test(n)
+        ? "edits"
+        : /^(Grep|Glob|WebSearch)$/.test(n)
+          ? "searches"
+          : n === "WebFetch"
+            ? "pages"
+            : n === "Task" || n === "Agent"
+              ? "tasks"
+              : n === "TodoWrite"
+                ? "plans"
+                : "other";
+function summarize(steps) {
+  const c = {};
+  for (const s of steps) c[KIND(s.name)] = (c[KIND(s.name)] || 0) + 1;
+  const txt = Object.keys(L.did)
+    .filter((k) => c[k])
+    .map((k) => tr(L.did[k], { n: c[k] }))
+    .join(", ");
+  return txt.charAt(0).toUpperCase() + txt.slice(1);
+}
+// How long someone has been at it, counting up every second.
+const sinceMs = (since) => (typeof since === "number" ? since : Number(since) || Date.parse(since));
+const fmtElapsed = (since) => dur(Math.max(0, Date.now() - sinceMs(since)));
+const elapsed = (since) => el("span", { class: "elapsed", "data-since": since, "aria-hidden": "true" }, fmtElapsed(since));
+setInterval(() => {
+  if (document.hidden) return;
+  for (const n of document.querySelectorAll("[data-since]")) n.textContent = fmtElapsed(n.dataset.since);
+  if (TIP.on && !TIP.on.isConnected) hideTip();
+}, 1000);
+
+// ---------- streaming text ----------
+// A reply is revealed as it is written: what arrives (a few chunks, or a whole reply at once) types out over about a
+// second, with a caret while the agent is still writing. With reduced motion the text simply appears.
+const REVEAL = new Map(); // message id → { shown, text, live, node, raf }
+function streamed(id, text, { live = false, fresh = false, seed = 0 } = {}) {
+  let r = REVEAL.get(id);
+  if (!r) REVEAL.set(id, (r = { shown: fresh && !RM.matches ? Math.min(seed, text.length) : text.length, raf: 0 }));
+  if (RM.matches || r.shown > text.length) r.shown = text.length;
+  Object.assign(r, { text, live, node: el("div", { class: "txt" }) });
+  paintReveal(r);
+  if (r.shown < text.length) r.raf ||= requestAnimationFrame(() => revealStep(id, r));
+  else if (!live) REVEAL.delete(id);
+  return r.node;
+}
+const revealing = (id) => REVEAL.has(id);
+function paintReveal(r) {
+  const done = r.shown >= r.text.length;
+  r.node.innerHTML = md(done ? r.text : r.text.slice(0, r.shown)) + (r.live || !done ? '<span class="caret" aria-hidden="true"></span>' : "");
+  const caret = r.node.lastElementChild;
+  if (caret?.classList.contains("caret")) inStep(caret, 1100);
+  r.node.classList.toggle("streaming", r.live || !done);
+}
+function revealStep(id, r) {
+  r.raf = 0;
+  if (!r.node.isConnected) {
+    // The channel was left: no one is watching, so it is simply done.
+    r.shown = r.text.length;
+    if (!r.live) REVEAL.delete(id);
+    return;
+  }
+  const sc = r.node.closest(".scroller");
+  const stick = sc && sc.scrollHeight - sc.scrollTop - sc.clientHeight < 80;
+  const left = r.text.length - r.shown;
+  // Fast at first, easing into a typing pace: about a second for any length.
+  r.shown = Math.min(r.text.length, r.shown + Math.max(2, Math.ceil(left / 24)));
+  paintReveal(r);
+  if (stick) sc.scrollTop = sc.scrollHeight;
+  if (r.shown < r.text.length) r.raf = requestAnimationFrame(() => revealStep(id, r));
+  else if (!r.live) REVEAL.delete(id);
+}
+
+// ---------- copying, and the toast that confirms it ----------
+const TOAST = el("div", { class: "toast", role: "status", "aria-live": "polite", hidden: true });
+let toastTimer = 0;
+function toast(text, ic = "check") {
+  fill(TOAST, icon(ic, "ico-16"), el("span", {}, text));
+  TOAST.hidden = false;
+  TOAST.style.animation = "none";
+  void TOAST.offsetWidth;
+  TOAST.style.animation = "";
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (TOAST.hidden = true), 1800);
+}
+async function copyText(text, done = L.act.copiedText) {
+  try {
+    await navigator.clipboard.writeText(String(text));
+    toast(done);
+    return true;
+  } catch {
+    const ta = el("textarea", { class: "sr-copy", readonly: true, "aria-hidden": "true" });
+    ta.value = String(text);
+    document.body.append(ta);
+    ta.select();
+    let ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } catch {}
+    ta.remove();
+    toast(ok ? done : L.act.copyFailed, ok ? "check" : "x");
+    return ok;
+  }
+}
+const absUrl = (h) => `${location.origin}${location.pathname}${h}`;
+
+// ---------- tooltips: Discord's dark bubbles ----------
+// Anything with a title (or data-tip) gets one. The title moves to data-tip on first hover, so the browser's own
+// tooltip doesn't show as well. data-tip-side="right" puts it beside the element instead of above.
+const TIP = { node: el("div", { class: "tip", role: "tooltip", hidden: true }), on: null, timer: 0, warm: 0 };
+function tipTarget(t) {
+  const n = t?.closest?.("[data-tip], [title]");
+  if (!n || n === document.documentElement || n.closest(".tip, .modal-back")) return null;
+  if (n.hasAttribute("title")) {
+    if (!n.title) return null;
+    n.dataset.tip = n.title;
+    if (!n.hasAttribute("aria-label") && !n.textContent.trim()) n.setAttribute("aria-label", n.title);
+    n.removeAttribute("title");
+  }
+  return n.dataset.tip ? n : null;
+}
+function showTip(n) {
+  clearTimeout(TIP.timer);
+  TIP.on = n;
+  const tip = TIP.node;
+  tip.textContent = n.dataset.tip;
+  tip.className = "tip";
+  tip.hidden = false;
+  const r = n.getBoundingClientRect();
+  const w = tip.offsetWidth;
+  const h = tip.offsetHeight;
+  let side = n.dataset.tipSide || "top";
+  let x;
+  let y;
+  if (side === "right") {
+    x = r.right + 10;
+    y = r.top + r.height / 2 - h / 2;
+    if (x + w > innerWidth - 8) side = "top";
+  }
+  if (side === "top") {
+    x = r.left + r.width / 2 - w / 2;
+    y = r.top - h - 8;
+    if (y < 8) (side = "bottom"), (y = r.bottom + 8);
+  }
+  x = Math.max(8, Math.min(x, innerWidth - w - 8));
+  y = Math.max(8, Math.min(y, innerHeight - h - 8));
+  tip.classList.add(side);
+  tip.style.setProperty("--ax", `${Math.round(r.left + r.width / 2 - x)}px`);
+  tip.style.left = `${Math.round(x)}px`;
+  tip.style.top = `${Math.round(y)}px`;
+}
+function hideTip() {
+  clearTimeout(TIP.timer);
+  if (TIP.on) TIP.warm = Date.now();
+  TIP.on = null;
+  TIP.node.hidden = true;
+}
+document.addEventListener("pointerover", (e) => {
+  if (e.pointerType !== "mouse") return;
+  const n = tipTarget(e.target);
+  if (n === TIP.on) return;
+  hideTip();
+  if (!n) return;
+  // Moving from one tooltip to the next shows it at once, as in Discord.
+  TIP.timer = setTimeout(() => n.isConnected && showTip(n), Date.now() - TIP.warm < 500 ? 0 : 300);
+});
+document.addEventListener("pointerout", (e) => !e.relatedTarget && hideTip());
+document.addEventListener("focusin", (e) => {
+  const n = e.target.matches?.(":focus-visible") ? tipTarget(e.target) : null;
+  if (n === e.target) showTip(n);
+});
+document.addEventListener("focusout", hideTip);
+for (const ev of ["pointerdown", "keydown", "wheel"]) document.addEventListener(ev, hideTip, { capture: true, passive: true });
+document.addEventListener("scroll", hideTip, { capture: true, passive: true });
+
+// ---------- right-click menus ----------
+// Discord's context menus: right-click (Shift+F10 or the menu key, or a long press on a phone) on a message, a
+// person, a channel, a direct message, a work log, a task or a tool call lists what can be done with it. Anywhere
+// else, and on links, code and selected text, the browser's own menu stays. Under 760px the menu is a sheet from the
+// bottom, as in Discord's app.
+const SEP = "-";
+const CTX = { node: el("div", { class: "menu ctx", id: "ctx", role: "menu", hidden: true }), back: el("div", { class: "ctx-back", hidden: true }), from: null, at: 0 };
+const TOOLDATA = new WeakMap();
+const LOGDATA = new WeakMap();
+const POSTDATA = new WeakMap();
+function openCtx(items, at, from, label) {
+  const list = items.filter(Boolean).filter((x, i, a) => x !== SEP || (i > 0 && i < a.length - 1 && a[i - 1] !== SEP && a.slice(i + 1).some((y) => y && y !== SEP)));
+  if (!list.length || list[0] === SEP) return false;
+  hideTip();
+  closePop();
+  closeMenu();
+  CTX.from = from;
+  CTX.at = Date.now();
+  const sheet = innerWidth <= 760;
+  fill(
+    CTX.node,
+    list.map((x) =>
+      x === SEP
+        ? el("div", { class: "menu-sep", role: "separator" })
+        : el(
+            "button",
+            {
+              type: "button",
+              role: "menuitem",
+              onclick: () => {
+                closeCtx(false);
+                x.run();
+              },
+            },
+            el("span", {}, x.label),
+            x.icon ? icon(x.icon, "ico-18") : null,
+          ),
+    ),
+  );
+  CTX.node.setAttribute("aria-label", label || "");
+  CTX.node.classList.toggle("sheet", sheet);
+  CTX.back.hidden = !sheet;
+  CTX.node.hidden = false;
+  CTX.node.style.animation = "none";
+  void CTX.node.offsetWidth;
+  CTX.node.style.animation = "";
+  if (sheet) CTX.node.style.left = CTX.node.style.top = "";
+  else {
+    const w = CTX.node.offsetWidth;
+    const h = CTX.node.offsetHeight;
+    let x = at.x;
+    let y = at.y;
+    if (x + w > innerWidth - 8) x = Math.max(8, x - w);
+    if (y + h > innerHeight - 8) y = Math.max(8, innerHeight - h - 8);
+    CTX.node.style.left = `${Math.round(x)}px`;
+    CTX.node.style.top = `${Math.round(y)}px`;
+  }
+  CTX.node.querySelector("button").focus({ preventScroll: true });
+  return true;
+}
+function closeCtx(restore = true) {
+  if (CTX.node.hidden) return;
+  CTX.node.hidden = true;
+  CTX.back.hidden = true;
+  TOOLS.node.classList.remove("pinned");
+  if (restore && CTX.from?.isConnected) CTX.from.focus?.({ preventScroll: true });
+  CTX.from = null;
+}
+CTX.node.addEventListener("keydown", (e) => {
+  const items = [...CTX.node.querySelectorAll("button")];
+  const i = items.indexOf(document.activeElement);
+  const go = (j) => items[(j + items.length) % items.length]?.focus();
+  if (e.key === "ArrowDown") go(i + 1);
+  else if (e.key === "ArrowUp") go(i - 1);
+  else if (e.key === "Home") go(0);
+  else if (e.key === "End") go(-1);
+  else if (e.key === "Escape" || e.key === "Tab") closeCtx(true);
+  else return;
+  e.preventDefault();
+  e.stopPropagation();
+});
+CTX.back.addEventListener("click", () => closeCtx(false));
+document.addEventListener("pointerdown", (e) => !e.target.closest("#ctx") && closeCtx(false), true);
+document.addEventListener("wheel", (e) => !e.target.closest("#ctx") && closeCtx(false), { passive: true });
+window.addEventListener("resize", () => closeCtx(false));
+window.addEventListener("blur", () => closeCtx(false));
+
+const go = (h) => () => (location.hash = h);
+function personItems(key, anchor) {
+  const m = member(key);
+  const run = runningOf(key)[0];
+  const here = S.route.server === "dm" && S.route.a === key;
+  const canMention = !!m.agent && !!COMP.opts?.mentions && !!COMP.node?.isConnected;
+  return [
+    { label: L.act.profile, icon: "user", run: () => anchor?.isConnected && openPop(key, anchor) },
+    m.agent && !here ? { label: L.act.message, icon: "message", run: go(href("dm", "dm", key)) } : null,
+    canMention ? { label: L.act.mention, icon: "at", run: () => insertMention(key) } : null,
+    run ? { label: L.act.watch, icon: "watch", run: go(runHref(project(run.project) ? run.project : "hq", run)) } : null,
+    SEP,
+    PEEP && knownMember(key) ? { label: L.act.changeAvatar, icon: "pencil", run: () => openAvatarEditor(key, anchor) } : null,
+    { label: L.act.copyUsername, icon: "copy", run: () => copyText(isOwner(key) ? META.owner : key) },
+  ];
+}
+function linkItems(h) {
+  return [
+    { label: L.act.newTab, icon: "external", run: () => window.open(absUrl(h), "_blank", "noopener") },
+    { label: L.act.copyLink, icon: "link", run: () => copyText(absUrl(h), L.act.copiedLink) },
+  ];
+}
+function channelItems(slug) {
+  const sk = feedKey(slug);
+  const last = slug ? act().projects?.[slug] : act().all;
+  const server = slug ?? "hq";
+  return [
+    isUnread(sk, last) ? { label: L.act.markRead, icon: "checks", run: () => markSeen(sk, last) && renderSidebar() } : null,
+    SEP,
+    !(S.route.server === server && ["chat", "activity"].includes(S.route.view)) ? { label: L.act.openChat, icon: "hash", run: go(slug ? href(slug, "chat") : "#/hq") } : null,
+    slug ? { label: L.act.tasks, icon: "listChecks", run: go(href(slug, "board")) } : null,
+    { label: L.act.logs, icon: "thread", run: go(href(server, "logs")) },
+    SEP,
+    ...linkItems(slug ? href(slug, "chat") : "#/hq"),
+  ];
+}
+function dmItems(key, anchor) {
+  const last = act().dms?.[key];
+  return [
+    isUnread(dmKey(key), last) ? { label: L.act.markRead, icon: "checks", run: () => markSeen(dmKey(key), last) && renderSidebar() } : null,
+    { label: L.act.closeDM, icon: "x", run: () => closeDM(key) },
+    SEP,
+    ...personItems(key, anchor.querySelector(".av") || anchor).filter((x) => x?.icon !== "message"),
+  ];
+}
+function logItems({ x, server }, anchor) {
+  const h = runHref(server, x);
+  return [{ label: L.act.openLog, icon: "thread", run: go(h) }, ...linkItems(h), SEP, ...personItems(x.agent, anchor.querySelector(".av") || anchor).slice(0, 2)];
+}
+function taskItems({ t, slug }, anchor) {
+  const ow = member(t.owner);
+  return [
+    ow.agent ? { label: tr(L.act.askAbout, { name: ow.name, id: t.id }), icon: "message", run: () => askAbout(t, slug) } : null,
+    { label: L.act.copyTask, icon: "copy", run: () => copyText(`#${t.id} ${t.title}`) },
+    SEP,
+    { label: L.act.profile, icon: "user", run: () => openPop(t.owner, anchor.querySelector(".owner-link") || anchor) },
+  ];
+}
+// "Ask Backend Dev about #98": the project's chat opens with the question started, addressed to the task's owner.
+function askAbout(t, slug) {
+  const ck = chanKey(slug);
+  const draft = `@${t.owner} #${t.id} `;
+  if (COMP.key === ck && COMP.ta) COMP.ta.value = draft;
+  else COMP.drafts.set(ck, draft);
+  S.focusComposer = true;
+  location.hash = href(slug, "chat");
+}
+function toolItems(item) {
+  return [{ label: L.act.copyInput, icon: "copy", run: () => copyText(item.input) }, item.out != null ? { label: L.act.copyOutput, icon: "copy", run: () => copyText(item.out) } : null];
+}
+function messageItems(d, row) {
+  const own = isOwner(d.key);
+  const r = S.route;
+  const sk = seenKeyOfRoute();
+  return [
+    d.canReply && COMP.node?.isConnected ? { label: L.act.reply, icon: "reply", run: () => startReply(d) } : null,
+    d.text ? { label: L.act.copyText, icon: "copy", run: () => copyText(d.text) } : null,
+    !own && sk && d.at ? { label: L.act.markUnread, icon: "messageDot", run: () => markUnread(sk, d.at) } : null,
+    SEP,
+    !own && member(d.key).agent && !(r.server === "dm" && r.a === d.key) ? { label: tr(L.act.messageTo, { name: member(d.key).name }), icon: "message", run: go(href("dm", "dm", d.key)) } : null,
+    { label: L.act.profile, icon: "user", run: () => row.isConnected && openPop(d.key, row.querySelector(".av") || row) },
+  ];
+}
+// Marking a message unread puts the NEW line above it and the channel back among the unread, until you leave it.
+function markUnread(sk, at) {
+  if (!SEEN) return;
+  const before = new Date(Date.parse(at) - 1).toISOString();
+  SEEN[sk] = before;
+  store.set("cf.seen.v1", SEEN);
+  Object.assign(S, { holdUnread: S.chKey, newSince: before, newUntil: null });
+  paintChannel();
+  renderSidebar();
+}
+// What a right-click on this element offers, or null for the browser's own menu.
+function ctxFor(t) {
+  if (!t.closest("#app") || t.closest("input, textarea, [contenteditable], .txt a, .attach-img, .attach-file, pre, #ctx")) return null;
+  if (String(getSelection() ?? "").trim() && t.closest(".txt, .tool-detail")) return null;
+  const tool = t.closest(".tool");
+  if (tool && TOOLDATA.has(tool)) return { items: toolItems(TOOLDATA.get(tool)), from: tool };
+  const vu = t.closest(".voice-user");
+  if (vu) {
+    const its = personItems(vu.dataset.agent, vu.querySelector(".av"));
+    const watch = its.find((x) => x?.icon === "watch");
+    return { items: [watch, SEP, ...its.filter((x) => x !== watch)], from: vu, label: member(vu.dataset.agent).name };
+  }
+  const dm = t.closest(".ch.dm");
+  if (dm) return { items: dmItems(dm.dataset.key, dm), from: dm, label: member(dm.dataset.key).name };
+  const ch = t.closest(".ch[data-chan]");
+  if (ch) return { items: channelItems(ch.dataset.chan === "hq" ? null : ch.dataset.chan), from: ch, label: ch.textContent };
+  const log = t.closest(".frow.log");
+  if (log && LOGDATA.has(log)) return { items: logItems(LOGDATA.get(log), log), from: log };
+  const person = t.closest(".who, .mention, .msg > .av, .reply-ref .av, .mrow, .owner-link, .stack [data-key], .frow[data-key], .pop-body .av, .prof-av .av, #me-av");
+  if (person?.dataset.key) return { items: personItems(person.dataset.key, person), from: person, label: member(person.dataset.key).name };
+  const card = t.closest(".post");
+  if (card && POSTDATA.has(card)) return { items: taskItems(POSTDATA.get(card), card), from: card };
+  const msg = t.closest(".msg");
+  if (msg && MSGDATA.has(msg)) return { items: messageItems(MSGDATA.get(msg), msg), from: msg, label: L.act.messageActions };
+  return null;
+}
+function openCtxAt(target, at) {
+  const c = ctxFor(target);
+  if (!c) return false;
+  if (c.from.classList.contains("msg") && innerWidth > 760) attachTools(c.from, true);
+  return openCtx(c.items, at, c.from.matches("a, button, [tabindex]") ? c.from : target.closest("a, button, [tabindex]") || c.from, c.label);
+}
+let lastPointer = 0;
+document.addEventListener("pointerdown", () => (lastPointer = Date.now()), true);
+document.addEventListener("contextmenu", (e) => {
+  if (!CTX.node.hidden && Date.now() - CTX.at < 800) return e.preventDefault();
+  // From the keyboard (Shift+F10, the menu key) the menu opens at the focused element.
+  const r = e.target.getBoundingClientRect?.();
+  const at = Date.now() - lastPointer > 1000 && r ? { x: r.left + 12, y: r.top + Math.min(r.height, 28) } : { x: e.clientX, y: e.clientY };
+  if (openCtxAt(e.target, at)) e.preventDefault();
+});
+// A long press on a touch screen opens the same menu (iOS never sends contextmenu).
+let press = null;
+document.addEventListener("pointerdown", (e) => {
+  if (e.pointerType !== "touch") return;
+  clearTimeout(press?.timer);
+  const p = { x: e.clientX, y: e.clientY, target: e.target, fired: false };
+  p.timer = setTimeout(() => {
+    if (!CTX.node.hidden && Date.now() - CTX.at < 800) return;
+    p.fired = openCtxAt(p.target, { x: p.x, y: p.y });
+    if (p.fired) navigator.vibrate?.(8);
+  }, 480);
+  press = p;
+});
+document.addEventListener("pointermove", (e) => press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10 && (clearTimeout(press.timer), (press = null)), { passive: true });
+document.addEventListener("pointercancel", () => press && (clearTimeout(press.timer), (press = null)));
+document.addEventListener("pointerup", () => press && clearTimeout(press.timer));
+// The tap that ends a long press doesn't also follow the link underneath.
+document.addEventListener(
+  "click",
+  (e) => {
+    if (press?.fired && !e.target.closest("#ctx")) e.preventDefault(), e.stopPropagation();
+    if (press?.fired) press = null;
+  },
+  true,
+);
+
+// ---------- the toolbar on a hovered message ----------
+// Discord's message toolbar, top right of the hovered message: Reply, Copy Text, and More for the full menu.
+// One toolbar moves from message to message instead of one per message.
+const TOOLS = { node: el("div", { class: "msg-tools", role: "toolbar" }), row: null };
+function attachTools(row, pinned = false) {
+  const d = MSGDATA.get(row);
+  if (!d) return;
+  TOOLS.node.classList.toggle("pinned", pinned);
+  TOOLS.node.setAttribute("aria-label", L.act.messageActions);
+  if (TOOLS.row === row && TOOLS.node.parentNode === row) return;
+  TOOLS.row = row;
+  const b = (ic, text, run) =>
+    el(
+      "button",
+      {
+        type: "button",
+        class: "mt-btn",
+        "aria-label": text,
+        "data-tip": text,
+        onclick: (e) => {
+          e.stopPropagation();
+          run(e.currentTarget);
+        },
+      },
+      icon(ic, "ico-18"),
+    );
+  fill(
+    TOOLS.node,
+    d.canReply && COMP.node?.isConnected ? b("reply", L.act.reply, () => startReply(d)) : null,
+    d.text ? b("copy", L.act.copyText, () => copyText(d.text)) : null,
+    b("more", L.act.more, (btn) => {
+      const r = btn.getBoundingClientRect();
+      TOOLS.node.classList.add("pinned");
+      openCtx(messageItems(d, row), { x: r.right, y: r.bottom + 6 }, btn, L.act.messageActions);
+    }),
+  );
+  row.append(TOOLS.node);
+}
+function detachTools() {
+  if (TOOLS.node.classList.contains("pinned") && !CTX.node.hidden) return;
+  TOOLS.node.classList.remove("pinned");
+  TOOLS.node.remove();
+  TOOLS.row = null;
+}
+chEl().addEventListener("pointerover", (e) => {
+  if (e.pointerType !== "mouse" || e.target.closest(".msg-tools")) return;
+  const row = e.target.closest(".msg");
+  if (row && MSGDATA.has(row)) attachTools(row);
+  else detachTools();
+});
+chEl().addEventListener("pointerleave", detachTools);
+chEl().addEventListener("focusin", (e) => {
+  const row = e.target.closest(".msg");
+  if (row && MSGDATA.has(row) && !e.target.closest(".msg-tools")) attachTools(row);
+});
+
+// ---------- copy buttons on code and tool output ----------
+const PRECOPY = el("button", { type: "button", class: "pre-copy", "aria-label": L.act.copyCode, "data-tip": L.act.copyCode }, icon("copy", "ico-16"));
+PRECOPY.addEventListener("click", async (e) => {
+  e.stopPropagation();
+  const pre = PRECOPY.parentNode;
+  if (!pre) return;
+  if (await copyText(pre.querySelector("code")?.textContent ?? pre.textContent)) {
+    fill(PRECOPY, icon("check", "ico-16"));
+    setTimeout(() => fill(PRECOPY, icon("copy", "ico-16")), 1400);
+  }
+});
+chEl().addEventListener("pointerover", (e) => {
+  const pre = e.target.closest(".txt pre, .tool-detail pre");
+  if (pre && PRECOPY.parentNode !== pre) pre.append(PRECOPY);
+});
+document.body.append(TIP.node, TOAST, CTX.back, CTX.node);
+
 // ---------- loop ----------
 let timer = null;
+let stateAt = 0;
 async function tick() {
   clearTimeout(timer);
   try {
-    await loadState();
+    // While a reply streams in, an answer is awaited or an agent works in the open channel, the channel is asked
+    // about three times as often; the rest of the team's state keeps its usual pace.
+    if (!S.hot || Date.now() - stateAt > 2400) {
+      await loadState();
+      stateAt = Date.now();
+    }
     await loadChannel();
     if (S.offline) (S.offline = false), renderTitlebar();
   } catch (err) {
     if (err.message === "401") return;
     if (!S.offline) (S.offline = true), S.st && renderTitlebar();
   }
-  timer = setTimeout(tick, document.hidden ? 15000 : 2500);
+  timer = setTimeout(tick, document.hidden ? 15000 : S.hot ? 700 : 2500);
 }
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && !$("#app").hidden) {

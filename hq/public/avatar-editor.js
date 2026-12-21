@@ -33,7 +33,7 @@ function openAvatarEditor(key, opener) {
   if (!PEEP) return;
   const k = seedOf(key);
   const look = fullLook(k, lookOf(k));
-  Object.assign(ED, { key: k, look, start: JSON.stringify(look), tab: "head", hover: null, busy: false, error: "", opener: opener || document.activeElement, pop: false });
+  Object.assign(ED, { key: k, look, start: JSON.stringify(look), tab: "head", shownTab: null, hover: null, busy: false, error: "", opener: opener || document.activeElement, pop: false });
   $("#modal").hidden = false;
   paintEditor();
   $("#modal .ae-tab[aria-selected=true]").focus();
@@ -53,16 +53,15 @@ function paintEditor() {
   const keep = back.querySelector(".ae-panel")?.scrollTop ?? 0;
   const focused = document.activeElement?.closest?.("#modal [data-value], #modal .ae-tab, #modal .ae-tool");
   const focusSel = focused?.dataset.value != null ? `[data-part="${focused.dataset.part}"][data-value="${focused.dataset.value}"]` : focused?.id ? `#${focused.id}` : null;
-  fill(
-    back,
-    el(
-      "div",
-      { class: "modal ae", role: "dialog", "aria-modal": "true", "aria-labelledby": "ae-title" },
+  // The underline grows in only when the tab changes, not on every choice.
+  const grow = ED.shownTab !== ED.tab && ED.shownTab != null;
+  ED.shownTab = ED.tab;
+  const kids = [
       el(
         "header",
         { class: "modal-head" },
         el("h2", { id: "ae-title" }, tr(L.av.editFor, { name: m.name })),
-        el("button", { class: "icon-btn modal-x", type: "button", "aria-label": L.av.close, title: L.av.close, onclick: closeAvatarEditor }, icon("x", "ico-20")),
+        el("button", { class: "icon-btn modal-x", type: "button", "aria-label": L.av.close, "data-tip": L.av.close, onclick: closeAvatarEditor }, icon("x", "ico-20")),
       ),
       el(
         "div",
@@ -87,7 +86,7 @@ function paintEditor() {
             Object.keys(ED_TABS).map((t) =>
               el(
                 "button",
-                { class: "ae-tab", id: `ae-tab-${t}`, type: "button", role: "tab", "aria-selected": String(ED.tab === t), "aria-controls": "ae-panel", tabindex: ED.tab === t ? "0" : "-1", "data-tab": t },
+                { class: `ae-tab ${grow && ED.tab === t ? "grow" : ""}`, id: `ae-tab-${t}`, type: "button", role: "tab", "aria-selected": String(ED.tab === t), "aria-controls": "ae-panel", tabindex: ED.tab === t ? "0" : "-1", "data-tab": t },
                 L.av.tabs[t],
               ),
             ),
@@ -96,8 +95,23 @@ function paintEditor() {
         ),
       ),
       el("footer", { class: "modal-foot", id: "ae-foot" }, footer()),
-    ),
-  );
+  ];
+  // A picture that hasn't changed keeps its decoded image, so tiles don't blink while the rest repaints.
+  const old = new Map();
+  for (const img of back.querySelectorAll("img")) {
+    const k = img.getAttribute("src");
+    if (!old.has(k)) old.set(k, []);
+    old.get(k).push(img);
+  }
+  for (const img of kids.flatMap((k) => [...k.querySelectorAll("img")])) {
+    if (img.closest(".av.pop")) continue;
+    const same = old.get(img.getAttribute("src"))?.pop();
+    if (same) img.replaceWith(same);
+  }
+  // Only opening the editor animates it; a choice or another tab repaints what is inside the open dialog, in place.
+  const box = back.querySelector(".modal.ae");
+  if (box) fill(box, kids);
+  else fill(back, el("div", { class: "modal ae", role: "dialog", "aria-modal": "true", "aria-labelledby": "ae-title" }, kids));
   const p = back.querySelector(".ae-panel");
   p.scrollTop = keep;
   if (focusSel) back.querySelector(focusSel)?.focus();
@@ -153,7 +167,7 @@ function partGrid(part) {
       const name = v === "none" ? L.av.none : partName(v);
       return el(
         "button",
-        { class: `ae-opt ${v === "none" ? "none" : ""}`, type: "button", title: name, "aria-label": name, "aria-pressed": String(ED.look[part] === v), "data-part": part, "data-value": v },
+        { class: `ae-opt ${v === "none" ? "none" : ""}`, type: "button", "data-tip": name, "aria-label": name, "aria-pressed": String(ED.look[part] === v), "data-part": part, "data-value": v },
         el("span", { class: "ae-thumb", style: `--hue:${ED.look.bg}` }, el("img", { src: peepSrc(ED.key, { ...ED.look, [part]: v }), alt: "", draggable: "false" })),
         v === "none" ? el("span", { class: "ae-none" }, L.av.none) : null,
       );
@@ -164,7 +178,7 @@ function swatches(part, values, extra, dim) {
   return el(
     "div",
     { class: `ae-swatches ${dim ? "dim" : ""}`, role: "group", "aria-label": L.av[part] },
-    values.map((c) => el("button", { class: "swatch", type: "button", style: `--c:${c}`, title: c, "aria-label": c, "aria-pressed": String(ED.look[part] === c), "data-part": part, "data-value": c })),
+    values.map((c) => el("button", { class: "swatch", type: "button", style: `--c:${c}`, "data-tip": c, "aria-label": c, "aria-pressed": String(ED.look[part] === c), "data-part": part, "data-value": c })),
     extra,
   );
 }
@@ -172,7 +186,7 @@ function customColor() {
   const own = !PEEP.colors.bg.includes(ED.look.bg);
   return el(
     "label",
-    { class: `swatch custom ${own ? "on" : ""}`, title: L.av.custom, style: own ? `--c:${ED.look.bg}` : null },
+    { class: `swatch custom ${own ? "on" : ""}`, "data-tip": L.av.custom, style: own ? `--c:${ED.look.bg}` : null },
     el("input", {
       type: "color",
       value: ED.look.bg,
