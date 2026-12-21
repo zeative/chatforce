@@ -66,6 +66,13 @@ Discord runs at roughly 82% scale, and HQ matches that scale.
 Rejected: a first Discord clone with robot avatars, emoji in names, rainbow name colors and badges everywhere was
 called "AI slop". Don't go back to that visual language.
 
+Clean and calm (owner, 2026-12-21): "buat semua clean, nyaman dipakai berhari-hari, semuanya rapi, konsisten";
+"udah ada title enggak usah ada deskripsi lagi... teks-teks yang tidak informatif dan tidak jelas" (no description
+under a title, no uninformative text); "sedikit bertekstur, berstruktur" (a little texture and structure so it has
+its own character); "pas di-hover avatarnya membesar, itu aneh" (nothing grows on hover); transitions and motion
+matter. Discord stays the reference, copied as closely as possible. HQ is heading toward replacing Discord for the
+team ("next step-nya ini kita bakal enggak pakai Discord, bakal full di web").
+
 Avatars (owner, 2026-12-20): every member gets an Open Peeps face (DiceBear, CC0) on a bright background, chosen
 over Facehash, Critters, Notionists and Boring Avatars ("gw pilih open peeps"). Bright backgrounds were picked over
 muted ones ("pakai warna cerah"). Each member's look can be edited in HQ ("Buat supaya bisa nge-custom avatarnya

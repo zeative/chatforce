@@ -80,9 +80,9 @@ function applyMeta(m) {
   document.documentElement.lang = META.lang;
   document.title = META.brand;
   $("#login-brand").textContent = META.brand;
-  $("#login-title").textContent = L.login.title;
-  $("#login-sub").textContent = L.login.sub;
+  $("#login-title").textContent = tr(L.login.title, { c: META.company });
   $("#pw-label").textContent = L.login.password;
+  fill($("#tb-brand"), mark(), META.brand);
   $("#login-btn").textContent = L.login.submit;
   $("#me-name").textContent = META.owner;
   $("#me-sub").textContent = L.status.online;
@@ -188,6 +188,18 @@ function fmtShort(at) {
   if (isYesterday(d)) return L.yesterday;
   return new Intl.DateTimeFormat(L.locale, { day: "numeric", month: "short" }).format(d);
 }
+// "04.47" today, "kemarin 15.04" / "yesterday 15:04", then "19 Des 15.04".
+function fmtSince(at) {
+  const d = new Date(at);
+  if (isNaN(d)) return "";
+  if (isToday(d)) return fmtTime(d);
+  if (isYesterday(d)) return `${L.yesterday.toLocaleLowerCase(L.locale)} ${fmtTime(d)}`;
+  return `${new Intl.DateTimeFormat(L.locale, { day: "numeric", month: "short" }).format(d)} ${fmtTime(d)}`;
+}
+const fmtDate = (at) => {
+  const d = new Date(at);
+  return isNaN(d) ? "" : new Intl.DateTimeFormat(L.locale, { day: "numeric", month: "short", year: "numeric" }).format(d);
+};
 const fmtDay = (d) => new Intl.DateTimeFormat(L.locale, { day: "numeric", month: "long", year: "numeric" }).format(d);
 function ago(at) {
   const s = Math.max(0, (Date.now() - new Date(at).getTime()) / 1000);
@@ -366,17 +378,23 @@ async function api(path, opts) {
   if (!r.ok) throw Object.assign(new Error(j.error || tr(L.serverReplied, { status: r.status })), { status: r.status });
   return j;
 }
+function loginError(msg) {
+  $("#login-err").textContent = msg || "";
+  if (msg) $("#pw").setAttribute("aria-invalid", "true");
+  else $("#pw").removeAttribute("aria-invalid");
+}
 function showLogin(msg) {
   $("#app").hidden = true;
   $("#login").hidden = false;
-  $("#login-err").textContent = msg || "";
+  loginError(msg);
   $("#pw").focus();
 }
+$("#pw").addEventListener("input", () => loginError(""));
 $("#login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const btn = $("#login-btn");
-  $("#login-err").textContent = "";
-  if (!$("#pw").value) return void ($("#login-err").textContent = L.login.empty);
+  loginError("");
+  if (!$("#pw").value) return void (loginError(L.login.empty), $("#pw").focus());
   btn.disabled = true;
   btn.textContent = L.login.checking;
   try {
@@ -388,7 +406,8 @@ $("#login-form").addEventListener("submit", async (e) => {
     S.stV = S.chV = null;
     start();
   } catch (err) {
-    $("#login-err").textContent = err.message;
+    loginError(err.message);
+    $("#pw").select();
   } finally {
     btn.disabled = false;
     btn.textContent = L.login.submit;
@@ -445,11 +464,7 @@ window.addEventListener("hashchange", () => {
 function renderTitlebar() {
   const r = S.route;
   const p = r.server !== "hq" && r.server !== "dm" ? project(r.server) : null;
-  fill(
-    $("#tb-title"),
-    r.server === "dm" ? mark() : el("span", { class: "mini", "aria-hidden": "true" }, r.server === "hq" ? monogram(META.company) : slugMono(r.server)),
-    el("span", {}, r.server === "dm" ? L.directMessages : r.server === "hq" ? META.company : (p?.name ?? r.server)),
-  );
+  $("#tb-title").textContent = r.server === "dm" ? L.directMessages : r.server === "hq" ? META.company : (p?.name ?? r.server);
   fill($("#tb-status"), S.offline ? [el("span", { class: "dot" }), L.reconnecting] : null);
 }
 
@@ -727,7 +742,7 @@ function personRow(m, line, dim) {
     el(
       "span",
       { class: "mrow-text" },
-      el("span", { class: `mrow-name ${isOwner(m.key) ? "owner" : ""}` }, el("span", {}, m.name), agentTag(m.key)),
+      el("span", { class: `mrow-name ${isOwner(m.key) ? "owner" : ""}` }, el("span", {}, m.name), isOwner(m.key) ? agentTag(m.key) : null),
       line ?? (run ? el("span", { class: "mrow-act" }, icon("volume", "ico-12"), tr(L.workingOn, { p: run.project })) : null),
     ),
   );
@@ -749,7 +764,7 @@ function renderMembers() {
     const standby = all.filter((m) => statusOf(m) === "idle");
     fill(
       box,
-      group(L.mg.owner, 1, personRow(owner, el("span", { class: "mrow-act" }, L.status.online))),
+      group(L.mg.owner, 1, personRow(owner)),
       group(L.mg.working, working.length, working.map((m) => personRow(m))),
       group(L.mg.online, online.length, online.map((m) => personRow(m))),
       group(L.mg.standby, standby.length, standby.map((m) => personRow(m, null, true))),
@@ -786,7 +801,7 @@ function renderActiveNow(box) {
               el("span", { class: "an-text" }, el("b", {}, member(x.agent).name), el("span", {}, tr(L.workingOn, { p: x.project })), el("small", {}, x.since ? tr(L.forDur, { d: dur(Date.now() - new Date(x.since)) }) : "")),
             ),
           )
-        : el("div", { class: "an-quiet" }, el("b", {}, L.quiet), el("span", {}, L.quietText)),
+        : el("p", { class: "an-quiet" }, L.nobodyLive),
     ),
   );
 }
@@ -799,7 +814,7 @@ function profileSections(key) {
           "div",
           { class: "prof-sec" },
           el("h3", {}, L.workingNow),
-          el("p", {}, run.map((x) => tr(L.sinceWhen, { p: x.project, when: fmtWhen(x.since) })).join("\n")),
+          el("p", {}, run.map((x) => tr(L.sinceWhen, { p: x.project, when: fmtSince(x.since) })).join("\n")),
           el("a", { class: "btn grey", href: runHref("hq", run[0]) }, L.viewWorkLog),
         )
       : null,
@@ -830,23 +845,22 @@ function renderTopbar() {
   let extra = null;
   if (r.server === "dm") {
     if (r.view === "team") (lead = icon("users", "ico-20")), (title = L.ch.team), (extra = teamTabs());
-    else (lead = avatar(r.a, 24, true)), (title = member(r.a).name), (extra = agentTag(r.a));
+    else (lead = avatar(r.a, 24, true)), (title = member(r.a).name);
   } else if (r.view === "run") {
     const live = (S.st.running || []).some((x) => x.agent === r.a && x.file === r.b);
     lead = avatar(r.a, 24);
     title = member(r.a).name;
     extra = live ? el("span", { class: "live-tag" }, L.liveTag) : null;
-    topic = r.b ? (r.server === "hq" ? tr(L.topic.runIn, { p: fileProject(r.b), when: fmtWhen(fileTime(r.b)) }) : tr(L.topic.run, { when: fmtWhen(fileTime(r.b)) })) : "";
+    topic = r.b ? [r.server === "hq" ? fileProject(r.b) : null, fmtWhen(fileTime(r.b))].filter(Boolean).join(" · ") : "";
   } else if (r.server === "hq") {
-    if (r.view === "activity") (title = L.ch.activity), (topic = L.topic.activity);
-    else if (r.view === "overview") (lead = icon("grid", "ico-20")), (title = L.ch.overview), (topic = L.topic.overview);
+    if (r.view === "activity") title = L.ch.activity;
+    else if (r.view === "overview") (lead = icon("grid", "ico-20")), (title = L.ch.overview);
   } else {
-    if (r.view === "chat") (title = L.ch.chat), (topic = L.topic.chat);
-    else if (r.view === "board") (lead = icon("forum", "ico-20")), (title = L.ch.board), (topic = L.topic.board);
+    if (r.view === "chat") title = L.ch.chat;
+    else if (r.view === "board") (lead = icon("forum", "ico-20")), (title = L.ch.board);
   }
   fill($("#topbar-title"), lead, el("span", {}, title), extra);
   $("#topbar-topic").textContent = topic;
-  $("#topbar-topic").hidden = !!(r.server === "dm" && r.view === "team");
 }
 function teamTabs() {
   const all = S.st.members.length + 1;
@@ -880,6 +894,14 @@ function renderAll() {
 
 // ---------- channel views ----------
 const chEl = () => $("#channel");
+// Rows that land while a channel is open animate in once; everything present on the first paint stays still.
+const ARR = { key: null, ids: new Set(), ready: false };
+function arrived(id) {
+  if (ARR.key !== S.chKey) Object.assign(ARR, { key: S.chKey, ids: new Set(), ready: false });
+  const fresh = ARR.ready && !ARR.ids.has(id);
+  ARR.ids.add(id);
+  return fresh;
+}
 function keepScroll(build) {
   const old = chEl().querySelector(".scroller, .forum, .page, .team");
   const atBottom = !old || old.scrollHeight - old.scrollTop - old.clientHeight < 80;
@@ -888,6 +910,9 @@ function keepScroll(build) {
   const draft = ta?.value;
   const focused = ta && document.activeElement === ta;
   build();
+  if (S.enter) chEl().firstElementChild?.classList.add("enter"), (S.enter = false);
+  if (ARR.key !== S.chKey) Object.assign(ARR, { key: S.chKey, ids: new Set() });
+  ARR.ready = true;
   const sc = chEl().querySelector(".scroller");
   if (sc) sc.scrollTop = atBottom || S.firstPaint ? sc.scrollHeight : top;
   const li = chEl().querySelector(".forum, .page, .team");
@@ -900,8 +925,8 @@ function keepScroll(build) {
   }
   S.firstPaint = false;
 }
-const welcome = (lead, title, ...text) => el("div", { class: "welcome" }, lead, el("h2", {}, title), text.length ? el("p", {}, text) : null);
-const hashWelcome = (name, ...text) => welcome(el("span", { class: "welcome-ico" }, icon("hash")), tr(L.welcomeTo, { c: name }), ...text);
+const welcome = (lead, title, sub) => el("div", { class: "welcome" }, lead, el("h2", {}, title), sub ? el("span", { class: "handle" }, sub) : null);
+const hashWelcome = (name) => welcome(el("span", { class: "welcome-ico" }, icon("hash")), tr(L.welcomeTo, { c: name }));
 function dayRow(at, last) {
   const d = new Date(at);
   if (isNaN(d)) return [null, last];
@@ -921,18 +946,19 @@ const skeleton = () =>
     ].map((ws) => el("div", { class: "skel-row" }, el("i"), el("div", {}, ws.map((w) => el("i", { style: `width:${w}%` }))))),
   );
 // Discord's cozy message: a head row (avatar, name, tag, time), then follow-up rows that show the time on hover.
-function msgRow({ key, at, head, extra, body, cls = "" }) {
+function msgRow({ key, at, head, extra, body, cls = "", id }) {
   return el(
     "div",
-    { class: `msg ${head ? "head" : ""} ${cls}` },
+    { class: `msg ${head ? "head" : ""} ${cls} ${id != null && arrived(id) ? "arrive" : ""}` },
     head ? avatar(key, 32) : at ? stamp(at, "hover-time") : null,
-    head ? el("div", { class: "meta" }, who(key), isOwner(key) ? null : agentTag(key), stamp(at), extra || null) : null,
+    head ? el("div", { class: "meta" }, who(key), stamp(at), extra || null) : null,
     body,
   );
 }
 const sysRow = (ic, tone, at, ...content) => el("div", { class: "msg sys" }, el("span", { class: `sys-ico ${tone}` }, icon(ic, "ico-16")), el("span", {}, content), stamp(at));
 const newLine = () => el("div", { class: "new-line", role: "separator" }, el("span", {}, L.newTag));
-const noResults = () => el("p", { class: "empty" }, el("b", {}, tr(L.noResults, { q: S.q.trim() })), L.noResultsText);
+const noResults = () => el("p", { class: "empty" }, el("b", {}, tr(L.noResults, { q: S.q.trim() })));
+const emptyState = (title) => el("p", { class: "empty" }, el("b", {}, title));
 const GROUP_MS = 7 * 60_000;
 const CLIP = 139; // _edges.jsonl cuts text at 140 characters
 
@@ -952,7 +978,11 @@ function renderFeed(list, home) {
   let day = null;
   let marked = false;
   for (const e of list) {
-    if (!matches(e.text, member(e.from).name, e.to && member(e.to).name, e.project)) continue;
+    const id = `${e.at}|${e.from}|${e.to}|${String(e.text ?? "").slice(0, 48)}`;
+    if (!matches(e.text, member(e.from).name, e.to && member(e.to).name, e.project)) {
+      arrived(id);
+      continue;
+    }
     const [dv, nd] = dayRow(e.at, day);
     day = nd;
     if (dv) out.push(dv), (prev = null);
@@ -965,6 +995,7 @@ function renderFeed(list, home) {
         key: e.from,
         at: e.at,
         head,
+        id,
         extra: home && e.project ? el("span", { class: "where" }, el("a", { href: project(e.project) ? href(e.project, "chat") : "#/hq" }, `#${e.project}`)) : null,
         body: el("div", { class: "txt" }, e.to ? [mention(e.to, e.kind === "wake"), " "] : null, el("span", { html: md(stripSelf(e.from, raw)) }), raw.length >= CLIP ? el("span", { class: "clip", title: L.clipped }, "…") : null),
       }),
@@ -982,13 +1013,13 @@ function viewFeed(data, slug) {
       el(
         "div",
         { class: "scroller" },
-        S.q ? null : hashWelcome(name, slug ? tr(L.feedText.chat, { p: slug }) : L.feedText.activity),
-        rows.length ? rows : S.q ? noResults() : el("p", { class: "empty" }, el("b", {}, L.noMessages), L.noMessagesText),
+        S.q ? null : hashWelcome(name),
+        rows.length ? rows : S.q ? noResults() : emptyState(L.noMessages),
       ),
       el(
         "div",
         { class: "foot" },
-        el("div", { class: "composer locked" }, icon("lock", "ico-14"), el("span", {}, L.readOnly, " ", el("a", { href: "#/dm" }, L.readOnlyLink))),
+        el("div", { class: "composer locked" }, icon("lock", "ico-14"), el("span", {}, L.readOnly), el("span", { class: "sep", "aria-hidden": "true" }, "·"), el("a", { href: "#/dm" }, L.readOnlyLink)),
         el("div", { class: "typing", "aria-live": "polite" }, typingLine(slug ? liveIn(slug) : S.st?.running || [])),
       ),
     ),
@@ -1011,8 +1042,7 @@ function post(t, slug) {
   return el(
     "article",
     { class: "post" },
-    el("div", { class: "post-tags" }, el("span", { class: "ftag" }, el("span", { class: "sq", style: `--c:${tagColor(t.status)}` }), L.groups[t.status] ?? t.status), el("span", { class: "post-id" }, `#${t.id}`)),
-    el("h3", { class: "post-title" }, t.title),
+    el("h3", { class: "post-title" }, el("span", { class: "post-id" }, `#${t.id}`), t.title),
     t.note && !done ? el("p", { class: "post-note", title: t.note }, t.note) : null,
     el(
       "div",
@@ -1066,8 +1096,8 @@ function viewBoard(d) {
       el(
         "div",
         { class: "forum" },
-        d.tasks.length ? el("div", { class: "forum-tags" }, el("span", {}, L.tagsLabel), order.map((k) => chip(k, L.groups[k] ?? k, by[k].length))) : null,
-        groups.length ? groups : d.tasks.length ? (S.q ? noResults() : el("p", { class: "empty" }, L.noMatch)) : el("p", { class: "empty" }, el("b", {}, L.emptyBoard), L.emptyBoardText),
+        d.tasks.length ? el("div", { class: "forum-tags", role: "group", "aria-label": L.filterTasks }, order.map((k) => chip(k, L.groups[k] ?? k, by[k].length))) : null,
+        groups.length ? groups : d.tasks.length ? (S.q ? noResults() : emptyState(L.noMatch)) : emptyState(L.emptyBoard),
       ),
     ),
   );
@@ -1083,13 +1113,11 @@ function viewOverview() {
       el(
         "div",
         { class: "page" },
-        el("h2", { class: "page-title" }, L.overviewTitle),
-        el("p", { class: "page-sub" }, L.topic.overview),
         ps.length
           ? el(
               "table",
               { class: "table" },
-              el("thead", {}, el("tr", {}, el("th", {}, T.project), el("th", { class: "r" }, T.done), el("th", { class: "r" }, T.blocked), el("th", { class: "r hide-sm" }, T.queued), el("th", {}, T.working), el("th", { class: "hide-sm" }, T.created))),
+              el("thead", {}, el("tr", {}, el("th", {}, `${L.activeProjects} — ${ps.length}`), el("th", { class: "r" }, T.done), el("th", { class: "r" }, T.blocked), el("th", { class: "r hide-sm" }, T.queued), el("th", {}, T.working), el("th", { class: "hide-sm" }, T.created))),
               el(
                 "tbody",
                 {},
@@ -1104,15 +1132,15 @@ function viewOverview() {
                     el("td", { class: "r num" }, `${c.done || 0}/${total}`),
                     el("td", { class: "r" }, c.blocked ? el("span", { class: "badge" }, c.blocked) : el("span", { class: "zero num" }, 0)),
                     el("td", { class: `r hide-sm num ${c.todo ? "" : "zero"}` }, c.todo || 0),
-                    el("td", {}, workers.length ? el("span", { class: "stack" }, workers.map((w) => el("span", { "data-key": w.agent, title: member(w.agent).name }, avatar(w.agent, 24)))) : el("span", { class: "zero" }, L.nobody)),
-                    el("td", { class: "hide-sm zero" }, p.created ? fmtWhen(p.created) : ""),
+                    el("td", {}, workers.length ? el("span", { class: "stack" }, workers.map((w) => el("span", { "data-key": w.agent, title: member(w.agent).name }, avatar(w.agent, 24)))) : el("span", { class: "zero", "aria-label": L.nobody }, "—")),
+                    el("td", { class: "hide-sm when num" }, p.created ? fmtDate(p.created) : ""),
                   );
                 }),
               ),
             )
           : S.q
             ? noResults()
-            : el("p", { class: "empty" }, el("b", {}, L.noProjects), L.noProjectsText),
+            : emptyState(L.noProjects),
       ),
     ),
   );
@@ -1140,7 +1168,7 @@ function viewTeam() {
         },
       },
       avatar(m.key, 32, true),
-      el("span", { class: "frow-text" }, el("span", { class: "frow-name" }, m.name, agentTag(m.key)), el("span", { class: "frow-sub" }, sub)),
+      el("span", { class: "frow-text" }, el("span", { class: "frow-name" }, m.name, isOwner(m.key) ? agentTag(m.key) : null), el("span", { class: "frow-sub" }, sub)),
       el(
         "span",
         { class: "frow-actions" },
@@ -1155,15 +1183,15 @@ function viewTeam() {
       el(
         "div",
         { class: "team" },
-        el("h2", { class: "team-head" }, `${S.tab === "working" ? L.tabs.working : L.tabs.allMembers} — ${list.length}`),
-        rows.length ? rows : S.q ? noResults() : el("div", { class: "empty" }, el("b", {}, L.quiet), L.quietText),
+        el("h2", { class: "sec-label" }, `${S.tab === "working" ? L.tabs.working : L.tabs.allMembers} — ${list.length}`),
+        rows.length ? rows : S.q ? noResults() : emptyState(L.nobodyLive),
       ),
     ),
   );
 }
 
 // ---------- run log ----------
-function toolRow(item, idx, running, head, agent) {
+function toolRow(item, idx, running, head, agent, opening = false) {
   const key = `${S.chKey}#${idx}`;
   const open = S.open.has(key);
   const pending = running && item.out == null;
@@ -1172,6 +1200,7 @@ function toolRow(item, idx, running, head, agent) {
     key: agent,
     head,
     cls: "tool-row",
+    id: `t${idx}`,
     body: [
       el(
         "button",
@@ -1180,8 +1209,9 @@ function toolRow(item, idx, running, head, agent) {
           type: "button",
           "aria-expanded": open ? "true" : "false",
           onclick: () => {
-            S.open.has(key) ? S.open.delete(key) : S.open.add(key);
-            wrap.replaceWith(toolRow(item, idx, running, head, agent));
+            const opened = !S.open.has(key);
+            opened ? S.open.add(key) : S.open.delete(key);
+            wrap.replaceWith(toolRow(item, idx, running, head, agent, opened));
           },
         },
         icon("chevR", "ico-12 chev"),
@@ -1192,7 +1222,7 @@ function toolRow(item, idx, running, head, agent) {
       open
         ? el(
             "div",
-            { class: "tool-detail" },
+            { class: `tool-detail ${opening ? "enter" : ""}` },
             el("h4", {}, L.input),
             el("pre", {}, item.input),
             el("h4", {}, item.err ? L.error : L.output),
@@ -1214,7 +1244,8 @@ function viewRun(d) {
     if (it.at) lastAt = it.at;
     if (S.q) {
       // While searching, only the agent's text and tool calls that match are shown, each with its own head.
-      if (it.t === "text" && matches(it.text)) out.push(msgRow({ key: agent, at: lastAt, head: true, body: el("div", { class: "txt", html: md(it.text) }) }));
+      arrived(`t${idx}`);
+      if (it.t === "text" && matches(it.text)) out.push(msgRow({ key: agent, at: lastAt, head: true, id: `t${idx}`, body: el("div", { class: "txt", html: md(it.text) }) }));
       else if (it.t === "tool" && matches(it.name, it.sum, it.input, it.out)) out.push(toolRow(it, idx, d.running, true, agent));
       return;
     }
@@ -1234,7 +1265,7 @@ function viewRun(d) {
       );
       open = false;
     } else if (it.t === "text") {
-      out.push(msgRow({ key: agent, at: lastAt, head: !open, body: el("div", { class: "txt", html: md(it.text) }) }));
+      out.push(msgRow({ key: agent, at: lastAt, head: !open, id: `t${idx}`, body: el("div", { class: "txt", html: md(it.text) }) }));
       open = true;
     } else if (it.t === "tool") {
       out.push(toolRow(it, idx, d.running, !open, agent));
@@ -1253,7 +1284,7 @@ function viewRun(d) {
   keepScroll(() =>
     fill(
       chEl(),
-      el("div", { class: "scroller" }, S.q ? null : welcome(avatar(agent, 64), tr(L.workLogOf, { name: m.name }), L.workLogText), out.length ? out : S.q ? noResults() : el("p", { class: "empty" }, el("b", {}, L.runStarted), L.runStartedText)),
+      el("div", { class: "scroller" }, S.q ? null : welcome(avatar(agent, 64), tr(L.workLogOf, { name: m.name })), out.length ? out : S.q ? noResults() : emptyState(L.runStarted)),
       el(
         "div",
         { class: "foot" },
@@ -1282,7 +1313,12 @@ function viewDM(d, key) {
   let day = null;
   let marked = false;
   for (const e of [...msgs, ...pend.map((p) => ({ ...p, pending: true }))]) {
-    if (!matches(e.text)) continue;
+    // The owner's own message keeps one identity from "sending" to "sent", so it animates once.
+    const id = isOwner(e.from) ? `own|${e.text}` : `${e.at}|${e.from}|${String(e.text).slice(0, 48)}`;
+    if (!matches(e.text)) {
+      arrived(id);
+      continue;
+    }
     const [dv, nd] = dayRow(e.at, day);
     day = nd;
     if (dv) out.push(dv), (prev = null);
@@ -1294,7 +1330,7 @@ function viewDM(d, key) {
     if (!marked && !S.q && S.newSince && !isOwner(e.from) && e.at > S.newSince) out.push(newLine()), (marked = true), (prev = null);
     const t = new Date(e.at).getTime();
     const head = !(prev && prev.from === e.from && t - prev.t < GROUP_MS);
-    out.push(msgRow({ key: e.from, at: e.at, head, cls: e.pending ? "partial" : "", body: el("div", { class: "txt", html: md(e.text) }) }));
+    out.push(msgRow({ key: e.from, at: e.at, head, id, cls: e.pending ? "partial" : "", body: el("div", { class: "txt", html: md(e.text) }) }));
     prev = { from: e.from, t };
   }
   const note = !d.canChat
@@ -1336,7 +1372,7 @@ function viewDM(d, key) {
       el(
         "div",
         { class: "scroller" },
-        S.q ? null : welcome(avatar(key, 80), m.name, el("span", { class: "handle" }, m.key), el("br"), L.dmStartA, el("b", {}, m.name), L.dmStartB),
+        S.q ? null : welcome(avatar(key, 80), m.name, m.key),
         out.length ? out : S.q ? noResults() : null,
       ),
       el(
@@ -1414,13 +1450,14 @@ async function loadChannel() {
       S.chV = null;
       S.ch = null;
       S.firstPaint = true;
+      S.enter = true;
       const sk = seenKeyOfRoute();
       S.newSince = sk ? seenAt(sk) : null;
       fill(chEl(), skeleton());
     }
     if (!ep) {
       if (localView()) paintChannel();
-      else fill(chEl(), el("p", { class: "empty" }, el("b", {}, L.channelNotFound), L.channelNotFoundText));
+      else fill(chEl(), emptyState(L.channelNotFound));
       return;
     }
     const j = await api(`${ep}${ep.includes("?") ? "&" : "?"}v=${encodeURIComponent(S.chV || "")}`);
@@ -1481,10 +1518,15 @@ function openPop(key, anchor) {
     ),
   );
   pop.hidden = false;
+  pop.style.animation = "none";
+  void pop.offsetWidth;
+  pop.style.animation = "";
   const r = anchor.getBoundingClientRect();
   const w = 290;
   const h = pop.offsetHeight;
-  let left = r.left < window.innerWidth / 2 ? r.right + 10 : r.left - w - 10;
+  const right = r.left < window.innerWidth / 2;
+  pop.style.setProperty("--ox", right ? "left" : "right");
+  let left = right ? r.right + 10 : r.left - w - 10;
   left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
   pop.style.left = `${left}px`;
   pop.style.top = `${Math.max(8, Math.min(r.top, window.innerHeight - h - 8))}px`;
@@ -1526,6 +1568,7 @@ function clearSearch() {
 }
 function searchIcon() {
   const box = $("#search");
+  box.classList.toggle("has-q", !!S.q);
   box.querySelector("button")?.remove();
   box.querySelector(".ico")?.remove();
   box.append(S.q ? el("button", { type: "button", "aria-label": L.clearSearch, title: L.clearSearch, onclick: clearSearch }, icon("x", "ico-14")) : icon("search", "ico-14"));

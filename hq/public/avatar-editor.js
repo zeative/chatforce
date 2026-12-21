@@ -57,12 +57,11 @@ function paintEditor() {
     back,
     el(
       "div",
-      { class: "modal ae", role: "dialog", "aria-modal": "true", "aria-labelledby": "ae-title", "aria-describedby": "ae-sub" },
+      { class: "modal ae", role: "dialog", "aria-modal": "true", "aria-labelledby": "ae-title" },
       el(
         "header",
         { class: "modal-head" },
-        el("h2", { id: "ae-title" }, L.av.edit),
-        el("p", { id: "ae-sub" }, tr(L.av.sub, { name: m.name })),
+        el("h2", { id: "ae-title" }, tr(L.av.editFor, { name: m.name })),
         el("button", { class: "icon-btn modal-x", type: "button", "aria-label": L.av.close, title: L.av.close, onclick: closeAvatarEditor }, icon("x", "ico-20")),
       ),
       el(
@@ -118,13 +117,8 @@ function previewCard() {
       el("p", { class: "ae-handle" }, m.key),
       el(
         "div",
-        { class: "ae-small" },
-        el("span", {}, L.av.small),
-        el(
-          "span",
-          { class: "ae-small-row", "aria-hidden": "true" },
-          [40, 32, 24, 16].map((s) => el("span", { class: `av av-${s}`, style: `--hue:${look.bg}` }, face(ED.key, look))),
-        ),
+        { class: "ae-small", "aria-hidden": "true" },
+        el("span", { class: "ae-small-row" }, [40, 32, 24, 16].map((s) => el("span", { class: `av av-${s}`, style: `--hue:${look.bg}` }, face(ED.key, look)))),
       ),
     ),
   ];

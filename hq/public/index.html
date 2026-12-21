@@ -16,10 +16,9 @@
 <div id="login" class="login" hidden>
   <form class="login-card" id="login-form" novalidate>
     <p class="login-mark"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#cf-mark"/></svg><span id="login-brand">Chatforce</span></p>
-    <h1 id="login-title">Welcome back</h1>
-    <p class="login-sub" id="login-sub">Your agent team is at work.</p>
-    <label for="pw"><span id="pw-label">Password</span> <i aria-hidden="true">*</i></label>
-    <input id="pw" type="password" autocomplete="current-password" required>
+    <h1 id="login-title">Log in</h1>
+    <label for="pw" id="pw-label">Password</label>
+    <input id="pw" type="password" autocomplete="current-password" required aria-describedby="login-err">
     <p class="login-err" id="login-err" role="alert"></p>
     <button type="submit" id="login-btn">Log in</button>
   </form>
@@ -27,6 +26,7 @@
 
 <div id="app" class="app" hidden>
   <header class="titlebar">
+    <p class="tb-brand" id="tb-brand"></p>
     <p class="tb-title" id="tb-title"></p>
     <p class="tb-right" id="tb-status" role="status"></p>
   </header>
