@@ -63,6 +63,9 @@ const ICONS = {
   pin: '<path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
   pinOff: '<path d="M12 17v5M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89M2 2l20 20M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11"/>',
   volumeX: '<path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6a1.4 1.4 0 0 1-1 .4H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5zM22 9l-6 6M16 9l6 6"/>',
+  mic: '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/>',
+  music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+  imagePlus: '<path d="M16 5h6M19 2v6M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/><circle cx="9" cy="9" r="2"/>',
   idCard: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M16 10h2M16 14h2M6.17 15a3 3 0 0 1 5.66 0"/><circle cx="9" cy="11" r="2"/>',
 };
 function icon(name, cls = "") {
@@ -144,7 +147,8 @@ const member = (key) =>
   isOwner(key) ? { key: "owner", name: META.owner, role: L.ownerRole, agent: false } : (S.st?.members.find((m) => m.key === key) ?? { key, name: key, role: "", agent: false });
 const runningOf = (key) => (S.st?.running || []).filter((r) => r.agent === key);
 function statusOf(m) {
-  if (isOwner(m.key) || m.key === "manager") return "online";
+  if (m.key === "manager") return { busy: "working", down: "idle" }[S.st?.commands?.manager?.state] ?? "online";
+  if (isOwner(m.key)) return "online";
   if (runningOf(m.key).length) return "working";
   return "idle";
 }
@@ -161,6 +165,12 @@ function markSeen(k, at) {
 }
 const feedKey = (project) => (project ? `f:${project}` : "f:all");
 const dmKey = (key) => `d:${key}`;
+// #commands: the owner's line to the Manager, the same conversation as the Manager's channel on Discord.
+const CMD = "c:commands";
+const CMD_HREF = "#/commands";
+// The Manager's session (busy, idle or down). The open #commands view holds the newest copy, so its rows and the line
+// under its composer never disagree.
+const managerNow = () => (S.route?.view === "commands" && S.ch?.manager) || S.st?.commands?.manager || null;
 const act = () => S.st?.activity ?? { all: null, projects: {}, dms: {} };
 // On the very first visit everything counts as read, so the owner isn't greeted by a wall of unread markers.
 function initSeen() {
@@ -216,6 +226,7 @@ function ago(at) {
 }
 const fileTime = (f) => String(f).slice(0, String(f).indexOf("__")).replace(/T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z/, "T$1:$2:$3.$4Z");
 const fileProject = (f) => String(f).split("__")[1]?.replace(/\.jsonl$/, "") ?? "";
+const fmtClock = (sec) => `${Math.floor(sec / 60)}:${String(Math.round(sec) % 60).padStart(2, "0")}`;
 function dur(ms) {
   const s = Math.round(ms / 1000);
   if (s < 60) return tr(L.dur.s, { s });
@@ -367,7 +378,9 @@ function paintMe() {
   fill(me, face("owner"), el("span", { class: "st online" }));
 }
 const agentTag = (key) => (isOwner(key) ? icon("crown", "ico-14 crown") : el("span", { class: "tag-agent" }, L.agentTag));
-const who = (key) => el("span", { class: `who ${isOwner(key) ? "owner" : ""}`, "data-key": key, role: "button", tabindex: "0" }, member(key).name);
+// `name` is for someone outside the team (a bot or person in the Manager's Discord channel): shown, never clickable.
+const who = (key, name) =>
+  name != null ? el("span", { class: "who ext" }, name) : el("span", { class: `who ${isOwner(key) ? "owner" : ""}`, "data-key": key, role: "button", tabindex: "0" }, member(key).name);
 const mention = (key, wake) =>
   el("span", { class: "mention", "data-key": key, role: "button", tabindex: "0", "data-tip": wake ? tr(L.wokeUp, { name: member(key).name }) : null }, wake ? icon("zap", "ico-12") : null, `@${member(key).name}`);
 
@@ -427,7 +440,7 @@ $("#logout").addEventListener("click", async () => {
 
 // ---------- routing ----------
 // #/hq, #/hq/logs, #/hq/overview, #/hq/run/<agent>/<file> · #/p/<slug>, #/p/<slug>/tasks, #/p/<slug>/logs,
-// #/p/<slug>/run/<agent>/<file> · #/team · #/dm/<key>
+// #/p/<slug>/run/<agent>/<file> · #/team · #/dm/<key> · #/commands
 function parseRoute() {
   const p = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
   // A message's link is its conversation's plus its id: #/p/slug/chat/<id>, #/hq/activity/<id>, #/dm/key/<id>.
@@ -436,6 +449,7 @@ function parseRoute() {
     return { server: p[1], view, a: p[3], b: p[4], m: view === "chat" ? p[3] : undefined };
   }
   if (p[0] === "team") return { server: "dm", view: "team" };
+  if (p[0] === "commands") return { server: "hq", view: "commands", m: p[1] };
   if (p[0] === "dm") return { server: "dm", view: p[1] ? "dm" : "team", a: p[1], m: p[2] };
   if (p[0] === "home") {
     // links from the first HQ version
@@ -449,7 +463,7 @@ function parseRoute() {
 function href(server, view, a, b) {
   if (server === "dm") return view === "dm" && a ? `#/dm/${encodeURIComponent(a)}` : "#/team";
   const rest = [view === "board" ? "tasks" : view, a, b].filter(Boolean).map(encodeURIComponent).join("/");
-  if (server === "hq") return view === "activity" ? "#/hq" : `#/hq/${rest}`;
+  if (server === "hq") return view === "activity" ? "#/hq" : view === "commands" ? "#/commands" : `#/hq/${rest}`;
   return view === "chat" ? `#/p/${encodeURIComponent(server)}` : `#/p/${encodeURIComponent(server)}/${rest}`;
 }
 const runHref = (server, x) => href(server === "dm" ? "hq" : server, "run", x.agent, x.file);
@@ -608,7 +622,8 @@ function renderSidebar() {
       { class: "top-items" },
       chLink(href("hq", "overview"), icon("grid", "ico-18"), L.ch.overview, { on: r.server === "hq" && r.view === "overview" }),
       chLink(href("dm", "team"), icon("users", "ico-18"), L.ch.team, { on: r.server === "dm" && r.view === "team" }),
-      withActs(chLink("#/hq", icon("hash", "ico-18"), L.ch.activity, { on: r.server === "hq" && r.view !== "overview" && !watching(elsewhere), unread: isUnread("f:all", act().all), chan: "hq" }), [actLink(href("hq", "logs"), "thread", L.act.logs)]),
+      S.st.commands ? chLink(CMD_HREF, icon("hash", "ico-18"), L.ch.commands, { on: r.server === "hq" && r.view === "commands", unread: isUnread(CMD, act().commands), title: L.commands.tip, chan: "commands" }) : null,
+      withActs(chLink("#/hq", icon("hash", "ico-18"), L.ch.activity, { on: r.server === "hq" && r.view !== "overview" && r.view !== "commands" && !watching(elsewhere), unread: isUnread("f:all", act().all), chan: "hq" }), [actLink(href("hq", "logs"), "thread", L.act.logs)]),
       elsewhere.map((x) => voiceUser("hq", x)),
     ),
     ps.length
@@ -638,6 +653,7 @@ function closeMenu() {
 function markAllRead() {
   const a = act();
   markSeen("f:all", a.all);
+  if (a.commands) markSeen(CMD, a.commands);
   for (const [p, at] of Object.entries(a.projects || {})) markSeen(feedKey(p), at);
   for (const [k, at] of Object.entries(a.dms || {})) markSeen(dmKey(k), at);
   renderSidebar();
@@ -771,6 +787,9 @@ function renderTopbar() {
     title = r.view === "team" ? [icon("users", "ico-20"), el("span", {}, L.ch.team)] : [avatar(r.a, 24, true), el("span", {}, member(r.a).name)];
   } else if (r.view === "overview") {
     title = [icon("grid", "ico-20"), el("span", {}, L.ch.overview)];
+  } else if (r.view === "commands") {
+    title = [icon("hash", "ico-20"), el("span", {}, L.ch.commands)];
+    topic = L.commands.topic;
   } else if (r.view === "run") {
     // A work log opens like a Discord thread: its channel, then the thread.
     const live = (S.st.running || []).some((x) => x.agent === r.a && x.file === r.b);
@@ -819,6 +838,7 @@ function jumpItems() {
   const hashIco = () => icon("hash", "ico-18");
   if (J.mode?.forward)
     return [
+      S.st.commands ? { kind: "channel", to: CMD_HREF, draft: CMD, name: L.ch.commands, sub: L.commands.sub, lead: hashIco } : null,
       { kind: "channel", to: "#/hq", draft: chanKey(null), name: L.ch.activity, sub: META.company, lead: hashIco },
       ...activeProjects().map((p) => ({ kind: "channel", to: href(p.slug, "chat"), draft: chanKey(p.slug), name: p.slug, sub: p.name, lead: hashIco })),
       ...dmMembers()
@@ -828,12 +848,13 @@ function jumpItems() {
   const items = [
     { kind: "place", to: href("hq", "overview"), name: L.ch.overview, lead: () => icon("grid", "ico-18") },
     { kind: "place", to: href("dm", "team"), name: L.ch.team, lead: () => icon("users", "ico-18") },
+    S.st.commands ? { kind: "channel", to: CMD_HREF, name: L.ch.commands, sub: L.commands.sub, lead: hashIco } : null,
     { kind: "channel", to: "#/hq", name: L.ch.activity, sub: META.company, lead: hashIco },
     ...activeProjects().map((p) => ({ kind: "channel", to: href(p.slug, "chat"), name: p.slug, sub: p.name, lead: hashIco })),
     ...(S.st.running || []).map((x) => ({ kind: "person", to: runHref(project(x.project) ? x.project : "hq", x), name: member(x.agent).name, sub: tr(L.jump.liveIn, { p: x.project }), live: true, lead: () => avatar(x.agent, 20) })),
     ...dmMembers().map((m) => ({ kind: "person", to: href("dm", "dm", m.key), name: m.name, lead: () => avatar(m.key, 20, true) })),
   ];
-  return items;
+  return items.filter(Boolean);
 }
 function jumpScore(it, q) {
   const n = it.name.toLowerCase();
@@ -1079,16 +1100,16 @@ const skeleton = () =>
 // A reply starts with what it answers (`ref`) above the head. `data` (who sent it, what it says, whether it can be
 // answered) feeds the hover toolbar and the right-click menu.
 const MSGDATA = new WeakMap();
-function msgRow({ key, at, head, extra, body, cls = "", id, fresh, ref, data }) {
+function msgRow({ key, at, head, extra, body, cls = "", id, fresh, ref, data, name, ext }) {
   const full = head || !!ref;
   const n = el(
     "div",
     { class: `msg ${full ? "head" : ""} ${ref ? "has-ref" : ""} ${cls} ${(fresh ?? (id != null && arrived(id))) ? "arrive" : ""}` },
     ref || null,
     full ? avatar(key, 32) : at ? stamp(at, "hover-time") : null,
-    full ? el("div", { class: "meta" }, who(key), stamp(at), extra || null) : null,
+    full ? el("div", { class: "meta" }, who(key, name), stamp(at), extra || null) : null,
     body,
-    data?.sid ? reactBar(data.sid) : null,
+    data?.sid || ext?.length ? reactBar(data?.sid, ext) : null,
   );
   if (data) MSGDATA.set(n, { key, at, ...data });
   return n;
@@ -1134,12 +1155,20 @@ function liveLine(runs) {
 // The live line of a channel or a direct message, also repainted on its own when the team's state changes.
 function liveFor(spec) {
   const [kind, k] = spec.split(":");
+  if (kind === "mgr") {
+    const mg = managerNow();
+    return mg?.state === "busy" ? [typingDots(), el("b", {}, member("manager").name), el("span", { class: "sep-dot", "aria-hidden": "true" }, "·"), shimmer(L.live.working), mg.since ? elapsed(mg.since) : null] : null;
+  }
   if (kind === "feed") return liveLine(k ? liveIn(k) : S.st?.running || []);
   const run = runningOf(k)[0];
   return run ? [liveLine([run]), el("a", { href: runHref("hq", run) }, L.viewWorkLog)] : null;
 }
 const liveSig = (spec) => {
   const [kind, k] = spec.split(":");
+  if (kind === "mgr") {
+    const mg = managerNow();
+    return mg?.state === "busy" ? `busy|${mg.since}` : "";
+  }
   const runs = kind === "feed" ? (k ? liveIn(k) : S.st?.running || []) : runningOf(k).slice(0, 1);
   return runs.map((x) => `${x.agent}|${x.file}|${stepPhrase(x.step)}`).join(",");
 };
@@ -1162,8 +1191,19 @@ function paintLive() {
 
 // A file attached to a channel message: an image shows inline, anything else is a download.
 const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
+const AUDIO = /\.(ogg|oga|opus|mp3|m4a|wav)$/i;
+const VIDEO = /\.(mp4|webm|mov)$/i;
 function attachment(e) {
   const url = `/api/file/${encodeURIComponent(e.file)}`;
+  // A voice message or any other sound plays in place, as in Discord.
+  if (AUDIO.test(e.file))
+    return el(
+      "div",
+      { class: "attach-audio" },
+      el("span", { class: "aa-head" }, icon(/^voice-message/.test(e.name || "") ? "mic" : "music", "ico-16"), el("span", {}, /^voice-message/.test(e.name || "") ? L.commands.voice : e.name || e.file), e.dur ? el("span", { class: "aa-dur" }, fmtClock(e.dur)) : null),
+      el("audio", { controls: true, preload: "none", src: url }),
+    );
+  if (VIDEO.test(e.file)) return el("video", { class: "attach-video", controls: true, preload: "metadata", src: url });
   if (!IMAGE.test(e.file)) return el("a", { class: "attach-file", href: url, download: e.name || "" }, icon("file", "ico-20"), el("span", {}, e.name || e.file));
   const img = el("img", { src: url, alt: e.name || "", loading: "lazy", decoding: "async" });
   // An image that loads late grows the channel; stay at the bottom if that is where the reader was.
@@ -1344,6 +1384,178 @@ function viewFeed(data, slug) {
   );
   const last = [...data].reverse().find((x) => !isOwner(x.from))?.at;
   if (!document.hidden && S.holdUnread !== S.chKey && markSeen(feedKey(slug), last)) renderSidebar();
+}
+
+// ---------- #commands: the Manager's channel ----------
+// The same conversation as the Manager's channel on Discord, mirrored both ways by the bridge: what the owner writes
+// there, on WhatsApp or here, the Manager's answers, and what the team posts there. Everything written here goes to
+// the Manager, so there is no @mention list; a reply quotes the message it answers on Discord too.
+const VIA = { discord: "Discord", wa: "WhatsApp" };
+function jumpToCid(id) {
+  const hit = chEl().querySelector(`.msg[data-cid="${CSS.escape(String(id))}"]`);
+  if (!hit) return toast(L.commands.tooOld, "x");
+  hit.scrollIntoView({ block: "center", behavior: RM.matches ? "auto" : "smooth" });
+  hit.classList.remove("flash");
+  void hit.offsetWidth;
+  hit.classList.add("flash");
+}
+function cmdRef(r) {
+  const name = r.from ? member(r.from).name : (r.name ?? null);
+  const text = r.text || (r.att ? L.commands.kind[r.att] : name ? "" : L.commands.deleted);
+  const go = () => r.id && jumpToCid(r.id);
+  return el(
+    "div",
+    {
+      class: `reply-ref ${r.text ? "" : "quiet"}`,
+      role: "button",
+      tabindex: "0",
+      "data-tip": L.jumpToReply,
+      onclick: (e) => !e.target.closest(".av") && go(),
+      onkeydown: (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), go()),
+    },
+    name ? avatar(r.from ?? "system", 16) : null,
+    name ? el("span", { class: "rr-name" }, `@${name}`) : null,
+    el("span", { class: "rr-text" }, text),
+    !r.text && r.att ? icon(r.att === "audio" ? "mic" : r.att === "image" ? "imagePlus" : "file", "ico-14 rr-ico") : null,
+  );
+}
+function cmdFile(f) {
+  if (f.url) return el("span", { class: "attach-img" }, el("img", { src: f.url, alt: f.name }));
+  if (!f.file) return el("span", { class: "attach-file gone", "data-tip": L.commands.fileGone }, icon("file", "ico-20"), el("span", {}, f.name));
+  return attachment(f);
+}
+function renderCommands(list) {
+  const out = [];
+  let prev = null;
+  let day = null;
+  let marked = false;
+  for (const e of list) {
+    const own = isOwner(e.from);
+    const sys = e.from === "system";
+    const name = sys ? (e.name ?? "?") : undefined;
+    // The owner's message from here keeps one identity from "sending" to "sent", so it animates once.
+    const id = own && e.via === "hq" ? `own|${e.text}|${e.files?.length ?? 0}` : `c|${e.id}`;
+    if (!matches(e.text, name ?? member(e.from).name, ...(e.files ?? []).map((f) => f.name))) {
+      arrived(id);
+      continue;
+    }
+    const [dv, nd] = dayRow(e.at, day);
+    day = nd;
+    if (dv) out.push(dv), (prev = null);
+    if (!marked && isNew(e) && !own) out.push(newLine()), (marked = true), (prev = null);
+    const t = new Date(e.at).getTime();
+    const head = !!e.reply || !(prev && prev.from === e.from && prev.name === name && prev.via === e.via && t - prev.t < GROUP_MS);
+    const fresh = arrived(id);
+    // A new answer settles in word by word, as everywhere else in HQ.
+    const typed = !own && !sys && !!e.text && !e.pending && ((fresh && !S.firstPaint) || revealing(id));
+    const via = own && VIA[e.via] ? el("span", { class: "via", "data-tip": tr(L.commands.viaTip, { where: VIA[e.via] }) }, VIA[e.via]) : null;
+    const row = msgRow({
+      key: sys ? "system" : e.from,
+      name,
+      at: e.at,
+      head,
+      fresh,
+      ref: e.reply ? cmdRef(e.reply) : null,
+      cls: `${e.pending ? "partial" : ""} ${fresh && S.thinking.has(e.from) ? "calm" : ""}`,
+      extra: via,
+      body: [
+        typed
+          ? streamed(id, e.text, { fresh })
+          : e.text
+            ? el("div", { class: "txt" }, el("span", { html: md(e.text) }), e.edited ? el("span", { class: "edited" }, ` ${L.commands.edited}`) : null)
+            : null,
+        (e.files ?? []).map(cmdFile),
+        e.local ? el("p", { class: "msg-note" }, icon("x", "ico-14"), L.commands.notSent) : null,
+      ],
+      data: e.pending ? null : { text: e.text, canReply: true, sid: sidOf(`c|${e.id}`), conv: CMD, cid: e.id, ...(name ? { name } : {}) },
+      ext: e.reacts,
+    });
+    if (e.id) row.dataset.cid = e.id;
+    out.push(row);
+    prev = { from: e.from, name, via: e.via, t };
+  }
+  return out;
+}
+// The Manager "thinks" after the owner's latest message until an answer comes, while its session sits idle. Once it
+// starts working, the line under the composer says so instead.
+function managerAwaited(all) {
+  const mine = [...all].reverse().find((x) => isOwner(x.from) && !x.pending);
+  if (!mine || managerNow()?.state !== "idle") return [];
+  const left = Date.parse(mine.at) + THINK_MS - Date.now();
+  if (!(left > 0) || all.some((x) => !isOwner(x.from) && x.at > mine.at)) return [];
+  S.thinkFor = mine.at;
+  clearTimeout(S.thinkTimer);
+  S.thinkTimer = setTimeout(() => paintChannel(), left + 50);
+  return ["manager"];
+}
+async function sendCommands(typed, ta, reply, imgs = []) {
+  S.newSince = null;
+  const quoted = reply ? { id: reply.cid ?? "", from: isOwner(reply.key) ? "owner" : reply.key === "system" ? null : reply.key, ...(reply.name ? { name: reply.name } : {}), text: snippet(reply.text) } : null;
+  const p = { from: "owner", via: "hq", text: typed, at: new Date().toISOString(), pending: true, files: imgs.map((im) => ({ type: "image", name: im.name, url: im.url })), ...(quoted ? { reply: quoted } : {}) };
+  (S.pending[CMD] ||= []).push(p);
+  paintChannel();
+  try {
+    let body = JSON.stringify({ text: typed, reply: reply?.cid ?? null });
+    let headers = { "Content-Type": "application/json" };
+    if (imgs.length) {
+      body = new FormData();
+      body.append("text", typed);
+      if (reply?.cid) body.append("reply", reply.cid);
+      for (const im of imgs) body.append("file", im.file, im.name);
+      headers = undefined;
+    }
+    await api("/api/commands", { method: "POST", headers, body });
+    setTimeout(() => imgs.forEach((im) => URL.revokeObjectURL(im.url)), 120_000);
+  } catch (err) {
+    S.pending[CMD] = (S.pending[CMD] || []).filter((x) => x !== p);
+    if (!ta.value) ta.value = typed;
+    if (reply) S.reply[CMD] = reply;
+    if (imgs.length && COMP.key === CMD) (COMP.images = [...imgs, ...COMP.images].slice(0, MAX_IMAGES)), paintTray();
+    autosize(ta);
+    S.sendError = err.message;
+    paintChannel();
+  }
+  S.chV = null;
+  loadChannel();
+}
+function viewCommands(d) {
+  const list = d.messages ?? [];
+  freezeNew(list);
+  // A message just sent shows at once, dimmed, until the bridge has it on Discord.
+  const pend = (S.pending[CMD] || []).filter(
+    (p) => !list.some((x) => isOwner(x.from) && x.via === "hq" && x.text === p.text && (x.files?.length ?? 0) === p.files.length && new Date(x.at) >= new Date(p.at) - 5000),
+  );
+  S.pending[CMD] = pend;
+  const all = [...list, ...pend];
+  const rows = renderCommands(all);
+  const think = S.q ? [] : managerAwaited(all);
+  rows.push(...thinkingRows(think));
+  const mg = managerNow();
+  S.hot = think.length > 0 || mg?.state === "busy";
+  const intro = el("div", { class: "welcome" }, el("span", { class: "welcome-ico" }, icon("hash")), el("h2", {}, L.commands.welcome), el("p", {}, L.commands.welcomeText));
+  keepScroll(() =>
+    patchView(
+      el("div", { class: "scroller" }, S.q ? null : intro, rows.length ? rows : S.q ? noResults() : emptyState(L.noMessages)),
+      el(
+        "div",
+        { class: "foot" },
+        d.sync && !d.sync.ok ? el("p", { class: "note err" }, d.sync.stale ? L.commands.syncStale : tr(L.commands.syncError, { msg: d.sync.error ?? "" })) : null,
+        mg?.state === "down" ? el("p", { class: "note" }, L.commands.managerDown) : null,
+        pend.length ? bridgeNote(d.bridge) : null,
+        sendError(),
+        composer({
+          key: CMD,
+          attach: true,
+          placeholder: tr(L.messageChannel, { name: L.ch.commands }),
+          label: tr(L.messageChannel, { name: L.ch.commands }),
+          onSend: (text, ta, reply, imgs) => sendCommands(text, ta, reply, imgs),
+        }),
+        liveBox("mgr:"),
+      ),
+    ),
+  );
+  const last = [...list].reverse().find((x) => !isOwner(x.from))?.at;
+  if (!document.hidden && S.holdUnread !== S.chKey && markSeen(CMD, last)) renderSidebar();
 }
 
 // ---------- the task board, as a forum channel ----------
@@ -1660,25 +1872,41 @@ function autosize(ta) {
 }
 // One composer per conversation, kept across repaints so the caret and an open @ list survive new messages.
 // A draft stays with its conversation when you switch away and back, as in Discord.
-const COMP = { key: null, node: null, ta: null, btn: null, opts: null, rbar: null, drafts: new Map() };
+// With `attach`, images come along too: the button, a paste, or a drop on the composer; they wait in a tray above it.
+const COMP = { key: null, node: null, ta: null, btn: null, opts: null, rbar: null, tray: null, images: [], drafts: new Map() };
 function composer(opts) {
   if (COMP.key !== opts.key || !COMP.node) {
     if (COMP.ta) COMP.drafts.set(COMP.key, COMP.ta.value);
+    for (const im of COMP.images) URL.revokeObjectURL(im.url);
+    COMP.images = [];
     const ta = el("textarea", { rows: 1, maxlength: 1880 });
     const btn = el("button", { class: "send", type: "submit", "aria-label": L.send, "data-tip": L.send }, icon("send", "ico-20"));
     const picker = opts.mentions ? mentionPicker(ta) : null;
     const rbar = el("div", { class: "reply-bar", hidden: true });
+    const tray = opts.attach ? el("div", { class: "att-tray", hidden: true, role: "list", "aria-label": L.commands.attached }) : null;
+    const pick = opts.attach
+      ? el("input", { type: "file", accept: IMG_TYPES.join(","), multiple: true, hidden: true, tabindex: "-1", onchange: (e) => (addImages(e.target.files), (e.target.value = "")) })
+      : null;
+    const plus = opts.attach ? el("button", { class: "attach", type: "button", "aria-label": L.commands.attach, "data-tip": L.commands.attach, onclick: () => pick.click() }, icon("imagePlus", "ico-20")) : null;
     const send = () => {
       const text = ta.value.trim();
-      if (!text || COMP.opts.disabled) return;
+      const imgs = COMP.images.slice();
+      if ((!text && !imgs.length) || COMP.opts.disabled) return;
       const reply = S.reply[COMP.key] ?? null;
       delete S.reply[COMP.key];
       paintReply();
       ta.value = "";
       autosize(ta);
       picker?.close();
-      COMP.opts.onSend(text, ta, reply);
+      COMP.images = [];
+      paintTray();
+      COMP.opts.onSend(text, ta, reply, imgs);
     };
+    if (opts.attach)
+      ta.addEventListener("paste", (e) => {
+        const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith("image/"));
+        if (files.length) e.preventDefault(), addImages(files);
+      });
     ta.addEventListener("input", () => autosize(ta));
     ta.addEventListener("keydown", (e) => {
       if (picker?.keydown(e)) return;
@@ -1693,8 +1921,13 @@ function composer(opts) {
         send();
       }
     });
-    const form = el("form", { class: "composer", onsubmit: (e) => (e.preventDefault(), send()) }, ta, btn);
-    Object.assign(COMP, { key: opts.key, ta, btn, rbar, node: el("div", { class: "composer-wrap" }, picker?.box, rbar, form) });
+    const form = el("form", { class: `composer ${plus ? "with-attach" : ""}`, onsubmit: (e) => (e.preventDefault(), send()) }, plus, ta, btn);
+    if (opts.attach) {
+      form.addEventListener("dragover", (e) => [...(e.dataTransfer?.items ?? [])].some((x) => x.kind === "file") && (e.preventDefault(), form.classList.add("drop")));
+      form.addEventListener("dragleave", () => form.classList.remove("drop"));
+      form.addEventListener("drop", (e) => (e.preventDefault(), form.classList.remove("drop"), addImages(e.dataTransfer?.files ?? [])));
+    }
+    Object.assign(COMP, { key: opts.key, ta, btn, rbar, tray, node: el("div", { class: "composer-wrap" }, picker?.box, rbar, tray, form, pick) });
     ta.value = COMP.drafts.get(opts.key) ?? "";
     requestAnimationFrame(() => autosize(ta));
   }
@@ -1706,6 +1939,51 @@ function composer(opts) {
   paintReply();
   return COMP.node;
 }
+const IMG_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+const MAX_IMAGES = 4;
+function addImages(files) {
+  let refused = false;
+  for (const f of files) {
+    if (COMP.images.length >= MAX_IMAGES || !IMG_TYPES.includes(f.type) || f.size > 8 * 1024 * 1024) {
+      refused = true;
+      continue;
+    }
+    COMP.images.push({ file: f, name: f.name || "image.png", url: URL.createObjectURL(f) });
+  }
+  if (refused) toast(L.commands.imageRules, "x");
+  paintTray();
+  COMP.ta?.focus();
+}
+function paintTray() {
+  if (!COMP.tray) return;
+  COMP.tray.hidden = !COMP.images.length;
+  fill(
+    COMP.tray,
+    COMP.images.map((im) =>
+      el(
+        "div",
+        { class: "att-thumb", role: "listitem" },
+        el("img", { src: im.url, alt: im.name }),
+        el(
+          "button",
+          {
+            type: "button",
+            class: "att-x",
+            "aria-label": `${L.commands.removeImage}: ${im.name}`,
+            "data-tip": L.commands.removeImage,
+            onclick: () => {
+              URL.revokeObjectURL(im.url);
+              COMP.images = COMP.images.filter((x) => x !== im);
+              paintTray();
+              COMP.ta?.focus();
+            },
+          },
+          icon("x", "ico-14"),
+        ),
+      ),
+    ),
+  );
+}
 // Discord's reply bar sits on top of the composer: "Replying to Backend Dev", and a button (or Escape) to drop it.
 function paintReply() {
   if (!COMP.rbar) return;
@@ -1714,12 +1992,12 @@ function paintReply() {
   COMP.node.classList.toggle("replying", !!r);
   fill(
     COMP.rbar,
-    r ? [el("span", { class: "rb-text" }, `${L.replyingTo} `, el("b", {}, member(r.key).name)), el("button", { type: "button", class: "rb-x", "aria-label": L.cancelReply, "data-tip": L.cancelReply, onclick: () => (delete S.reply[COMP.key], paintReply(), COMP.ta.focus()) }, icon("x", "ico-14"))] : null,
+    r ? [el("span", { class: "rb-text" }, `${L.replyingTo} `, el("b", {}, r.name ?? member(r.key).name)), el("button", { type: "button", class: "rb-x", "aria-label": L.cancelReply, "data-tip": L.cancelReply, onclick: () => (delete S.reply[COMP.key], paintReply(), COMP.ta.focus()) }, icon("x", "ico-14"))] : null,
   );
 }
 function startReply(d) {
   if (!COMP.node?.isConnected) return;
-  S.reply[COMP.key] = { key: d.key, text: d.text };
+  S.reply[COMP.key] = { key: d.key, text: d.text, ...(d.cid ? { cid: d.cid } : {}), ...(d.name ? { name: d.name } : {}) };
   paintReply();
   COMP.ta.focus();
 }
@@ -2054,7 +2332,7 @@ function channelEndpoint() {
   if (r.server === "dm") return r.view === "dm" && r.a ? `/api/dm/${encodeURIComponent(r.a)}` : null;
   if (r.view === "run" && r.a && r.b) return run(r.a, r.b);
   if (r.view === "logs") return r.server === "hq" ? "/api/runs" : `/api/runs?project=${encodeURIComponent(r.server)}`;
-  if (r.server === "hq") return r.view === "activity" ? "/api/feed" : null;
+  if (r.server === "hq") return r.view === "activity" ? "/api/feed" : r.view === "commands" ? "/api/commands" : null;
   if (r.view === "chat") return `/api/feed?project=${encodeURIComponent(r.server)}`;
   if (r.view === "board") return `/api/board/${encodeURIComponent(r.server)}`;
   return null;
@@ -2063,7 +2341,7 @@ const localView = () => (S.route.server === "hq" && S.route.view === "overview")
 function seenKeyOfRoute() {
   const r = S.route;
   if (r.server === "dm") return r.view === "dm" ? dmKey(r.a) : null;
-  if (r.server === "hq") return r.view === "activity" ? "f:all" : null;
+  if (r.server === "hq") return r.view === "activity" ? "f:all" : r.view === "commands" ? CMD : null;
   return r.view === "chat" ? feedKey(r.server) : null;
 }
 function paintChannel() {
@@ -2073,7 +2351,8 @@ function paintChannel() {
     return r.server === "dm" ? viewTeam() : viewOverview();
   }
   if (!S.ch) return;
-  if (r.view === "activity" || r.view === "chat") viewFeed(S.ch, r.server === "hq" ? null : r.server);
+  if (r.view === "commands") viewCommands(S.ch);
+  else if (r.view === "activity" || r.view === "chat") viewFeed(S.ch, r.server === "hq" ? null : r.server);
   else if (r.view === "board") viewBoard(S.ch);
   else if (r.view === "dm") viewDM(S.ch, r.a);
   else if (r.view === "run") viewRun(S.ch);
@@ -2690,6 +2969,16 @@ function channelItems(slug) {
     ...linkItems(slug ? href(slug, "chat") : "#/hq"),
   ];
 }
+function commandsItems() {
+  const last = act().commands;
+  return [
+    isUnread(CMD, last) ? { label: L.act.markRead, icon: "checks", run: () => markSeen(CMD, last) && renderSidebar() } : null,
+    SEP,
+    !(S.route.server === "hq" && S.route.view === "commands") ? { label: L.act.openChat, icon: "hash", run: go(CMD_HREF) } : null,
+    SEP,
+    ...linkItems(CMD_HREF),
+  ];
+}
 function dmItems(key, anchor) {
   const last = act().dms?.[key];
   return [
@@ -2767,6 +3056,7 @@ function ctxFor(t) {
   const dm = t.closest(".ch.dm");
   if (dm) return { items: dmItems(dm.dataset.key, dm), from: dm, label: member(dm.dataset.key).name };
   const ch = t.closest(".ch[data-chan]");
+  if (ch?.dataset.chan === "commands") return { items: commandsItems(), from: ch, label: ch.textContent };
   if (ch) return { items: channelItems(ch.dataset.chan === "hq" ? null : ch.dataset.chan), from: ch, label: ch.textContent };
   const log = t.closest(".frow.log");
   if (log && LOGDATA.has(log)) return { items: logItems(LOGDATA.get(log), log), from: log };
@@ -2841,6 +3131,7 @@ const reactsOf = (sid) => marksNow().react[sid] ?? [];
 const pinOf = (sid) => marksNow().pins.find((p) => p.sid === sid);
 function convHref(conv) {
   const k = conv.slice(2);
+  if (conv.startsWith("c:")) return CMD_HREF;
   if (conv.startsWith("d:")) return href("dm", "dm", k);
   return k === "all" ? "#/hq/activity" : href(k, "chat") + "/chat";
 }
@@ -2881,17 +3172,22 @@ function toggleReact(d, e) {
   setMarks({ ...before, react });
   saveMark({ sid: d.sid, react: e }, before);
 }
-function reactBar(sid) {
-  const list = reactsOf(sid);
-  if (!list.length) return null;
+// `ext` are the reactions from the other side of a mirrored channel (Discord): shown, but not toggled from here.
+function reactBar(sid, ext = []) {
+  const list = sid ? reactsOf(sid) : [];
+  if (!list.length && !ext?.length) return null;
   return el(
     "div",
     { class: "reacts" },
+    (ext ?? []).map((x) => {
+      const t = x.me && x.n === 1 ? tr(L.commands.managerReacted, { e: x.e }) : tr(L.commands.reactedThere, { e: x.e, n: x.n });
+      return el("span", { class: `react ext ${x.me ? "mgr" : ""}`, role: "img", "aria-label": t, "data-tip": t }, el("span", { class: "re" }, x.e), el("span", { class: "rn" }, String(x.n)));
+    }),
     list.map((e) => {
       const t = tr(L.act.youReacted, { name: emojiName(e) });
       return el("button", { type: "button", class: "react me", "data-emoji": e, "aria-pressed": "true", "aria-label": t, "data-tip": t }, el("span", { class: "re" }, e), el("span", { class: "rn" }, "1"));
     }),
-    el("button", { type: "button", class: "react react-add", "aria-label": L.act.react, "data-tip": L.act.react }, icon("smilePlus", "ico-16")),
+    sid ? el("button", { type: "button", class: "react react-add", "aria-label": L.act.react, "data-tip": L.act.react }, icon("smilePlus", "ico-16")) : null,
   );
 }
 const emoButton = (e, on, label, pick) =>
@@ -3131,7 +3427,7 @@ chEl().addEventListener("pointerover", (e) => {
 // A reaction under a message: clicking it takes it back; the smiley after them adds another.
 chEl().addEventListener("click", (e) => {
   const b = e.target.closest(".react");
-  const d = b && MSGDATA.get(b.closest(".msg"));
+  const d = b && !b.classList.contains("ext") && MSGDATA.get(b.closest(".msg"));
   if (!d) return;
   if (b.dataset.emoji) return toggleReact(d, b.dataset.emoji);
   const r = b.getBoundingClientRect();

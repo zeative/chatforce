@@ -840,3 +840,37 @@ pre:hover > .pre-copy, .pre-copy:focus-visible { opacity: 1; }
   .btn, .send, .login-card button, .search, .sidebar, .userpanel { transition-property: background-color, color, opacity; }
   .btn:active:not(:disabled), .send:active:not(:disabled), .login-card button:active { transform: none; }
 }
+
+/* #commands: the Manager's channel, mirrored from Discord. */
+.welcome p { margin-top: 6px; max-width: 62ch; font-size: 14px; line-height: 20px; color: var(--sub); }
+.who.ext { cursor: default; }
+.who.ext:hover { text-decoration: none; }
+.via { margin-left: 8px; padding: 0 6px; border-radius: 4px; background: var(--deep); font-size: 11px; line-height: 16px; font-weight: 600; color: var(--muted); align-self: center; }
+.edited { font-size: var(--fs-xs); color: var(--muted); }
+.react.ext { cursor: default; }
+.react.ext:hover { border-color: transparent; }
+.msg-note { display: flex; align-items: center; gap: 6px; margin-top: 2px; font-size: var(--fs-xs); color: var(--red-text); }
+.reply-ref.quiet .rr-text { font-style: italic; }
+.rr-ico { flex: none; color: var(--muted); }
+.attach-file.gone { color: var(--muted); cursor: default; }
+.attach-audio { display: grid; gap: 6px; width: min(360px, 100%); margin: 4px 0 2px; padding: 10px 12px; border-radius: 8px; background: var(--deep); border: 1px solid #1c1d20; }
+.aa-head { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; font-weight: 600; color: var(--sub); }
+.aa-head > span:not(.aa-dur) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aa-dur { margin-left: auto; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
+.attach-audio audio { width: 100%; height: 36px; }
+.attach-video { display: block; max-width: min(420px, 100%); max-height: 320px; margin: 4px 0 2px; border-radius: 8px; background: #000; }
+
+/* Images waiting to be sent sit on the composer, like the reply bar. */
+.composer.with-attach { padding-left: 4px; }
+.attach { flex: none; width: 34px; height: 42px; display: grid; place-items: center; color: var(--icon); transition: color 0.12s; }
+.attach:hover { color: var(--strong); }
+.composer.drop { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.att-tray { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 10px 8px; border-radius: 9px 9px 0 0; background: var(--raised); border: 1px solid #38393e; border-bottom: 0; animation: cf-drop 0.18s var(--ease); }
+.att-tray[hidden] { display: none; }
+.att-tray:not([hidden]) + .composer, .reply-bar:not([hidden]) + .att-tray[hidden] + .composer { border-top-left-radius: 0; border-top-right-radius: 0; }
+.reply-bar:not([hidden]) + .att-tray { border-radius: 0; }
+.att-thumb { position: relative; width: 72px; height: 72px; border-radius: 8px; overflow: hidden; background: var(--deep); }
+.att-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.att-x { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; background: rgba(17, 18, 20, 0.82); color: var(--strong); }
+.att-x:hover { background: var(--red); }
+@media (prefers-reduced-motion: reduce) { .att-tray { animation-name: cf-fade; } }

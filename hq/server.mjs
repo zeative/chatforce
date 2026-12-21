@@ -3,8 +3,8 @@
 // Reads the agents' home folder (mounted read-only) and sends the owner's messages through the chat bridge outbox.
 //
 //   DATA_DIR      the agents' home, read-only (default /data): workspace/team.json, agents/, projects/
-//   OUTBOX_DIR    the chat bridge outbox, writable (default /outbox), read by tools/webchat.mjs: direct messages and
-//                 channel messages from the owner
+//   OUTBOX_DIR    the chat bridge outbox, writable (default /outbox), read by tools/webchat.mjs: direct messages,
+//                 channel messages and #commands messages from the owner (images for #commands go in att/)
 //   STATE_DIR     HQ's own small writable state, such as custom avatars (default /state)
 //   HQ_PASSWORD   login password (empty = every API call is refused)
 //   HQ_BRAND      product name shown in the title (default Chatforce)
@@ -12,7 +12,7 @@
 //   HQ_OWNER      how the owner is called (default: owner.title in workspace/config.json)
 //   HQ_INSECURE_COOKIE=1   drop the Secure cookie flag when HQ is served over plain http
 //   PORT          default 3000
-import { readFileSync, statSync, readdirSync, openSync, readSync, closeSync, writeFileSync, renameSync, unlinkSync, existsSync } from "node:fs";
+import { readFileSync, statSync, readdirSync, openSync, readSync, closeSync, writeFileSync, renameSync, unlinkSync, existsSync, mkdirSync, chmodSync } from "node:fs";
 import { join, extname } from "node:path";
 import { createHmac, timingSafeEqual, randomUUID } from "node:crypto";
 
@@ -32,6 +32,10 @@ const EDGES = join(AGENTS, "_edges.jsonl");
 const CHANNEL = join(AGENTS, "_channel.jsonl"); // channel messages: the owner's, the agents' replies, project channel posts
 const FILES = join(AGENTS, "_hq-files"); // files attached to channel messages
 const FILE_NAME = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\.[a-z0-9]{1,8})?$/;
+// #commands: the owner ⇄ Manager conversation, the Manager's own channel. The bridge mirrors it here, files included;
+// without this file HQ has no #commands channel.
+const COMMANDS = join(AGENTS, "_commands.json");
+const COMMAND_FILES = join(AGENTS, "_commands-files");
 const RUNNING = join(AGENTS, "_running.json");
 const AVATARS = join(STATE, "avatars.json");
 const MARKS = join(STATE, "marks.json"); // the owner's reactions and pinned messages
@@ -40,6 +44,9 @@ const CHAT_PER_HOUR = 10; // to one member in a direct message
 const CHANNEL_PER_HOUR = 20; // in one channel
 const CHAT_PER_DAY = 80; // everything together
 const MAX_MENTIONS = 5;
+const COMMANDS_PER_HOUR = 60; // to the Manager; doesn't count toward CHAT_PER_DAY (it wakes no agent by itself)
+const MAX_IMAGE = 8 * 1024 * 1024;
+const MAX_IMAGES = 4;
 
 // Interface text is English only for now.
 const MSG = {
@@ -58,6 +65,9 @@ const MSG = {
   channelHourLimit: `Limit of ${CHANNEL_PER_HOUR} messages per hour in this channel reached.`,
   noChannel: "That channel doesn't take messages.",
   dayLimit: `Limit of ${CHAT_PER_DAY} messages per day reached.`,
+  commandsHourLimit: `Limit of ${COMMANDS_PER_HOUR} messages per hour in #commands reached.`,
+  noCommands: "#commands isn't connected on this server.",
+  badImage: `Attach up to ${MAX_IMAGES} images (PNG, JPEG, GIF or WebP), ${MAX_IMAGE / 1024 / 1024} MB each.`,
   outbox: "The chat bridge outbox can't be written to.",
   badAvatar: "That avatar isn't valid.",
   avatarStore: "Avatars can't be saved: STATE_DIR isn't writable.",
@@ -212,7 +222,7 @@ function writeState(file, data) {
 // The owner's reactions and pinned messages live in HQ, not in the agents' files. A message is named by a short id
 // the browser derives from it (see sidOf in app.js), the same wherever the message shows.
 const SID = /^[a-z0-9]{4,16}$/;
-const CONV = /^[fd]:[a-z0-9-]{1,64}$/;
+const CONV = /^[fdc]:[a-z0-9-]{1,64}$/; // f: a channel feed, d: a direct message, c:commands
 const EMOJI = /^[\p{Extended_Pictographic}\p{Emoji_Component}\u200d\ufe0f]{1,16}$/u;
 const isEmoji = (e) => typeof e === "string" && EMOJI.test(e) && /\p{Extended_Pictographic}/u.test(e);
 const MAX_REACTED = 5000; // messages with reactions; the oldest drop off
@@ -359,6 +369,61 @@ function feed(project) {
   return out.slice(-400);
 }
 
+// #commands as the bridge mirrored it: { at, sync, manager: { state: busy|idle|down, since }, messages: [...] }. Each
+// message: { id, at, from, name?, via?, text, edited?, files?, reply?, reacts? }. `from` is "owner", a member, or
+// "system" (with a name) for anyone else; `via` says where the owner wrote it (discord, wa, hq); `reacts` are the
+// emoji under it on the other side ({ e, n, me }: me = the Manager's own). Parsed once per change.
+const KINDS = ["image", "audio", "video", "file"];
+const SNOWFLAKE = /^\d{1,25}$/;
+let cmdCache = { st: null, v: null };
+function commands() {
+  const st = stamp(COMMANDS);
+  if (cmdCache.st === st) return cmdCache.v;
+  const raw = readJSON(COMMANDS);
+  let v = null;
+  if (raw && Array.isArray(raw.messages)) {
+    const keys = memberKeys();
+    const known = (f) => f === "owner" || keys.has(f);
+    const messages = [];
+    for (const m of raw.messages.slice(-300)) {
+      if (!m || !SNOWFLAKE.test(String(m.id)) || typeof m.at !== "string") continue;
+      const from = known(m.from) ? m.from : "system";
+      const files = (Array.isArray(m.files) ? m.files : []).slice(0, 8).map((f) => ({
+        name: String(f?.name ?? "file").slice(0, 120),
+        type: KINDS.includes(f?.type) ? f.type : "file",
+        ...(typeof f?.file === "string" && FILE_NAME.test(f.file) ? { file: f.file } : {}),
+        ...(Number.isFinite(f?.dur) ? { dur: Math.max(0, Math.round(f.dur)) } : {}),
+      }));
+      const r = m.reply && typeof m.reply === "object" && SNOWFLAKE.test(String(m.reply.id)) ? m.reply : null;
+      const reacts = (Array.isArray(m.reacts) ? m.reacts : []).slice(0, 12).map((x) => ({ e: String(x?.e ?? "").slice(0, 40), n: Math.max(1, Math.min(999, Number(x?.n) || 1)), me: !!x?.me })).filter((x) => x.e);
+      messages.push({
+        id: String(m.id),
+        at: m.at,
+        from,
+        ...(from === "system" ? { name: String(m.name ?? m.from ?? "?").slice(0, 80) } : {}),
+        ...(["discord", "wa", "hq"].includes(m.via) ? { via: m.via } : {}),
+        text: typeof m.text === "string" ? m.text.slice(0, 6000) : "",
+        ...(m.edited ? { edited: true } : {}),
+        ...(files.length ? { files } : {}),
+        ...(r ? { reply: { id: String(r.id), from: known(r.from) ? r.from : null, ...(r.name ? { name: String(r.name).slice(0, 80) } : {}), text: String(r.text ?? "").slice(0, 200), ...(KINDS.includes(r.att) ? { att: r.att } : {}) } } : {}),
+        ...(reacts.length ? { reacts } : {}),
+        ...(m.local ? { local: true } : {}),
+      });
+    }
+    const mg = raw.manager;
+    v = {
+      messages,
+      manager: mg && ["busy", "idle", "down"].includes(mg.state) ? { state: mg.state, since: typeof mg.since === "string" ? mg.since : null } : { state: "idle", since: null },
+      at: Date.parse(raw.at) || 0,
+      error: raw.sync?.ok === false ? String(raw.sync.error ?? "").slice(0, 200) : null,
+    };
+  }
+  cmdCache = { st, v };
+  return v;
+}
+// Whether the mirror is keeping up: it rewrites the file at least once a minute while it runs.
+const commandsSync = (c) => ({ ok: !c.error && Date.now() - c.at < 180_000, stale: Date.now() - c.at >= 180_000, error: c.error });
+
 // Latest activity per channel, for unread markers: the team feed, each project's chat, and each agent's replies in a DM.
 const chatFile = (key) => join(AGENTS, key, "chat", `${chatIdOf(key)}.jsonl`);
 const dmLastCache = new Map();
@@ -388,7 +453,9 @@ function activity() {
   }
   const dms = {};
   for (const m of members()) if (m.agent) dms[m.key] = dmLast(m.key);
-  return { all, projects, dms };
+  const cmd = commands();
+  const commandsAt = cmd ? ([...cmd.messages].reverse().find((m) => m.from !== "owner")?.at ?? null) : null;
+  return { all, projects, dms, commands: commandsAt };
 }
 
 function runsOf(project, limit = 12) {
@@ -615,7 +682,7 @@ const HEADERS = {
   "Referrer-Policy": "same-origin",
   "X-Frame-Options": "DENY",
   "Content-Security-Policy":
-    "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
 };
 const json = (data, status = 200, extra = {}) =>
   new Response(JSON.stringify(data), { status, headers: { ...HEADERS, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...extra } });
@@ -680,7 +747,47 @@ const sameOrigin = (req, url) => {
     return false;
   }
 };
-const FILE_TYPES = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp" };
+const FILE_TYPES = {
+  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
+  ".ogg": "audio/ogg", ".oga": "audio/ogg", ".opus": "audio/ogg", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav",
+  ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime",
+};
+// An image the owner attaches in #commands: its type from its first bytes, never from its name.
+function imageExt(b) {
+  if (b.length > 8 && b[0] === 0x89 && b.toString("latin1", 1, 4) === "PNG") return "png";
+  if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "jpg";
+  if (b.length > 6 && b.toString("latin1", 0, 4) === "GIF8") return "gif";
+  if (b.length > 12 && b.toString("latin1", 0, 4) === "RIFF" && b.toString("latin1", 8, 12) === "WEBP") return "webp";
+  return null;
+}
+// Images go into the outbox's att/ folder before the message that names them, each written whole and then renamed.
+// The folder is group-writable (setgid, like the outbox) so the bridge can take them away. Returns their names or null.
+function keepImages(images) {
+  if (!images.length) return [];
+  const dir = join(OUTBOX, "att");
+  const names = [];
+  try {
+    if (!existsSync(dir)) {
+      mkdirSync(dir);
+      chmodSync(dir, 0o2770);
+    }
+    for (const { buf, ext } of images) {
+      const name = `${randomUUID()}.${ext}`;
+      const tmp = join(dir, `.${name}.tmp`);
+      writeFileSync(tmp, buf, { mode: 0o660 });
+      renameSync(tmp, join(dir, name));
+      names.push(name);
+    }
+    return names;
+  } catch {
+    for (const n of names) {
+      try {
+        unlinkSync(join(dir, n));
+      } catch {}
+    }
+    return null;
+  }
+}
 
 async function api(req, url) {
   const path = url.pathname;
@@ -709,8 +816,11 @@ async function api(req, url) {
       .map((x) => stamp(chatFile(x.key)));
     // Each running agent's log is part of the version, so the live step under their name follows the work.
     const logs = running().map((x) => (x.file && RUNFILE.test(x.file) && SLUG.test(x.agent) ? stamp(runPath(x.agent, x.file)) : ""));
-    const v = Bun.hash([stamp(teamFile()), stamp(CONFIG), stamp(AVATARS), stamp(MARKS), stamp(RUNNING), stamp(PROJECTS), stamp(OUTBOX), stamp(EDGES), stamp(CHANNEL), ...chats, ...logs, ...listDir(PROJECTS).map((s) => stamp(join(PROJECTS, s, "project.json")))].join("|")).toString(36);
-    return versioned(req, v, () => ({ members: members(), lead: lead(), avatars: avatars(), marks: marks(), running: running(true), projects: projects(), bridge: bridgeStatus(), activity: activity() }));
+    const v = Bun.hash([stamp(teamFile()), stamp(CONFIG), stamp(AVATARS), stamp(MARKS), stamp(RUNNING), stamp(PROJECTS), stamp(OUTBOX), stamp(EDGES), stamp(CHANNEL), stamp(COMMANDS), ...chats, ...logs, ...listDir(PROJECTS).map((s) => stamp(join(PROJECTS, s, "project.json")))].join("|")).toString(36);
+    return versioned(req, v, () => {
+      const cmd = commands();
+      return { members: members(), lead: lead(), avatars: avatars(), marks: marks(), running: running(true), projects: projects(), bridge: bridgeStatus(), activity: activity(), commands: cmd ? { manager: cmd.manager } : null };
+    });
   }
   if (path === "/api/feed" && req.method === "GET") {
     const p = url.searchParams.get("project");
@@ -806,21 +916,79 @@ async function api(req, url) {
     countSent(bucket);
     return json({ ok: true, id }, 202);
   }
+  // #commands: read it (the Manager's channel, mirrored), or write to the Manager, with up to four images.
+  if (path === "/api/commands" && req.method === "GET") {
+    if (!commands()) return json({ error: MSG.noCommands }, 404);
+    // The minute is part of the version, so a mirror that stops writing shows as stale within a minute or so.
+    return versioned(req, `${stamp(COMMANDS)}|${stamp(OUTBOX)}|${Math.floor(Date.now() / 60_000)}`, () => {
+      const c = commands();
+      return { messages: c.messages, manager: c.manager, sync: commandsSync(c), bridge: bridgeStatus() };
+    });
+  }
+  if (path === "/api/commands" && req.method === "POST") {
+    if (!sameOrigin(req, url)) return json({ error: MSG.badOrigin }, 403);
+    if (!commands()) return json({ error: MSG.noCommands }, 400);
+    let text = "";
+    let reply = null;
+    let uploads = [];
+    if ((req.headers.get("content-type") || "").startsWith("multipart/form-data")) {
+      const fd = await req.formData().catch(() => null);
+      if (!fd) return json({ error: MSG.badImage }, 400);
+      text = String(fd.get("text") ?? "");
+      reply = fd.get("reply");
+      uploads = fd.getAll("file").filter((f) => typeof f === "object" && f !== null);
+    } else {
+      const body = await req.json().catch(() => null);
+      text = String(body?.text ?? "");
+      reply = body?.reply;
+    }
+    text = text.trim();
+    if (text.length > 2000 || (!text && !uploads.length)) return json({ error: MSG.length }, 400);
+    if (uploads.length > MAX_IMAGES) return json({ error: MSG.badImage }, 400);
+    const now = Date.now();
+    const recent = (sent.get("@commands") || []).filter((t) => now - t < 3_600_000);
+    sent.set("@commands", recent);
+    if (recent.length >= COMMANDS_PER_HOUR) return json({ error: MSG.commandsHourLimit }, 429);
+    const images = [];
+    for (const f of uploads) {
+      if (!f.size || f.size > MAX_IMAGE) return json({ error: MSG.badImage }, 400);
+      const buf = Buffer.from(await f.arrayBuffer());
+      const ext = imageExt(buf);
+      if (!ext) return json({ error: MSG.badImage }, 400);
+      images.push({ buf, ext });
+    }
+    const names = keepImages(images);
+    if (!names) return json({ error: MSG.outbox }, 503);
+    const id = drop({ type: "commands", text, reply: /^\d{15,25}$/.test(String(reply ?? "")) ? String(reply) : null, files: names });
+    if (!id) return json({ error: MSG.outbox }, 503);
+    recent.push(now);
+    return json({ ok: true, id }, 202);
+  }
   // A file attached to a channel message. Images show inline; anything else downloads.
   m = path.match(/^\/api\/file\/([^/]+)$/);
   if (m && req.method === "GET") {
     if (!FILE_NAME.test(m[1])) return json({ error: MSG.notFound }, 404);
-    const f = Bun.file(join(FILES, m[1]));
+    let f = Bun.file(join(FILES, m[1]));
+    if (!(await f.exists())) f = Bun.file(join(COMMAND_FILES, m[1]));
     if (!(await f.exists())) return json({ error: MSG.notFound }, 404);
     const type = FILE_TYPES[extname(m[1])];
-    return new Response(f, {
-      headers: {
-        ...HEADERS,
-        "Content-Type": type ?? "application/octet-stream",
-        "Cache-Control": "private, max-age=86400, immutable",
-        ...(type ? {} : { "Content-Disposition": `attachment; filename="${m[1]}"` }),
-      },
-    });
+    const headers = {
+      ...HEADERS,
+      "Content-Type": type ?? "application/octet-stream",
+      "Cache-Control": "private, max-age=86400, immutable",
+      "Accept-Ranges": "bytes",
+      ...(type ? {} : { "Content-Disposition": `attachment; filename="${m[1]}"` }),
+    };
+    // Audio and video players (Safari's above all) ask for byte ranges.
+    const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get("range") || "");
+    if (range && (range[1] || range[2])) {
+      const size = f.size;
+      let start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+      let end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+      if (start >= size || start > end) return new Response(null, { status: 416, headers: { ...headers, "Content-Range": `bytes */${size}` } });
+      return new Response(f.slice(start, end + 1), { status: 206, headers: { ...headers, "Content-Range": `bytes ${start}-${end}/${size}`, "Content-Length": String(end - start + 1) } });
+    }
+    return new Response(f, { headers });
   }
   return json({ error: MSG.notFound }, 404);
 }

@@ -2,7 +2,8 @@
 
 The web app for a Chatforce team. It looks and feels like a chat app: one sidebar with the company, its projects and your conversations; the channel in the middle; the team on the right.
 
-- **The sidebar**: Overview, Team and `#team-activity` at the top, then one channel per active project, then your direct messages. Whoever is working shows up under the project they work in, like someone in a voice channel; click them to watch.
+- **The sidebar**: Overview, Team, `#commands` and `#team-activity` at the top, then one channel per active project, then your direct messages. Whoever is working shows up under the project they work in, like someone in a voice channel; click them to watch.
+- **`#commands`**: your line to the Manager, for any order about any project. It is the same conversation as the Manager's channel on Discord (`#commands` there too), so what you write on either side shows on both, voice messages and images included. You can attach images, and reply to a message to quote it. While the Manager works, the line under the composer says so. The channel shows up once the bridge writes `agents/_commands.json` (see below).
 - **`#team-activity`**: every message and order between agents, across all projects. What you write here goes to the team lead.
 - **Project channels**: each has three tabs: **Chat** (the project's conversation), **Tasks** (owners and dependencies, blocked tasks first) and **Work logs** (every run in the project, newest first). What you write in Chat goes to the agents you @mention (type `@` to pick), or to the team lead if you mention no one. A quick reply comes back in seconds; real work is handed to the agents, who answer in the channel.
 - **Work log**: every step of an agent's run (its text, tool calls and results), live while it runs.
@@ -39,6 +40,26 @@ It writes to two places only:
 - `tools/discord.mjs say`: what an agent says in a project's Discord channel shows in that project's channel in HQ too, with its attachment (`--no-hq` skips that, as the pinned board message does)
 
 An attached file is copied to `agents/_hq-files/<uuid>.<ext>` (10 MB at most, the newest 300 are kept), and HQ serves only names of that shape, to a logged-in owner.
+
+### #commands
+
+The bridge mirrors the Manager's Discord channel into `agents/_commands.json`, rewritten on every change and at least once a minute (HQ calls the mirror stale after three minutes without a write):
+
+```json
+{
+  "at": "2026-12-21T09:13:39Z",
+  "sync": { "ok": true },
+  "manager": { "state": "busy", "since": "2026-12-21T09:13:20Z" },
+  "messages": [
+    { "id": "<Discord message id>", "at": "…", "from": "owner", "via": "discord", "text": "…", "edited": "…",
+      "files": [{ "file": "<uuid>.ogg", "name": "voice-message.ogg", "type": "audio", "dur": 7 }],
+      "reply": { "id": "…", "from": "manager", "text": "the first words…" },
+      "reacts": [{ "e": "👀", "n": 1, "me": true }] }
+  ]
+}
+```
+
+`from` is `owner`, a member key, or `system` with a `name` for anyone else. `via` says where the owner wrote it (`discord`, `hq`, or another source the bridge knows). `manager.state` is `busy`, `idle` or `down`. Files live in `agents/_commands-files/`, under the same `<uuid>.<ext>` names. A message written in HQ goes to the outbox as `{ "type": "commands", "text": "…", "reply": "<Discord message id>" or null, "files": ["<uuid>.png", …] }`, with its images in `outbox/att/`; the bridge posts it to Discord and hands it to the Manager.
 
 ## Avatars
 
