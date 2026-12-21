@@ -510,6 +510,12 @@ for (const f of readdirSync(PUB, { recursive: true })) {
     if (statSync(p).isFile()) STATIC.set(`/${String(f).replaceAll("\\", "/")}`, p);
   } catch {}
 }
+// Each deploy gets new script and stylesheet URLs: index.html links them with ?v=<content hash>. A CDN or browser that
+// keeps assets for hours (Cloudflare can raise max-age to 4 hours) then still loads a new version right away.
+const ASSET_V = new Map([...STATIC].map(([path, file]) => [path, Bun.hash(readFileSync(file)).toString(36).slice(0, 10)]));
+const INDEX = readFileSync(STATIC.get("/index.html"), "utf8").replace(/(src|href)="(\/[^"#?]+\.(?:js|css))"/g, (all, attr, path) =>
+  ASSET_V.has(path) ? `${attr}="${path}?v=${ASSET_V.get(path)}"` : all,
+);
 
 const sent = new Map(); // member key or "#channel" → [timestamps]
 let sentDay = { day: "", n: 0 };
@@ -701,8 +707,10 @@ Bun.serve({
     }
     const file = STATIC.get(url.pathname === "/" ? "/index.html" : url.pathname) ?? (extname(url.pathname) ? null : STATIC.get("/index.html"));
     if (!file) return new Response("Not found", { status: 404, headers: HEADERS });
+    if (file === STATIC.get("/index.html")) return new Response(INDEX, { headers: { ...HEADERS, "Content-Type": MIME[".html"], "Cache-Control": "no-cache" } });
+    const pinned = url.searchParams.get("v") === ASSET_V.get(url.pathname);
     return new Response(Bun.file(file), {
-      headers: { ...HEADERS, "Content-Type": MIME[extname(file)] || "application/octet-stream", "Cache-Control": file.endsWith(".html") ? "no-cache" : "public, max-age=300" },
+      headers: { ...HEADERS, "Content-Type": MIME[extname(file)] || "application/octet-stream", "Cache-Control": pinned ? "public, max-age=31536000, immutable" : "public, max-age=300" },
     });
   },
 });
