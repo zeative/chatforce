@@ -45,8 +45,10 @@ const CHANNEL_PER_HOUR = 20; // in one channel
 const CHAT_PER_DAY = 80; // everything together
 const MAX_MENTIONS = 5;
 const COMMANDS_PER_HOUR = 60; // to the Manager; doesn't count toward CHAT_PER_DAY (it wakes no agent by itself)
-const MAX_IMAGE = 8 * 1024 * 1024;
-const MAX_IMAGES = 4;
+// Attachments, as on Discord: up to ten files of any kind with a message.
+const MAX_FILES = 10;
+const MAX_FILE = 25 * 1024 * 1024;
+const MAX_UPLOAD = 50 * 1024 * 1024; // all of one message's files together
 
 // Interface text is English only for now.
 const MSG = {
@@ -60,14 +62,14 @@ const MSG = {
   noMember: "member not found",
   badOrigin: "Invalid origin.",
   noWebChat: (n) => `${n} doesn't take messages from the web.`,
-  length: "A message must be 1–2000 characters.",
+  length: "A message must be 1–2000 characters, or have a file attached.",
   hourLimit: `Limit of ${CHAT_PER_HOUR} messages per hour to this member reached.`,
   channelHourLimit: `Limit of ${CHANNEL_PER_HOUR} messages per hour in this channel reached.`,
   noChannel: "That channel doesn't take messages.",
   dayLimit: `Limit of ${CHAT_PER_DAY} messages per day reached.`,
   commandsHourLimit: `Limit of ${COMMANDS_PER_HOUR} messages per hour in #commands reached.`,
   noCommands: "#commands isn't connected on this server.",
-  badImage: `Attach up to ${MAX_IMAGES} images (PNG, JPEG, GIF or WebP), ${MAX_IMAGE / 1024 / 1024} MB each.`,
+  badFiles: `Attach up to ${MAX_FILES} files, ${MAX_FILE / 1024 / 1024} MB each and ${MAX_UPLOAD / 1024 / 1024} MB together.`,
   outbox: "The chat bridge outbox can't be written to.",
   badAvatar: "That avatar isn't valid.",
   avatarStore: "Avatars can't be saved: STATE_DIR isn't writable.",
@@ -332,7 +334,10 @@ function posts() {
   if (postCache.st === st) return postCache.list;
   const list = [];
   const streams = new Map();
-  const files = (e) => (typeof e.file === "string" && FILE_NAME.test(e.file) ? { file: e.file, name: String(e.name ?? e.file).slice(0, 120) } : {});
+  const files = (e) => {
+    const list = filesOf(e);
+    return list.length ? { files: list } : {};
+  };
   for (const e of parseLines(readTail(CHANNEL, 1_500_000))) {
     if (!e.at) continue;
     const from = e.from === "founder" ? "owner" : String(e.from ?? "?");
@@ -351,7 +356,7 @@ function posts() {
     }
     const text = typeof e.text === "string" ? e.text.slice(0, 6000) : "";
     const f = files(e);
-    if (!text && !f.file) continue;
+    if (!text && !f.files) continue;
     const to = Array.isArray(e.to) ? e.to.filter((k) => typeof k === "string" && SLUG.test(k)).slice(0, MAX_MENTIONS) : null;
     list.push({ at: e.at, from, to: to?.length ? to : null, kind: from === "system" ? "system" : "post", project, text, ...f });
   }
@@ -388,11 +393,13 @@ function commands() {
     for (const m of raw.messages.slice(-300)) {
       if (!m || !SNOWFLAKE.test(String(m.id)) || typeof m.at !== "string") continue;
       const from = known(m.from) ? m.from : "system";
-      const files = (Array.isArray(m.files) ? m.files : []).slice(0, 8).map((f) => ({
+      const files = (Array.isArray(m.files) ? m.files : []).slice(0, MAX_FILES).map((f) => ({
         name: String(f?.name ?? "file").slice(0, 120),
         type: KINDS.includes(f?.type) ? f.type : "file",
         ...(typeof f?.file === "string" && FILE_NAME.test(f.file) ? { file: f.file } : {}),
+        ...(Number.isFinite(f?.size) && f.size > 0 ? { size: Math.round(f.size) } : {}),
         ...(Number.isFinite(f?.dur) ? { dur: Math.max(0, Math.round(f.dur)) } : {}),
+        ...(f?.big ? { big: true } : {}),
       }));
       const r = m.reply && typeof m.reply === "object" && SNOWFLAKE.test(String(m.reply.id)) ? m.reply : null;
       const reacts = (Array.isArray(m.reacts) ? m.reacts : []).slice(0, 12).map((x) => ({ e: String(x?.e ?? "").slice(0, 40), n: Math.max(1, Math.min(999, Number(x?.n) || 1)), me: !!x?.me })).filter((x) => x.e);
@@ -602,6 +609,7 @@ function chatOf(key) {
     }
     if (typeof e.text !== "string") continue;
     const t = e.text;
+    const att = filesOf(e);
     let x;
     if (from !== "owner" && from !== "system") {
       if ((x = t.match(/^▶ (\S+) ?([\s\S]*)$/))) {
@@ -626,7 +634,8 @@ function chatOf(key) {
         continue;
       }
     }
-    out.push({ id: idOf(e.at, from), from, text: t.slice(0, 6000), at: e.at });
+    if (!t && !att.length) continue;
+    out.push({ id: idOf(e.at, from), from, text: t.slice(0, 6000), at: e.at, ...(att.length ? { files: att } : {}) });
   }
   const now = Date.now();
   for (const m of streams.values()) {
@@ -752,7 +761,7 @@ const FILE_TYPES = {
   ".ogg": "audio/ogg", ".oga": "audio/ogg", ".opus": "audio/ogg", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav",
   ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime",
 };
-// An image the owner attaches in #commands: its type from its first bytes, never from its name.
+// An image's type comes from its first bytes, never from its name.
 function imageExt(b) {
   if (b.length > 8 && b[0] === 0x89 && b.toString("latin1", 1, 4) === "PNG") return "png";
   if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "jpg";
@@ -760,29 +769,78 @@ function imageExt(b) {
   if (b.length > 12 && b.toString("latin1", 0, 4) === "RIFF" && b.toString("latin1", 8, 12) === "WEBP") return "webp";
   return null;
 }
-// Images go into the outbox's att/ folder before the message that names them, each written whole and then renamed.
-// The folder is group-writable (setgid, like the outbox) so the bridge can take them away. Returns their names or null.
-function keepImages(images) {
-  if (!images.length) return [];
+// A file's name on disk: a fresh id and an extension. An image's extension comes from its bytes (a pasted screenshot has
+// no name; a file named .png that isn't one is kept as a plain download). Anything else keeps its own extension, and is
+// served only as a download unless FILE_TYPES knows it.
+const IMAGE_EXT = /^(png|jpe?g|gif|webp)$/;
+function fileExt(name, buf) {
+  const img = imageExt(buf);
+  if (img) return img;
+  const ext = (/\.([a-z0-9]{1,8})$/i.exec(String(name ?? ""))?.[1] ?? "").toLowerCase();
+  return ext && !IMAGE_EXT.test(ext) ? ext : "bin";
+}
+function cleanName(name, ext) {
+  const s = String(name ?? "").normalize("NFC").replace(/[\u0000-\u001f\u007f-\u009f/\\]/g, "").replace(/\s+/g, " ").trim();
+  if (!s) return `${IMAGE_EXT.test(ext) ? "image" : "file"}.${ext}`;
+  return s.length > 120 ? `${s.slice(0, 100)}…${s.slice(-19)}` : s;
+}
+// The files of a DM or channel line: { files: [{ file, name, size? }] }, or one { file, name } in older lines.
+function filesOf(e) {
+  const list = Array.isArray(e.files) ? e.files : e.file ? [{ file: e.file, name: e.name }] : [];
+  return list
+    .filter((f) => typeof f?.file === "string" && FILE_NAME.test(f.file))
+    .slice(0, MAX_FILES)
+    .map((f) => ({ file: f.file, name: String(f.name ?? f.file).slice(0, 120), ...(Number.isFinite(f.size) && f.size > 0 ? { size: Math.round(f.size) } : {}) }));
+}
+// A message from the client: JSON, or multipart (a "json" field and up to MAX_FILES "file" fields) when files come
+// along. Returns { body, files: [{ buf, ext, name }] } or { error }.
+async function readMessage(req) {
+  if (!(req.headers.get("content-type") || "").startsWith("multipart/form-data")) return { body: await req.json().catch(() => null), files: [] };
+  if (Number(req.headers.get("content-length") || 0) > MAX_UPLOAD + 1024 * 1024) return { error: MSG.badFiles, status: 413 };
+  const fd = await req.formData().catch(() => null);
+  if (!fd) return { error: MSG.badFiles };
+  let body = null;
+  try {
+    body = JSON.parse(String(fd.get("json") ?? "{}"));
+  } catch {}
+  const uploads = fd.getAll("file").filter((f) => typeof f === "object" && f !== null);
+  if (!body || uploads.length > MAX_FILES) return { error: MSG.badFiles };
+  let total = 0;
+  const files = [];
+  for (const f of uploads) {
+    total += f.size;
+    if (!f.size) return { error: MSG.badFiles };
+    if (f.size > MAX_FILE || total > MAX_UPLOAD) return { error: MSG.badFiles, status: 413 };
+    const buf = Buffer.from(await f.arrayBuffer());
+    const ext = fileExt(f.name, buf);
+    files.push({ buf, ext, name: cleanName(f.name, ext) });
+  }
+  return { body, files };
+}
+// Files go into the outbox's att/ folder before the message that names them, each written whole and then renamed.
+// The folder is group-writable (setgid, like the outbox) so the bridge can take them away. Returns [{ file, name }],
+// or null when they can't be written.
+function keepFiles(files) {
+  if (!files.length) return [];
   const dir = join(OUTBOX, "att");
-  const names = [];
+  const kept = [];
   try {
     if (!existsSync(dir)) {
       mkdirSync(dir);
       chmodSync(dir, 0o2770);
     }
-    for (const { buf, ext } of images) {
-      const name = `${randomUUID()}.${ext}`;
-      const tmp = join(dir, `.${name}.tmp`);
+    for (const { buf, ext, name } of files) {
+      const file = `${randomUUID()}.${ext}`;
+      const tmp = join(dir, `.${file}.tmp`);
       writeFileSync(tmp, buf, { mode: 0o660 });
-      renameSync(tmp, join(dir, name));
-      names.push(name);
+      renameSync(tmp, join(dir, file));
+      kept.push({ file, name });
     }
-    return names;
+    return kept;
   } catch {
-    for (const n of names) {
+    for (const k of kept) {
       try {
-        unlinkSync(join(dir, n));
+        unlinkSync(join(dir, k.file));
       } catch {}
     }
     return null;
@@ -885,12 +943,15 @@ async function api(req, url) {
     if (req.method === "POST") {
       if (!sameOrigin(req, url)) return json({ error: MSG.badOrigin }, 403);
       if (!who.agent) return json({ error: MSG.noWebChat(who.name) }, 400);
-      const body = await req.json().catch(() => null);
-      const text = String(body?.text ?? "").trim();
-      if (!text || text.length > 2000) return json({ error: MSG.length }, 400);
+      const msg = await readMessage(req);
+      if (msg.error) return json({ error: msg.error }, msg.status ?? 400);
+      const text = String(msg.body?.text ?? "").trim();
+      if ((!text && !msg.files.length) || text.length > 2000) return json({ error: MSG.length }, 400);
       const limit = overLimit(who.key, CHAT_PER_HOUR, MSG.hourLimit);
       if (limit) return json({ error: limit }, 429);
-      const id = drop({ chatId: chatIdOf(who.key), to: who.key, text });
+      const files = keepFiles(msg.files);
+      if (!files) return json({ error: MSG.outbox }, 503);
+      const id = drop({ chatId: chatIdOf(who.key), to: who.key, text, ...(files.length ? { files } : {}) });
       if (!id) return json({ error: MSG.outbox }, 503);
       countSent(who.key);
       return json({ ok: true, id }, 202);
@@ -900,23 +961,27 @@ async function api(req, url) {
   // it mentions, or to the lead; the bridge records it in _channel.jsonl and wakes them.
   if (path === "/api/channel" && req.method === "POST") {
     if (!sameOrigin(req, url)) return json({ error: MSG.badOrigin }, 403);
-    const body = await req.json().catch(() => null);
+    const msg = await readMessage(req);
+    if (msg.error) return json({ error: msg.error }, msg.status ?? 400);
+    const body = msg.body;
     const project = body?.project == null ? null : String(body.project);
     if (project !== null && !projects().some((p) => p.slug === project && p.status === "active")) return json({ error: MSG.noChannel }, 400);
     const text = String(body?.text ?? "").trim();
-    if (!text || text.length > 2000) return json({ error: MSG.length }, 400);
+    if ((!text && !msg.files.length) || text.length > 2000) return json({ error: MSG.length }, 400);
     const agents = new Set(members().filter((x) => x.agent).map((x) => x.key));
     const to = [...new Set(Array.isArray(body?.to) ? body.to.map(String).filter((k) => agents.has(k)) : [])].slice(0, MAX_MENTIONS);
     if (!to.length && !lead()) return json({ error: MSG.noChannel }, 400);
     const bucket = `#${project ?? "team"}`;
     const limit = overLimit(bucket, CHANNEL_PER_HOUR, MSG.channelHourLimit);
     if (limit) return json({ error: limit }, 429);
-    const id = drop({ type: "channel", project, to, text });
+    const files = keepFiles(msg.files);
+    if (!files) return json({ error: MSG.outbox }, 503);
+    const id = drop({ type: "channel", project, to, text, ...(files.length ? { files } : {}) });
     if (!id) return json({ error: MSG.outbox }, 503);
     countSent(bucket);
     return json({ ok: true, id }, 202);
   }
-  // #commands: read it (the Manager's channel, mirrored), or write to the Manager, with up to four images.
+  // #commands: read it (the Manager's channel, mirrored), or write to the Manager, files and all.
   if (path === "/api/commands" && req.method === "GET") {
     if (!commands()) return json({ error: MSG.noCommands }, 404);
     // The minute is part of the version, so a mirror that stops writing shows as stale within a minute or so.
@@ -928,43 +993,24 @@ async function api(req, url) {
   if (path === "/api/commands" && req.method === "POST") {
     if (!sameOrigin(req, url)) return json({ error: MSG.badOrigin }, 403);
     if (!commands()) return json({ error: MSG.noCommands }, 400);
-    let text = "";
-    let reply = null;
-    let uploads = [];
-    if ((req.headers.get("content-type") || "").startsWith("multipart/form-data")) {
-      const fd = await req.formData().catch(() => null);
-      if (!fd) return json({ error: MSG.badImage }, 400);
-      text = String(fd.get("text") ?? "");
-      reply = fd.get("reply");
-      uploads = fd.getAll("file").filter((f) => typeof f === "object" && f !== null);
-    } else {
-      const body = await req.json().catch(() => null);
-      text = String(body?.text ?? "");
-      reply = body?.reply;
-    }
-    text = text.trim();
-    if (text.length > 2000 || (!text && !uploads.length)) return json({ error: MSG.length }, 400);
-    if (uploads.length > MAX_IMAGES) return json({ error: MSG.badImage }, 400);
+    const msg = await readMessage(req);
+    if (msg.error) return json({ error: msg.error }, msg.status ?? 400);
+    const text = String(msg.body?.text ?? "").trim();
+    const reply = msg.body?.reply;
+    if (text.length > 2000 || (!text && !msg.files.length)) return json({ error: MSG.length }, 400);
     const now = Date.now();
     const recent = (sent.get("@commands") || []).filter((t) => now - t < 3_600_000);
     sent.set("@commands", recent);
     if (recent.length >= COMMANDS_PER_HOUR) return json({ error: MSG.commandsHourLimit }, 429);
-    const images = [];
-    for (const f of uploads) {
-      if (!f.size || f.size > MAX_IMAGE) return json({ error: MSG.badImage }, 400);
-      const buf = Buffer.from(await f.arrayBuffer());
-      const ext = imageExt(buf);
-      if (!ext) return json({ error: MSG.badImage }, 400);
-      images.push({ buf, ext });
-    }
-    const names = keepImages(images);
-    if (!names) return json({ error: MSG.outbox }, 503);
-    const id = drop({ type: "commands", text, reply: /^\d{15,25}$/.test(String(reply ?? "")) ? String(reply) : null, files: names });
+    const files = keepFiles(msg.files);
+    if (!files) return json({ error: MSG.outbox }, 503);
+    const id = drop({ type: "commands", text, reply: /^\d{15,25}$/.test(String(reply ?? "")) ? String(reply) : null, files });
     if (!id) return json({ error: MSG.outbox }, 503);
     recent.push(now);
     return json({ ok: true, id }, 202);
   }
-  // A file attached to a channel message. Images show inline; anything else downloads.
+  // A file attached to a message. Images, sound and video show inline; anything else downloads, under the name
+  // given in ?name= (the one it was sent with).
   m = path.match(/^\/api\/file\/([^/]+)$/);
   if (m && req.method === "GET") {
     if (!FILE_NAME.test(m[1])) return json({ error: MSG.notFound }, 404);
@@ -977,7 +1023,7 @@ async function api(req, url) {
       "Content-Type": type ?? "application/octet-stream",
       "Cache-Control": "private, max-age=86400, immutable",
       "Accept-Ranges": "bytes",
-      ...(type ? {} : { "Content-Disposition": `attachment; filename="${m[1]}"` }),
+      ...(type ? {} : { "Content-Disposition": `attachment; filename="${m[1]}"; filename*=UTF-8''${encodeURIComponent(cleanName(url.searchParams.get("name") || m[1], "bin"))}` }),
     };
     // Audio and video players (Safari's above all) ask for byte ranges.
     const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get("range") || "");
@@ -996,6 +1042,7 @@ async function api(req, url) {
 Bun.serve({
   port: PORT,
   idleTimeout: 30,
+  maxRequestBodySize: MAX_UPLOAD + 2 * 1024 * 1024,
   async fetch(req) {
     const url = new URL(req.url);
     if (url.pathname === "/healthz") return new Response("ok");

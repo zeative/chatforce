@@ -67,6 +67,14 @@ const ICONS = {
   music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
   imagePlus: '<path d="M16 5h6M19 2v6M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/><circle cx="9" cy="9" r="2"/>',
   idCard: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M16 10h2M16 14h2M6.17 15a3 3 0 0 1 5.66 0"/><circle cx="9" cy="11" r="2"/>',
+  plusCircle: '<circle cx="12" cy="12" r="10"/><path d="M8 12h8M12 8v8"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>',
+  upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/>',
+  zoomIn: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35M11 8v6M8 11h6"/>',
+  zoomOut: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35M8 11h6"/>',
+  chevL: '<path d="m15 18-6-6 6-6"/>',
+  film: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M3 7.5h4M3 12h18M3 16.5h4M17 3v18M17 7.5h4M17 16.5h4"/>',
+  fileText: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4M10 9H8M16 13H8M16 17H8"/>',
 };
 function icon(name, cls = "") {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -1189,29 +1197,151 @@ function paintLive() {
   box.replaceWith(liveBox(box.dataset.live));
 }
 
-// A file attached to a channel message: an image shows inline, anything else is a download.
+// ---------- files in messages ----------
+// As on Discord: images first (one at its own shape, several as a mosaic), then players for sound and video, then a
+// card for anything else that downloads under the name it was sent with. A message still uploading shows its progress
+// instead; once up, its files show from this browser until the bridge has them.
 const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
 const AUDIO = /\.(ogg|oga|opus|mp3|m4a|wav)$/i;
 const VIDEO = /\.(mp4|webm|mov)$/i;
-function attachment(e) {
-  const url = `/api/file/${encodeURIComponent(e.file)}`;
-  // A voice message or any other sound plays in place, as in Discord.
-  if (AUDIO.test(e.file))
-    return el(
-      "div",
-      { class: "attach-audio" },
-      el("span", { class: "aa-head" }, icon(/^voice-message/.test(e.name || "") ? "mic" : "music", "ico-16"), el("span", {}, /^voice-message/.test(e.name || "") ? L.commands.voice : e.name || e.file), e.dur ? el("span", { class: "aa-dur" }, fmtClock(e.dur)) : null),
-      el("audio", { controls: true, preload: "none", src: url }),
-    );
-  if (VIDEO.test(e.file)) return el("video", { class: "attach-video", controls: true, preload: "metadata", src: url });
-  if (!IMAGE.test(e.file)) return el("a", { class: "attach-file", href: url, download: e.name || "" }, icon("file", "ico-20"), el("span", {}, e.name || e.file));
-  const img = el("img", { src: url, alt: e.name || "", loading: "lazy", decoding: "async" });
+const TEXTISH = /\.(txt|md|csv|json|log|ya?ml|xml|html?|css|js|ts|py|sh)$/i;
+const fileUrl = (f) => f.url ?? `/api/file/${encodeURIComponent(f.file)}`;
+const saveUrl = (f) => f.url ?? `${fileUrl(f)}?name=${encodeURIComponent(f.name || f.file)}`;
+const kindOfFile = (f) => {
+  if (f.kind) return f.kind;
+  if (f.type && f.type !== "file") return f.type;
+  const n = f.file || f.name || "";
+  return IMAGE.test(n) ? "image" : AUDIO.test(n) ? "audio" : VIDEO.test(n) ? "video" : "file";
+};
+function fmtSize(n) {
+  if (!(n > 0)) return "";
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 ** 2) return `${Math.round(n / 1024)} KB`;
+  return `${(n / 1024 ** 2).toFixed(n < 10 * 1024 ** 2 ? 1 : 0)} MB`;
+}
+// `who` ({ key, name?, at }) goes with each image, so the viewer can say who sent it and when.
+function imageTile(f, who) {
+  const img = el("img", { src: fileUrl(f), alt: f.name || "", loading: "lazy", decoding: "async", draggable: "false" });
   // An image that loads late grows the channel; stay at the bottom if that is where the reader was.
   img.addEventListener("load", () => {
     const sc = img.closest(".scroller");
     if (sc && sc.scrollHeight - sc.scrollTop - sc.clientHeight - img.offsetHeight < 80) sc.scrollTop = sc.scrollHeight;
   });
-  return el("a", { class: "attach-img", href: url, target: "_blank", rel: "noopener", "data-tip": e.name || null }, img);
+  return el(
+    "a",
+    { class: "attach-img", href: fileUrl(f), target: "_blank", rel: "noopener", "data-view": "", "data-fname": f.name || "", "data-key": who?.key ?? "", "data-who": who?.name ?? "", "data-at": who?.at ?? "", "aria-label": f.name || L.commands.kind.image },
+    img,
+  );
+}
+function fileCard(f, kind) {
+  const ic = icon(kind === "video" ? "film" : kind === "audio" ? "music" : TEXTISH.test(f.name || f.file || "") ? "fileText" : "file", "ico-28 af-ico");
+  const size = fmtSize(f.size);
+  const meta = el("span", { class: "af-meta" }, el("span", { class: "af-name" }, f.name || f.file), size ? el("span", { class: "af-size" }, size) : null);
+  if (!f.file && !f.url) return el("div", { class: "attach-file gone", "data-tip": f.big ? L.commands.fileBig : L.commands.fileGone }, ic, meta);
+  return el("a", { class: "attach-file", href: saveUrl(f), download: f.name || "", "data-tip": L.upload.download }, ic, meta, icon("download", "ico-20 af-dl"));
+}
+function soundView(f) {
+  const voice = /^voice-message/.test(f.name || "");
+  // A voice message or any other sound plays in place, as in Discord.
+  return el(
+    "div",
+    { class: "attach-audio" },
+    el("span", { class: "aa-head" }, icon(voice ? "mic" : "music", "ico-16"), el("span", {}, voice ? L.commands.voice : f.name || f.file), f.dur ? el("span", { class: "aa-dur" }, fmtClock(f.dur)) : null),
+    el("audio", { controls: true, preload: "none", src: fileUrl(f) }),
+  );
+}
+function filesView(files, who) {
+  if (!files?.length) return null;
+  const list = files.map((f) => ({ f, kind: kindOfFile(f), here: !!(f.file || f.url) }));
+  const imgs = list.filter((x) => x.kind === "image" && x.here);
+  // Then video, sound, and the rest; what isn't here any more shows as a card in its place.
+  const order = { video: 0, audio: 1 };
+  const rest = list.filter((x) => !imgs.includes(x)).sort((a, b) => (a.here ? (order[a.kind] ?? 2) : 2) - (b.here ? (order[b.kind] ?? 2) : 2));
+  return el(
+    "div",
+    { class: "attachments" },
+    imgs.length === 1 ? imageTile(imgs[0].f, who) : imgs.length ? el("div", { class: `att-grid n${Math.min(imgs.length, 5)}` }, imgs.map((x) => imageTile(x.f, who))) : null,
+    rest.map(({ f, kind, here }) =>
+      !here ? fileCard(f, kind) : kind === "audio" ? soundView(f) : kind === "video" ? el("video", { class: "attach-video", controls: true, preload: "metadata", src: fileUrl(f) }) : fileCard(f, kind),
+    ),
+  );
+}
+// What a message carries under its text: its upload while it goes, then its files.
+const attachedOf = (e, who) => (e.pending && e.upId && (e.progress ?? 0) < 1 ? uploadBar(e) : filesView(e.files, who));
+function uploadBar(e) {
+  const pct = `${Math.round((e.progress ?? 0) * 100)}%`;
+  const one = e.files.length === 1 ? e.files[0] : null;
+  return el(
+    "div",
+    { class: "upload", "data-up": e.upId },
+    icon(one ? (one.kind === "image" ? "imagePlus" : one.kind === "video" ? "film" : "file") : "upload", "ico-28 up-ico"),
+    el(
+      "div",
+      { class: "up-main" },
+      el("div", { class: "up-top" }, el("span", { class: "up-name" }, one ? one.name : tr(L.upload.sending, { n: e.files.length })), el("span", { class: "up-pct" }, pct)),
+      el("div", { class: "up-bar", role: "progressbar", "aria-label": tr(L.upload.sending, { n: e.files.length }), "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": parseInt(pct) }, el("i", { style: `width: ${pct}` })),
+    ),
+    el("button", { type: "button", class: "up-x", "aria-label": L.upload.cancel, "data-tip": L.upload.cancel, "data-cancel": e.upId }, icon("x", "ico-16")),
+  );
+}
+function paintUpload(p) {
+  const n = chEl().querySelector(`.upload[data-up="${p.upId}"]`);
+  if (!n) return;
+  const pct = Math.round(p.progress * 100);
+  n.querySelector(".up-pct").textContent = `${pct}%`;
+  n.querySelector(".up-bar i").style.width = `${pct}%`;
+  n.querySelector(".up-bar").setAttribute("aria-valuenow", pct);
+}
+
+// ---------- sending, files and all ----------
+// Without files a message is one small JSON request; with them it goes as a form, through XMLHttpRequest so its
+// upload can show progress and be cancelled.
+const UPLOADS = { n: 0, live: new Map() };
+function deliver(path, body, files, p) {
+  if (!files.length) return api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const fd = new FormData();
+  fd.append("json", JSON.stringify(body));
+  for (const x of files) fd.append("file", x.f, x.name);
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    const done = () => UPLOADS.live.delete(p.upId);
+    UPLOADS.live.set(p.upId, xhr);
+    xhr.open("POST", path);
+    xhr.upload.onprogress = (e) => {
+      if (!e.lengthComputable) return;
+      p.progress = Math.min(0.99, e.loaded / e.total); // 100% once the server has it
+      paintUpload(p);
+    };
+    xhr.onload = () => {
+      done();
+      let j = {};
+      try {
+        j = JSON.parse(xhr.responseText || "{}");
+      } catch {}
+      if (xhr.status === 401) return showLogin(j.login ? "" : j.error), reject(new Error("401"));
+      if (xhr.status >= 200 && xhr.status < 300) return (p.progress = 1), resolve(j);
+      reject(Object.assign(new Error(j.error || (xhr.status === 413 ? L.upload.tooMuch : tr(L.serverReplied, { status: xhr.status }))), { status: xhr.status }));
+    };
+    xhr.onerror = () => (done(), reject(new Error(L.upload.failed)));
+    xhr.onabort = () => (done(), reject(Object.assign(new Error(L.upload.cancelled), { aborted: true })));
+    xhr.send(fd);
+  });
+}
+// The owner's message as it shows while it goes: files as this browser has them, and the upload's progress.
+function outgoing(p, files) {
+  if (!files.length) return p;
+  return Object.assign(p, { files: files.map(({ name, size, kind, url }) => ({ name, size, kind, url })), upId: `u${++UPLOADS.n}`, progress: 0 });
+}
+const released = (files) => setTimeout(() => files.forEach((x) => x.url && URL.revokeObjectURL(x.url)), 120_000);
+// A message that didn't go: its words, its reply and its files go back to the composer. A cancelled upload just says so.
+function unsent(ck, err, typed, ta, reply, files) {
+  if (!ta.value) ta.value = typed;
+  if (reply) S.reply[ck] = reply;
+  if (files.length) putBack(ck, files);
+  autosize(ta);
+  if (err.aborted) toast(L.upload.cancelled, "x");
+  else S.sendError = err.message;
+  paintChannel();
 }
 
 // A channel mixes two kinds of rows: what agents sent each other (edges: one line, cut at the source, led by who it woke)
@@ -1227,8 +1357,8 @@ function renderFeed(list, home, slug) {
     const to = Array.isArray(e.to) ? e.to : e.to ? [e.to] : [];
     // The owner's own message keeps one identity from "sending" to "sent", so it animates once. A streamed reply
     // keeps its stream's id while it grows.
-    const id = own ? `own|${e.text}` : (e.id ?? `${e.at}|${e.from}|${to.join(",")}|${String(e.text ?? "").slice(0, 48)}`);
-    if (!matches(e.text, member(e.from).name, ...to.map((k) => member(k).name), e.project, e.name)) {
+    const id = own ? `own|${e.text}|${e.files?.length ?? 0}` : (e.id ?? `${e.at}|${e.from}|${to.join(",")}|${String(e.text ?? "").slice(0, 48)}`);
+    if (!matches(e.text, member(e.from).name, ...to.map((k) => member(k).name), e.project, ...(e.files ?? []).map((f) => f.name))) {
       arrived(id);
       continue;
     }
@@ -1268,7 +1398,7 @@ function renderFeed(list, home, slug) {
             : raw
               ? el("div", { class: "txt" }, lead, el("span", { html: md(text) }), !post && raw.length >= CLIP ? el("span", { class: "clip", "data-tip": L.clipped }, "…") : null)
               : null,
-          e.file ? attachment(e) : null,
+          attachedOf(e, { key: e.from, at: e.at }),
         ],
         data: e.pending
           ? null
@@ -1316,30 +1446,28 @@ function sendError() {
   S.sendError = null;
   return err;
 }
-async function sendToChannel(slug, typed, ta, reply) {
+async function sendToChannel(slug, typed, ta, reply, files = []) {
   const ck = chanKey(slug);
   // A reply goes to whoever wrote the message it answers, as well as anyone @mentioned.
   const to = [...new Set([...(reply ? [reply.key] : []), ...mentionsIn(typed)])].slice(0, 5);
   if (!to.length && !S.st?.lead) {
     ta.value = typed;
+    if (files.length) putBack(ck, files);
     autosize(ta);
     S.sendError = L.needMention;
     return paintChannel();
   }
   const text = reply ? `${quoteOf(reply)}\n${typed}` : typed;
   S.newSince = null;
-  const p = { from: "owner", kind: "post", text, to: to.length ? to : [S.st.lead], project: slug, at: new Date().toISOString() };
+  const p = outgoing({ from: "owner", kind: "post", text, to: to.length ? to : [S.st.lead], project: slug, at: new Date().toISOString() }, files);
   (S.pending[ck] ||= []).push(p);
   paintChannel();
   try {
-    await api("/api/channel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ project: slug, text, to }) });
+    await deliver("/api/channel", { project: slug, text, to }, files, p);
+    released(files);
   } catch (err) {
     S.pending[ck] = (S.pending[ck] || []).filter((x) => x !== p);
-    if (!ta.value) ta.value = typed;
-    if (reply) S.reply[ck] = reply;
-    autosize(ta);
-    S.sendError = err.message;
-    paintChannel();
+    unsent(ck, err, typed, ta, reply, files);
   }
   S.chV = null;
   loadChannel();
@@ -1348,7 +1476,9 @@ function viewFeed(data, slug) {
   freezeNew(data);
   const ck = chanKey(slug);
   // A message just sent shows at once, dimmed, until the bridge has recorded it.
-  const pend = (S.pending[ck] || []).filter((p) => !data.some((x) => x.kind === "post" && isOwner(x.from) && x.text === p.text && new Date(x.at) >= new Date(p.at) - 5000));
+  const pend = (S.pending[ck] || []).filter(
+    (p) => !data.some((x) => x.kind === "post" && isOwner(x.from) && x.text === p.text && (x.files?.length ?? 0) === (p.files?.length ?? 0) && new Date(x.at) >= new Date(p.at) - 5000),
+  );
   S.pending[ck] = pend;
   const all = [...data, ...pend.map((p) => ({ ...p, pending: true }))];
   const rows = renderFeed(all, !slug, slug);
@@ -1374,9 +1504,10 @@ function viewFeed(data, slug) {
         composer({
           key: ck,
           mentions: true,
+          where: `#${chanName(slug)}`,
           placeholder: tr(L.messageChannel, { name: chanName(slug) }),
           label: tr(L.messageChannel, { name: chanName(slug) }),
-          onSend: (text, ta, reply) => sendToChannel(slug, text, ta, reply),
+          onSend: (text, ta, reply, files) => sendToChannel(slug, text, ta, reply, files),
         }),
         liveBox(`feed:${slug ?? ""}`),
       ),
@@ -1419,11 +1550,6 @@ function cmdRef(r) {
     !r.text && r.att ? icon(r.att === "audio" ? "mic" : r.att === "image" ? "imagePlus" : "file", "ico-14 rr-ico") : null,
   );
 }
-function cmdFile(f) {
-  if (f.url) return el("span", { class: "attach-img" }, el("img", { src: f.url, alt: f.name }));
-  if (!f.file) return el("span", { class: "attach-file gone", "data-tip": L.commands.fileGone }, icon("file", "ico-20"), el("span", {}, f.name));
-  return attachment(f);
-}
 function renderCommands(list) {
   const out = [];
   let prev = null;
@@ -1464,7 +1590,7 @@ function renderCommands(list) {
           : e.text
             ? el("div", { class: "txt" }, el("span", { html: md(e.text) }), e.edited ? el("span", { class: "edited" }, ` ${L.commands.edited}`) : null)
             : null,
-        (e.files ?? []).map(cmdFile),
+        attachedOf(e, { key: sys ? "system" : e.from, name, at: e.at }),
         e.local ? el("p", { class: "msg-note" }, icon("x", "ico-14"), L.commands.notSent) : null,
       ],
       data: e.pending ? null : { text: e.text, canReply: true, sid: sidOf(`c|${e.id}`), conv: CMD, cid: e.id, ...(name ? { name } : {}) },
@@ -1488,32 +1614,18 @@ function managerAwaited(all) {
   S.thinkTimer = setTimeout(() => paintChannel(), left + 50);
   return ["manager"];
 }
-async function sendCommands(typed, ta, reply, imgs = []) {
+async function sendCommands(typed, ta, reply, files = []) {
   S.newSince = null;
   const quoted = reply ? { id: reply.cid ?? "", from: isOwner(reply.key) ? "owner" : reply.key === "system" ? null : reply.key, ...(reply.name ? { name: reply.name } : {}), text: snippet(reply.text) } : null;
-  const p = { from: "owner", via: "hq", text: typed, at: new Date().toISOString(), pending: true, files: imgs.map((im) => ({ type: "image", name: im.name, url: im.url })), ...(quoted ? { reply: quoted } : {}) };
+  const p = outgoing({ from: "owner", via: "hq", text: typed, at: new Date().toISOString(), pending: true, ...(quoted ? { reply: quoted } : {}) }, files);
   (S.pending[CMD] ||= []).push(p);
   paintChannel();
   try {
-    let body = JSON.stringify({ text: typed, reply: reply?.cid ?? null });
-    let headers = { "Content-Type": "application/json" };
-    if (imgs.length) {
-      body = new FormData();
-      body.append("text", typed);
-      if (reply?.cid) body.append("reply", reply.cid);
-      for (const im of imgs) body.append("file", im.file, im.name);
-      headers = undefined;
-    }
-    await api("/api/commands", { method: "POST", headers, body });
-    setTimeout(() => imgs.forEach((im) => URL.revokeObjectURL(im.url)), 120_000);
+    await deliver("/api/commands", { text: typed, reply: reply?.cid ?? null }, files, p);
+    released(files);
   } catch (err) {
     S.pending[CMD] = (S.pending[CMD] || []).filter((x) => x !== p);
-    if (!ta.value) ta.value = typed;
-    if (reply) S.reply[CMD] = reply;
-    if (imgs.length && COMP.key === CMD) (COMP.images = [...imgs, ...COMP.images].slice(0, MAX_IMAGES)), paintTray();
-    autosize(ta);
-    S.sendError = err.message;
-    paintChannel();
+    unsent(CMD, err, typed, ta, reply, files);
   }
   S.chV = null;
   loadChannel();
@@ -1523,7 +1635,7 @@ function viewCommands(d) {
   freezeNew(list);
   // A message just sent shows at once, dimmed, until the bridge has it on Discord.
   const pend = (S.pending[CMD] || []).filter(
-    (p) => !list.some((x) => isOwner(x.from) && x.via === "hq" && x.text === p.text && (x.files?.length ?? 0) === p.files.length && new Date(x.at) >= new Date(p.at) - 5000),
+    (p) => !list.some((x) => isOwner(x.from) && x.via === "hq" && x.text === p.text && (x.files?.length ?? 0) === (p.files?.length ?? 0) && new Date(x.at) >= new Date(p.at) - 5000),
   );
   S.pending[CMD] = pend;
   const all = [...list, ...pend];
@@ -1545,10 +1657,10 @@ function viewCommands(d) {
         sendError(),
         composer({
           key: CMD,
-          attach: true,
+          where: `#${L.ch.commands}`,
           placeholder: tr(L.messageChannel, { name: L.ch.commands }),
           label: tr(L.messageChannel, { name: L.ch.commands }),
-          onSend: (text, ta, reply, imgs) => sendCommands(text, ta, reply, imgs),
+          onSend: (text, ta, reply, files) => sendCommands(text, ta, reply, files),
         }),
         liveBox("mgr:"),
       ),
@@ -1871,42 +1983,49 @@ function autosize(ta) {
   ta.style.height = `${Math.min(ta.scrollHeight, window.innerHeight * 0.4)}px`;
 }
 // One composer per conversation, kept across repaints so the caret and an open @ list survive new messages.
-// A draft stays with its conversation when you switch away and back, as in Discord.
-// With `attach`, images come along too: the button, a paste, or a drop on the composer; they wait in a tray above it.
-const COMP = { key: null, node: null, ta: null, btn: null, opts: null, rbar: null, tray: null, images: [], drafts: new Map() };
+// A draft stays with its conversation when you switch away and back, as in Discord: its words and its files.
+// Files come from the + button, a paste (a screenshot, a copied file, or text too long for one message) or a drop
+// anywhere on the window; they wait in a tray above the composer.
+const TEXT_MAX = 1880;
+const COMP = { key: null, node: null, ta: null, btn: null, plus: null, opts: null, rbar: null, tray: null, files: [], drafts: new Map(), fileDrafts: new Map() };
 function composer(opts) {
   if (COMP.key !== opts.key || !COMP.node) {
     if (COMP.ta) COMP.drafts.set(COMP.key, COMP.ta.value);
-    for (const im of COMP.images) URL.revokeObjectURL(im.url);
-    COMP.images = [];
-    const ta = el("textarea", { rows: 1, maxlength: 1880 });
+    if (COMP.key && COMP.files.length) COMP.fileDrafts.set(COMP.key, COMP.files);
+    COMP.files = COMP.fileDrafts.get(opts.key) ?? [];
+    COMP.fileDrafts.delete(opts.key);
+    const ta = el("textarea", { rows: 1, maxlength: TEXT_MAX });
     const btn = el("button", { class: "send", type: "submit", "aria-label": L.send, "data-tip": L.send }, icon("send", "ico-20"));
     const picker = opts.mentions ? mentionPicker(ta) : null;
     const rbar = el("div", { class: "reply-bar", hidden: true });
-    const tray = opts.attach ? el("div", { class: "att-tray", hidden: true, role: "list", "aria-label": L.commands.attached }) : null;
-    const pick = opts.attach
-      ? el("input", { type: "file", accept: IMG_TYPES.join(","), multiple: true, hidden: true, tabindex: "-1", onchange: (e) => (addImages(e.target.files), (e.target.value = "")) })
-      : null;
-    const plus = opts.attach ? el("button", { class: "attach", type: "button", "aria-label": L.commands.attach, "data-tip": L.commands.attach, onclick: () => pick.click() }, icon("imagePlus", "ico-20")) : null;
+    const tray = el("div", { class: "att-tray", hidden: true, role: "list", "aria-label": L.upload.attached });
+    const pick = el("input", { type: "file", multiple: true, hidden: true, tabindex: "-1", onchange: (e) => (addFiles(e.target.files), (e.target.value = "")) });
+    const plus = el("button", { class: "attach", type: "button", "aria-label": L.upload.attach, "data-tip": L.upload.attach, onclick: () => pick.click() }, icon("plusCircle", "ico-20"));
     const send = () => {
       const text = ta.value.trim();
-      const imgs = COMP.images.slice();
-      if ((!text && !imgs.length) || COMP.opts.disabled) return;
+      const files = COMP.files.slice();
+      if ((!text && !files.length) || COMP.opts.disabled) return;
       const reply = S.reply[COMP.key] ?? null;
       delete S.reply[COMP.key];
       paintReply();
       ta.value = "";
       autosize(ta);
       picker?.close();
-      COMP.images = [];
+      COMP.files = [];
       paintTray();
-      COMP.opts.onSend(text, ta, reply, imgs);
+      COMP.opts.onSend(text, ta, reply, files);
     };
-    if (opts.attach)
-      ta.addEventListener("paste", (e) => {
-        const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith("image/"));
-        if (files.length) e.preventDefault(), addImages(files);
-      });
+    ta.addEventListener("paste", (e) => {
+      const files = [...(e.clipboardData?.files ?? [])];
+      if (files.length) return void (e.preventDefault(), addFiles(files));
+      // Text too long for one message comes along as a file instead, as on Discord.
+      const text = e.clipboardData?.getData("text/plain") ?? "";
+      if (text.length > TEXT_MAX - ta.value.length + (ta.selectionEnd - ta.selectionStart)) {
+        e.preventDefault();
+        addFiles([new File([text], "message.txt", { type: "text/plain" })]);
+        toast(L.upload.longText, "fileText");
+      }
+    });
     ta.addEventListener("input", () => autosize(ta));
     ta.addEventListener("keydown", (e) => {
       if (picker?.keydown(e)) return;
@@ -1921,14 +2040,10 @@ function composer(opts) {
         send();
       }
     });
-    const form = el("form", { class: `composer ${plus ? "with-attach" : ""}`, onsubmit: (e) => (e.preventDefault(), send()) }, plus, ta, btn);
-    if (opts.attach) {
-      form.addEventListener("dragover", (e) => [...(e.dataTransfer?.items ?? [])].some((x) => x.kind === "file") && (e.preventDefault(), form.classList.add("drop")));
-      form.addEventListener("dragleave", () => form.classList.remove("drop"));
-      form.addEventListener("drop", (e) => (e.preventDefault(), form.classList.remove("drop"), addImages(e.dataTransfer?.files ?? [])));
-    }
-    Object.assign(COMP, { key: opts.key, ta, btn, rbar, tray, node: el("div", { class: "composer-wrap" }, picker?.box, rbar, tray, form, pick) });
+    const form = el("form", { class: "composer with-attach", onsubmit: (e) => (e.preventDefault(), send()) }, plus, ta, btn);
+    Object.assign(COMP, { key: opts.key, ta, btn, plus, rbar, tray, node: el("div", { class: "composer-wrap" }, picker?.box, rbar, tray, form, pick) });
     ta.value = COMP.drafts.get(opts.key) ?? "";
+    paintTray();
     requestAnimationFrame(() => autosize(ta));
   }
   COMP.opts = opts;
@@ -1936,44 +2051,66 @@ function composer(opts) {
   COMP.ta.disabled = !!opts.disabled;
   COMP.ta.setAttribute("aria-label", opts.label);
   COMP.btn.disabled = !!opts.disabled;
+  COMP.plus.disabled = !!opts.disabled;
   paintReply();
   return COMP.node;
 }
-const IMG_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
-const MAX_IMAGES = 4;
-function addImages(files) {
-  let refused = false;
-  for (const f of files) {
-    if (COMP.images.length >= MAX_IMAGES || !IMG_TYPES.includes(f.type) || f.size > 8 * 1024 * 1024) {
-      refused = true;
-      continue;
+const MAX_FILES = 10;
+const MAX_FILE = 25 * 1024 * 1024;
+const MAX_UPLOAD = 50 * 1024 * 1024;
+function addFiles(list) {
+  if (!COMP.node || COMP.opts?.disabled) return;
+  let why = null;
+  for (const f of list) {
+    const name = f.name || "file";
+    const total = COMP.files.reduce((n, x) => n + x.size, 0);
+    if (COMP.files.length >= MAX_FILES) why ??= L.upload.tooMany;
+    else if (!f.size) why ??= tr(L.upload.empty, { name });
+    else if (f.size > MAX_FILE) why ??= tr(L.upload.tooBig, { name });
+    else if (total + f.size > MAX_UPLOAD) why ??= L.upload.tooMuch;
+    else {
+      const kind = /^image\/(png|jpeg|gif|webp)$/.test(f.type) ? "image" : f.type.startsWith("video/") ? "video" : f.type.startsWith("audio/") ? "audio" : "file";
+      COMP.files.push({ f, name, size: f.size, kind, url: kind === "image" || kind === "video" ? URL.createObjectURL(f) : null });
     }
-    COMP.images.push({ file: f, name: f.name || "image.png", url: URL.createObjectURL(f) });
   }
-  if (refused) toast(L.commands.imageRules, "x");
+  if (why) toast(why, "x");
   paintTray();
   COMP.ta?.focus();
 }
+// Files that were on their way come back to their conversation's tray (when it isn't open, to its draft).
+function putBack(ck, files) {
+  const here = ck === COMP.key;
+  const list = [...files, ...(here ? COMP.files : (COMP.fileDrafts.get(ck) ?? []))].slice(0, MAX_FILES);
+  if (here) (COMP.files = list), paintTray();
+  else COMP.fileDrafts.set(ck, list);
+}
 function paintTray() {
   if (!COMP.tray) return;
-  COMP.tray.hidden = !COMP.images.length;
+  COMP.tray.hidden = !COMP.files.length;
   fill(
     COMP.tray,
-    COMP.images.map((im) =>
+    COMP.files.map((x) =>
       el(
         "div",
-        { class: "att-thumb", role: "listitem" },
-        el("img", { src: im.url, alt: im.name }),
+        { class: `att-tile ${x.kind}`, role: "listitem", "data-tip": `${x.name} · ${fmtSize(x.size)}` },
+        el(
+          "div",
+          { class: "att-prev" },
+          x.kind === "image" ? el("img", { src: x.url, alt: "" }) : x.kind === "video" ? el("video", { src: x.url, muted: true, preload: "metadata" }) : icon(x.kind === "audio" ? "music" : TEXTISH.test(x.name) ? "fileText" : "file", "ico-28"),
+          x.kind === "video" ? el("span", { class: "att-play" }, icon("film", "ico-14")) : null,
+        ),
+        el("span", { class: "att-name" }, x.name),
+        el("span", { class: "att-size" }, fmtSize(x.size)),
         el(
           "button",
           {
             type: "button",
             class: "att-x",
-            "aria-label": `${L.commands.removeImage}: ${im.name}`,
-            "data-tip": L.commands.removeImage,
+            "aria-label": tr(L.upload.remove, { name: x.name }),
+            "data-tip": tr(L.upload.remove, { name: x.name }),
             onclick: () => {
-              URL.revokeObjectURL(im.url);
-              COMP.images = COMP.images.filter((x) => x !== im);
+              if (x.url) URL.revokeObjectURL(x.url);
+              COMP.files = COMP.files.filter((y) => y !== x);
               paintTray();
               COMP.ta?.focus();
             },
@@ -2202,7 +2339,7 @@ function viewDM(d, key) {
   const m = member(key);
   const msgs = d.messages.slice();
   freezeNew(msgs);
-  const pend = (S.pending[key] || []).filter((p) => !msgs.some((x) => isOwner(x.from) && x.text === p.text && new Date(x.at) >= new Date(p.at) - 5000));
+  const pend = (S.pending[key] || []).filter((p) => !msgs.some((x) => isOwner(x.from) && x.text === p.text && (x.files?.length ?? 0) === (p.files?.length ?? 0) && new Date(x.at) >= new Date(p.at) - 5000));
   S.pending[key] = pend;
   const run = runningOf(key)[0];
   const all = [...msgs, ...pend.map((p) => ({ ...p, pending: true }))];
@@ -2242,8 +2379,8 @@ function viewDM(d, key) {
       return;
     }
     // The owner's own message keeps one identity from "sending" to "sent", so it animates once.
-    const id = isOwner(e.from) ? `own|${e.text}` : (e.id ?? `${e.at}|${e.from}|${String(e.text).slice(0, 48)}`);
-    if (!matches(e.text)) {
+    const id = isOwner(e.from) ? `own|${e.text}|${e.files?.length ?? 0}` : (e.id ?? `${e.at}|${e.from}|${String(e.text).slice(0, 48)}`);
+    if (!matches(e.text, ...(e.files ?? []).map((f) => f.name))) {
       arrived(id);
       return;
     }
@@ -2261,7 +2398,7 @@ function viewDM(d, key) {
     const rq = isOwner(e.from) ? parseReply(String(e.text)) : null;
     const text = rq ? rq.body : String(e.text);
     const fresh = arrived(id);
-    const typed = !isOwner(e.from) && (e.live || (fresh && !S.firstPaint) || revealing(id));
+    const typed = !isOwner(e.from) && (e.live || (!!text && ((fresh && !S.firstPaint) || revealing(id))));
     out.push(
       msgRow({
         key: e.from,
@@ -2270,7 +2407,7 @@ function viewDM(d, key) {
         fresh,
         ref: rq ? replyRef(rq) : null,
         cls: `${e.pending ? "partial" : ""} ${fresh && S.thinking.has(e.from) ? "calm" : ""}`,
-        body: typed ? streamed(id, text, { live: !!e.live, fresh }) : el("div", { class: "txt", html: md(text) }),
+        body: [typed ? streamed(id, text, { live: !!e.live, fresh }) : text ? el("div", { class: "txt", html: md(text) }) : null, attachedOf(e, { key: e.from, at: e.at })],
         data: e.pending ? null : { text, canReply: !isOwner(e.from) && !!d.canChat, sid: sidOf(`d|${key}|${e.id ?? `${e.at}|${e.from}`}`), conv: dmKey(key) },
       }),
     );
@@ -2281,20 +2418,19 @@ function viewDM(d, key) {
   out.push(...thinkingRows(think));
   S.hot = think.length > 0 || !!run || all.some((x) => x.live);
   const note = !d.canChat ? el("p", { class: "note" }, tr(L.noWebChat, { name: m.name })) : bridgeNote(d.bridge);
-  const send = async (typed, ta, reply) => {
+  const send = async (typed, ta, reply, files = []) => {
     const text = reply ? `${quoteOf(reply)}\n${typed}` : typed;
     S.newSince = null;
-    const p = { from: "owner", text, at: new Date().toISOString() };
+    const p = outgoing({ from: "owner", text, at: new Date().toISOString() }, files);
     (S.pending[key] ||= []).push(p);
     S.chV = null;
+    if (files.length) paintChannel();
     try {
-      await api(`/api/dm/${key}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+      await deliver(`/api/dm/${key}`, { text }, files, p);
+      released(files);
     } catch (err) {
       S.pending[key] = (S.pending[key] || []).filter((x) => x !== p);
-      if (!ta.value) ta.value = typed;
-      if (reply) S.reply[dmKey(key)] = reply;
-      autosize(ta);
-      S.sendError = err.message;
+      unsent(dmKey(key), err, typed, ta, reply, files);
     }
     loadChannel();
   };
@@ -2313,6 +2449,7 @@ function viewDM(d, key) {
         composer({
           key: dmKey(key),
           disabled: !d.canChat,
+          where: `@${m.name}`,
           placeholder: d.canChat ? tr(L.messageTo, { name: m.name }) : L.dmUnavailable,
           label: tr(L.messageFor, { name: m.name }),
           onSend: send,
@@ -3437,6 +3574,189 @@ chEl().addEventListener("pointerleave", detachTools);
 chEl().addEventListener("focusin", (e) => {
   const row = e.target.closest(".msg");
   if (row && MSGDATA.has(row) && !e.target.closest(".msg-tools")) attachTools(row);
+});
+
+// ---------- the image viewer ----------
+// An image opens over everything, as on Discord: who sent it and when at the top left; zoom, the original, a download
+// and close at the top right; the channel's other images an arrow away. Escape, a click beside the image or a swipe
+// down closes it, and focus goes back to the image it came from. Clicking the image zooms; drag to look around.
+const VIEW = { node: null, items: [], i: 0, from: null, zoomed: false, dragged: false };
+function viewerNode() {
+  if (VIEW.node) return VIEW.node;
+  const btn = (cls, ic, label, on) => el("button", { type: "button", class: `vw-btn ${cls}`, "aria-label": label, "data-tip": label, onclick: on }, icon(ic, "ico-20"));
+  VIEW.img = el("img", { alt: "", draggable: "false" });
+  VIEW.img.addEventListener("load", () => VIEW.node.classList.remove("loading"));
+  VIEW.zoom = btn("", "zoomIn", L.viewer.zoomIn, () => zoomViewer());
+  VIEW.open = el("a", { class: "vw-btn", target: "_blank", rel: "noopener", "aria-label": L.viewer.open, "data-tip": L.viewer.open }, icon("external", "ico-20"));
+  VIEW.dl = el("a", { class: "vw-btn", "aria-label": L.viewer.download, "data-tip": L.viewer.download }, icon("download", "ico-20"));
+  VIEW.close = btn("vw-close", "x", L.viewer.close, () => closeViewer());
+  VIEW.prev = btn("vw-nav prev", "chevL", L.viewer.prev, () => stepViewer(-1));
+  VIEW.next = btn("vw-nav next", "chevR", L.viewer.next, () => stepViewer(1));
+  VIEW.who = el("div", { class: "vw-who" });
+  VIEW.foot = el("div", { class: "vw-foot" });
+  VIEW.stage = el("div", { class: "vw-stage" }, VIEW.img);
+  VIEW.node = el(
+    "div",
+    { class: "viewer", role: "dialog", "aria-modal": "true", "aria-label": L.viewer.label, hidden: true },
+    el("div", { class: "vw-top" }, VIEW.who, el("div", { class: "vw-tools" }, el("div", { class: "vw-group" }, VIEW.zoom, VIEW.open, VIEW.dl), VIEW.close)),
+    VIEW.stage,
+    VIEW.prev,
+    VIEW.next,
+    VIEW.foot,
+  );
+  VIEW.node.addEventListener("click", (e) => {
+    if (VIEW.dragged) return void (VIEW.dragged = false);
+    if (e.target === VIEW.img) return zoomViewer(!VIEW.zoomed, e);
+    if (e.target === VIEW.node || e.target === VIEW.stage || e.target.closest(".vw-foot")) closeViewer();
+  });
+  // Drag to look around a zoomed image; on a touch screen, swipe sideways for the next one and down to close.
+  let drag = null;
+  VIEW.stage.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    drag = { x: e.clientX, y: e.clientY, sl: VIEW.stage.scrollLeft, st: VIEW.stage.scrollTop, moved: false, touch: e.pointerType !== "mouse" };
+    if (VIEW.zoomed && !drag.touch) VIEW.stage.setPointerCapture(e.pointerId);
+  });
+  VIEW.stage.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x;
+    const dy = e.clientY - drag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 5) drag.moved = true;
+    if (VIEW.zoomed && !drag.touch) (VIEW.stage.scrollLeft = drag.sl - dx), (VIEW.stage.scrollTop = drag.st - dy);
+    else if (drag.touch && !VIEW.zoomed) (VIEW.img.style.transition = "none"), (VIEW.img.style.transform = `translate(${dx}px, ${Math.max(0, dy)}px)`);
+  });
+  const drop = (e) => {
+    const d = drag;
+    drag = null;
+    if (!d) return;
+    VIEW.dragged = d.moved;
+    VIEW.img.style.transition = "";
+    VIEW.img.style.transform = "";
+    if (!d.touch || VIEW.zoomed || e.type === "pointercancel") return;
+    const dx = e.clientX - d.x;
+    const dy = e.clientY - d.y;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) stepViewer(dx < 0 ? 1 : -1);
+    else if (dy > 90) closeViewer();
+  };
+  VIEW.stage.addEventListener("pointerup", drop);
+  VIEW.stage.addEventListener("pointercancel", drop);
+  document.body.append(VIEW.node);
+  return VIEW.node;
+}
+function openViewer(a) {
+  const scope = a.closest(".scroller") ?? a.parentElement;
+  const list = [...scope.querySelectorAll("a.attach-img[data-view]")];
+  VIEW.items = list.map((x) => ({ url: x.getAttribute("href"), name: x.dataset.fname, key: x.dataset.key || "system", who: x.dataset.who, at: x.dataset.at }));
+  VIEW.i = Math.max(0, list.indexOf(a));
+  VIEW.from = a;
+  closePop();
+  viewerNode().hidden = false;
+  paintViewer();
+  VIEW.close.focus({ preventScroll: true });
+}
+function closeViewer() {
+  if (!VIEW.node || VIEW.node.hidden) return;
+  VIEW.node.hidden = true;
+  VIEW.img.removeAttribute("src");
+  if (VIEW.from?.isConnected) VIEW.from.focus({ preventScroll: true });
+}
+function stepViewer(d) {
+  const i = VIEW.i + d;
+  if (i < 0 || i >= VIEW.items.length) return;
+  VIEW.i = i;
+  paintViewer();
+}
+function paintViewer() {
+  const it = VIEW.items[VIEW.i];
+  zoomViewer(false);
+  VIEW.node.classList.add("loading");
+  VIEW.img.src = it.url;
+  VIEW.img.alt = it.name || "";
+  // A new image settles in; the first one rides in with the viewer.
+  VIEW.img.classList.remove("swap");
+  void VIEW.img.offsetWidth;
+  VIEW.img.classList.add("swap");
+  VIEW.open.href = it.url;
+  VIEW.dl.href = it.url;
+  VIEW.dl.setAttribute("download", it.name || "");
+  fill(VIEW.who, avatar(it.key, 32), el("div", { class: "vw-meta" }, el("b", {}, it.who || member(it.key).name), it.at ? el("span", {}, fullDate(it.at)) : null));
+  const many = VIEW.items.length > 1;
+  VIEW.prev.hidden = VIEW.next.hidden = !many;
+  VIEW.prev.disabled = VIEW.i === 0;
+  VIEW.next.disabled = VIEW.i === VIEW.items.length - 1;
+  fill(VIEW.foot, it.name ? el("span", { class: "vw-name" }, it.name) : null, many ? el("span", { class: "vw-count" }, tr(L.viewer.count, { i: VIEW.i + 1, n: VIEW.items.length })) : null);
+  for (const j of [VIEW.i - 1, VIEW.i + 1]) if (VIEW.items[j]) new Image().src = VIEW.items[j].url;
+}
+// Zoom shows the image at full size (at least twice what fits), centred on where it was clicked.
+function zoomViewer(on = !VIEW.zoomed, e = null) {
+  const img = VIEW.img;
+  const r = img.getBoundingClientRect();
+  VIEW.zoomed = on;
+  VIEW.stage.classList.toggle("zoomed", on);
+  img.style.width = on ? `${Math.round(Math.max(img.naturalWidth, r.width * 2))}px` : "";
+  fill(VIEW.zoom, icon(on ? "zoomOut" : "zoomIn", "ico-20"));
+  VIEW.zoom.setAttribute("aria-label", on ? L.viewer.zoomOut : L.viewer.zoomIn);
+  VIEW.zoom.dataset.tip = on ? L.viewer.zoomOut : L.viewer.zoomIn;
+  if (!on || !r.width) return;
+  const fx = e ? (e.clientX - r.left) / r.width : 0.5;
+  const fy = e ? (e.clientY - r.top) / r.height : 0.5;
+  const s = VIEW.stage;
+  s.scrollLeft = fx * s.scrollWidth - s.clientWidth / 2;
+  s.scrollTop = fy * s.scrollHeight - s.clientHeight / 2;
+}
+document.addEventListener(
+  "keydown",
+  (e) => {
+    if (!VIEW.node || VIEW.node.hidden) return;
+    const stop = () => (e.preventDefault(), e.stopImmediatePropagation());
+    if (e.key === "Escape") stop(), VIEW.zoomed ? zoomViewer(false) : closeViewer();
+    else if (e.key === "ArrowLeft" || e.key === "ArrowRight") stop(), stepViewer(e.key === "ArrowLeft" ? -1 : 1);
+    else if (e.key === "Tab") {
+      const f = [...VIEW.node.querySelectorAll("button:not([hidden]):not(:disabled), a[href]")];
+      const i = f.indexOf(document.activeElement);
+      if (i < 0 || (e.shiftKey ? i === 0 : i === f.length - 1)) stop(), f[e.shiftKey ? f.length - 1 : 0].focus();
+    }
+  },
+  true,
+);
+chEl().addEventListener("click", (e) => {
+  const up = e.target.closest("[data-cancel]");
+  if (up) return UPLOADS.live.get(up.dataset.cancel)?.abort();
+  const a = e.target.closest("a.attach-img[data-view]");
+  if (!a || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  openViewer(a);
+});
+
+// ---------- dropping files on the window ----------
+// Files dragged anywhere over HQ go to the open conversation's composer, as on Discord; a card says where.
+const DROP = el("div", { class: "drop-zone", hidden: true }, el("div", { class: "dz-card" }, el("span", { class: "dz-ico" }, icon("upload", "ico-28")), el("b", { class: "dz-title" }), el("span", { class: "dz-hint" }, L.upload.dropHint)));
+document.body.append(DROP);
+let dragDepth = 0;
+const hasFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes("Files");
+const canDrop = () => !!COMP.node?.isConnected && !COMP.opts?.disabled && !$("#app").hidden;
+document.addEventListener("dragenter", (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  if (dragDepth++ === 0 && canDrop()) {
+    DROP.querySelector(".dz-title").textContent = tr(L.upload.dropTitle, { where: COMP.opts.where ?? COMP.opts.label });
+    DROP.hidden = false;
+  }
+});
+document.addEventListener("dragover", (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = canDrop() ? "copy" : "none";
+});
+document.addEventListener("dragleave", (e) => {
+  if (hasFiles(e) && --dragDepth <= 0) (dragDepth = 0), (DROP.hidden = true);
+});
+// A file let go anywhere else would replace HQ with the file; it is always caught here.
+document.addEventListener("drop", (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  dragDepth = 0;
+  DROP.hidden = true;
+  if (canDrop()) addFiles(e.dataTransfer.files);
 });
 
 // ---------- copy buttons on code and tool output ----------

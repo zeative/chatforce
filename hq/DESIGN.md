@@ -143,8 +143,20 @@ header (40px), the channel and the member list (222px). The user panel floats ov
 - **Mention list**: typing `@` in a channel opens Discord's autocomplete above the composer, the composer's width:
   an "Agents" heading, then rows (20px avatar, name, `@key` muted on the right). Arrow keys move, Enter or Tab
   inserts `@key `, Escape closes it and nothing else.
-- **Attachments**: an image shows inline at most 420 × 320px with 8px corners and opens full size in a new tab; any
-  other file is a `--deep` row with a file icon and its name, a download.
+- **Attachments**: images first, then video, sound, and file cards, 4px apart. One image shows at its own shape, at
+  most 420 × 320px with 8px corners; two to five-plus become Discord's mosaic (2 across, 1 tall + 2, 2 × 2, 3 across),
+  cropped to fill, 420px wide. A file card is a `--deep` row 420px wide: a 28px icon, the name in link blue over its
+  size in muted 11px, and a download icon on the right.
+- **Image viewer**: the image over 90% black with a 4px blur of the app behind. Top left, the sender's 32px avatar,
+  name and full date; top right, a pill of 36px tools (zoom, open original, download) and a separate 44px close.
+  44px round arrows at the sides when the channel has more images, a name and "3 of 12" at the bottom. Click the
+  image to zoom (full size, at least twice the fitted size, centred where clicked; drag to look around); Escape
+  unzooms, then closes; a click beside the image closes; on touch, swipe sideways for the next one, down to close.
+- **Uploading**: the + circle at the composer's left opens the file picker. Files wait in a tray on top of the
+  composer: 128px cards (an 88px preview or icon, the name, the size), a round × on each, scrolling sideways.
+  Dragging files over the window shows one accent card, "Upload to #channel". While a message uploads, its files are
+  one card with the progress (a 4px accent bar, the percent in tabular figures) and a ×; cancelling puts the text
+  and files back in the composer.
 - **AGENT tag**: only where a member is introduced (popout, profile panel, avatar editor). Every member but the
   owner is an agent, so the tag on every message and list row told nothing; the owner keeps the crown in lists.
 - **Sidebar rows**: 27px channel rows with an 18px icon; 32px direct-message rows with a 24px avatar and status

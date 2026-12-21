@@ -3,7 +3,7 @@
 The web app for a Chatforce team. It looks and feels like a chat app: one sidebar with the company, its projects and your conversations; the channel in the middle; the team on the right.
 
 - **The sidebar**: Overview, Team, `#commands` and `#team-activity` at the top, then one channel per active project, then your direct messages. Whoever is working shows up under the project they work in, like someone in a voice channel; click them to watch.
-- **`#commands`**: your line to the Manager, for any order about any project. It is the same conversation as the Manager's channel on Discord (`#commands` there too), so what you write on either side shows on both, voice messages and images included. You can attach images, and reply to a message to quote it. While the Manager works, the line under the composer says so. The channel shows up once the bridge writes `agents/_commands.json` (see below).
+- **`#commands`**: your line to the Manager, for any order about any project. It is the same conversation as the Manager's channel on Discord (`#commands` there too), so what you write on either side shows on both, voice messages and files included. You can reply to a message to quote it. While the Manager works, the line under the composer says so. The channel shows up once the bridge writes `agents/_commands.json` (see below).
 - **`#team-activity`**: every message and order between agents, across all projects. What you write here goes to the team lead.
 - **Project channels**: each has three tabs: **Chat** (the project's conversation), **Tasks** (owners and dependencies, blocked tasks first) and **Work logs** (every run in the project, newest first). What you write in Chat goes to the agents you @mention (type `@` to pick), or to the team lead if you mention no one. A quick reply comes back in seconds; real work is handed to the agents, who answer in the channel.
 - **Work log**: every step of an agent's run (its text, tool calls and results), live while it runs.
@@ -11,6 +11,7 @@ The web app for a Chatforce team. It looks and feels like a chat app: one sideba
 - **Team**: everyone, grouped by whether they are working, with what each one does.
 - **Direct messages**: chat with an agent. A quick answer comes back in seconds; real work is handed to the agent and shows up as a run.
 - **Jump to**: press `Ctrl K` (`⌘K` on a Mac) or click the search field in the title bar to go to any project, channel or person by typing. Start with `#` for channels or `@` for people.
+- **Files**: every composer takes up to 10 files of any kind with a message (25 MB each, 50 MB together): from the + button, pasted (a screenshot, a copied file, or text too long for one message, which comes along as `message.txt`) or dropped anywhere on the window. They wait in a tray above the composer, stay with their conversation's draft, and upload with a progress bar you can cancel. In messages, images show inline (several as a mosaic) and open in a viewer (arrow keys for the channel's other images, zoom, open the original, download); video and sound play in place; anything else is a card that downloads under its own name.
 - **Avatars**: every member has an illustrated face, and you can restyle anyone's from their profile (see below).
 
 HQ is a single Bun file (`server.mjs`) and a vanilla JS client in `public/`. There is no build step and no dependency to install: the avatar renderer is vendored as one prebuilt file.
@@ -27,19 +28,22 @@ HQ mounts the agents' home volume **read-only** at `/data` and reads:
 It writes to two places only:
 
 - `/outbox`: the owner's messages, one JSON file each. The `webchat` service in the agent container reads that folder, records each message, answers it and wakes the agents it is for:
-  - a direct message: `{ "chatId": "hq-owner-<key>", "to": "<key>", "text": "…" }`
-  - a channel message: `{ "type": "channel", "project": "<slug>" or null for #team-activity, "to": ["<key>", …], "text": "…" }`
+  - a direct message: `{ "chatId": "hq-owner-<key>", "to": "<key>", "text": "…", "files"? }`
+  - a channel message: `{ "type": "channel", "project": "<slug>" or null for #team-activity, "to": ["<key>", …], "text": "…", "files"? }`
+  - a message in `#commands` (see below)
+
+  `files` is `[{ "file": "<uuid>.<ext>", "name": "Report.pdf" }, …]`; the files themselves are already in `outbox/att/` when the message is written, and `text` may be empty when there are files. An image's extension comes from its bytes, anything else keeps its own; HQ serves an attachment inline only if it is an image, sound or video, and otherwise as a download under the name it was sent with. The bridge moves the files where HQ serves them and gives the agent their paths.
 - `/state`: HQ's own small state, today only `avatars.json`. Compose gives it its own `hq_state` volume.
 
 ### Channel messages
 
-`agents/_channel.jsonl` has one line per message: `{ "at", "from", "project", "text", "to"?, "file"?, "name"? }`, where `project` is a slug or `null` for `#team-activity`. A reply that streams in is several lines with one `stream` id: `{ "stream", "delta" }` chunks, then `{ "stream", "text" }` with the whole text. Three things write to it:
+`agents/_channel.jsonl` has one line per message: `{ "at", "from", "project", "text", "to"?, "files"? }` (`files` as in the outbox, with each file's `size`; older lines carry one `file` and `name`), where `project` is a slug or `null` for `#team-activity`. A reply that streams in is several lines with one `stream` id: `{ "stream", "delta" }` chunks, then `{ "stream", "text" }` with the whole text. Three things write to it:
 
 - the bridge: the owner's message and the quick reply
-- agents, answering in a channel: `bun tools/webchat.mjs post <slug|team> "text" [--file screenshot.png]`
+- agents, answering in a channel: `bun tools/webchat.mjs post <slug|team> "text" [--file screenshot.png]…` (`--file` up to 10 times; `reply` in a direct message takes it too)
 - `tools/discord.mjs say`: what an agent says in a project's Discord channel shows in that project's channel in HQ too, with its attachment (`--no-hq` skips that, as the pinned board message does)
 
-An attached file is copied to `agents/_hq-files/<uuid>.<ext>` (10 MB at most, the newest 300 are kept), and HQ serves only names of that shape, to a logged-in owner.
+An attached file is copied to `agents/_hq-files/<uuid>.<ext>` (25 MB at most; the newest 600, up to 3 GB, are kept), and HQ serves only names of that shape, to a logged-in owner. Direct messages carry `files` the same way.
 
 ### #commands
 
@@ -59,7 +63,7 @@ The bridge mirrors the Manager's Discord channel into `agents/_commands.json`, r
 }
 ```
 
-`from` is `owner`, a member key, or `system` with a `name` for anyone else. `via` says where the owner wrote it (`discord`, `hq`, or another source the bridge knows). `manager.state` is `busy`, `idle` or `down`. Files live in `agents/_commands-files/`, under the same `<uuid>.<ext>` names. A message written in HQ goes to the outbox as `{ "type": "commands", "text": "…", "reply": "<Discord message id>" or null, "files": ["<uuid>.png", …] }`, with its images in `outbox/att/`; the bridge posts it to Discord and hands it to the Manager.
+`from` is `owner`, a member key, or `system` with a `name` for anyone else. `via` says where the owner wrote it (`discord`, `hq`, or another source the bridge knows). `manager.state` is `busy`, `idle` or `down`. Files live in `agents/_commands-files/`, under the same `<uuid>.<ext>` names. A message written in HQ goes to the outbox as `{ "type": "commands", "text": "…", "reply": "<Discord message id>" or null, "files"? }`, with its files in `outbox/att/`; the bridge posts it to Discord (in more than one message when the files are over the server's upload limit; a file over the limit is named there and stays in HQ) and hands it to the Manager with the files' paths. In HQ it stays one message with every file.
 
 ## Avatars
 
