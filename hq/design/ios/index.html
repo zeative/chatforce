@@ -1,0 +1,1356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chatforce for iPhone</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+@font-face { font-family: "DM Sans"; font-style: normal; font-weight: 100 1000; src: url("../../public/fonts/dm-sans-latin.woff2") format("woff2"); }
+
+/* The web's tokens (public/app.css), unchanged. */
+:root {
+  --base: #27282c; --surface: #2c2d32; --raised: #323338; --deep: #222327; --sel: #3b3c41;
+  --line: rgba(255, 255, 255, 0.065);
+  --strong: #ffffff; --text: #f1f1f2; --sub: #dbdee1; --muted: #8e9096; --icon: #a1a2a8;
+  --accent: #ff7a2b; --ink: #1b1b1f; --accent-text: #ffb58c; --mention: rgba(255, 122, 43, 0.16);
+  --green: #23a55a; --red: #e5393d; --red-text: #fa777c; --link: #74a7f1;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 1'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='.34'/%3E%3C/svg%3E");
+  --dots: radial-gradient(circle at 1px 1px, rgba(255, 255, 255, 0.075) 1px, transparent 1.3px);
+  --dots-dark: radial-gradient(circle at 1px 1px, rgba(0, 0, 0, 0.16) 1.1px, transparent 1.4px);
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  /* What iOS draws itself (status bar, keyboard, Lock Screen, banners, Home Screen labels) stays in the system face; Inter stands in for SF on this board. */
+  --sys: -apple-system, "SF Pro Text", "SF Pro Display", Inter, system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html { background: #161719; }
+body { margin: 0; font-family: "DM Sans", system-ui, sans-serif; color: var(--sub); -webkit-font-smoothing: antialiased; }
+body.embed, html:has(body.embed) { background: none; }
+
+/* ---------- the board ---------- */
+.board { width: calc(var(--cols, 3) * 417px + (var(--cols, 3) - 1) * 40px + 56px); zoom: var(--z, 1); margin: 0 auto; padding: 48px 28px 96px; }
+.embed .board { padding-top: 8px; padding-bottom: 8px; }
+.intro { max-width: 860px; margin: 0 0 8px; }
+.intro h1 { margin: 0; font-size: 34px; line-height: 40px; font-weight: 800; letter-spacing: -0.02em; color: var(--text); }
+.intro p { margin: 10px 0 0; font-size: 16px; line-height: 24px; color: #a4a6ac; text-wrap: pretty; }
+.row { margin-top: 64px; }
+.row > h2 { margin: 0 0 4px; font-size: 22px; line-height: 28px; font-weight: 700; color: var(--text); }
+.row > p { margin: 0 0 8px; max-width: 860px; font-size: 15px; line-height: 22px; color: #9a9ca2; text-wrap: pretty; }
+.embed .row { margin-top: 24px; }
+.embed .row:first-of-type { margin-top: 0; }
+.phones { display: grid; grid-template-columns: repeat(var(--cols, 3), 417px); gap: 40px 40px; align-items: start; }
+.dev { margin: 0; width: 417px; display: flex; flex-direction: column; align-items: center; }
+.dev figcaption { width: 393px; margin-top: 22px; font-size: 14px; line-height: 21px; color: #9a9ca2; text-wrap: pretty; }
+.dev figcaption b { display: block; margin-bottom: 3px; font-size: 15px; font-weight: 600; color: var(--text); }
+.dev.wide { grid-column: span 2; width: auto; align-items: flex-start; }
+.dev.wide figcaption { width: 600px; }
+
+/* ---------- the iPhone ---------- */
+.phone { position: relative; width: 393px; height: 852px; margin: 12px; border-radius: 56px; overflow: hidden; isolation: isolate; background: var(--base); color: var(--sub); font-size: 16px; line-height: 22px; box-shadow: 0 0 0 10px #0b0b0d, 0 0 0 11.5px #3a3b40, 0 40px 70px -30px rgba(0, 0, 0, 0.7); }
+.sc { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.app::after { content: ""; position: absolute; inset: 0; background: var(--grain); mix-blend-mode: overlay; opacity: 0.55; pointer-events: none; z-index: 60; }
+.sc.surface { background: var(--surface); }
+.sb { position: relative; z-index: 20; flex: none; height: 54px; font-family: var(--sys); display: flex; align-items: center; justify-content: space-between; padding: 6px 30px 0 50px; color: #fff; }
+.sb .t { font-weight: 600; font-size: 17px; letter-spacing: -0.2px; font-variant-numeric: tabular-nums; }
+.sb .sys { display: flex; align-items: center; gap: 6px; }
+.sb svg { fill: currentColor; }
+.di { position: absolute; top: 11px; left: 50%; width: 124px; height: 36px; margin-left: -62px; border-radius: 20px; background: #000; z-index: 70; }
+.hi { position: absolute; bottom: 8px; left: 50%; width: 138px; height: 5px; margin-left: -69px; border-radius: 3px; background: rgba(255, 255, 255, 0.82); z-index: 80; }
+
+.i { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.i12 { width: 12px; height: 12px; stroke-width: 2.2; } .i14 { width: 14px; height: 14px; stroke-width: 2; } .i16 { width: 16px; height: 16px; } .i18 { width: 18px; height: 18px; } .i22 { width: 22px; height: 22px; } .i24 { width: 24px; height: 24px; }
+.fill { fill: currentColor; stroke: none; }
+
+/* iOS 26 material: the native bars and buttons float as glass over the content. */
+.glass { background: rgba(50, 51, 56, 0.6); -webkit-backdrop-filter: blur(18px) saturate(1.6); backdrop-filter: blur(18px) saturate(1.6); box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 8px 22px rgba(0, 0, 0, 0.3); }
+.gb { width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center; color: var(--text); flex: none; }
+.gcap { height: 44px; border-radius: 22px; display: flex; align-items: center; padding: 0 3px; color: var(--text); flex: none; }
+.gcap > span { width: 42px; height: 44px; display: grid; place-items: center; }
+
+/* nav bar: inline title, glass buttons, a soft edge where content scrolls under it */
+.nav { position: relative; z-index: 10; flex: none; height: 54px; display: flex; align-items: center; gap: 10px; padding: 0 16px; }
+.nav.edge::before { content: ""; position: absolute; left: 0; right: 0; top: -54px; bottom: -18px; background: linear-gradient(var(--surface) 62%, transparent); z-index: -1; }
+.nt { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; font-weight: 700; font-size: 17px; line-height: 22px; color: #fff; white-space: nowrap; }
+.nt .i { color: var(--muted); }
+.nt .chev { color: var(--muted); margin-left: -1px; }
+.nt2 { flex: 1; min-width: 0; }
+.nt2 b { display: flex; align-items: center; gap: 6px; font-size: 17px; line-height: 21px; color: #fff; }
+.nt2 small { display: block; font-size: 12.5px; line-height: 16px; color: var(--muted); white-space: nowrap; }
+
+/* avatars: Open Peeps on the member's colour, the web's own faces */
+.av { --s: 40px; position: relative; display: inline-block; vertical-align: middle; flex: none; width: var(--s); height: var(--s); border-radius: 50%; background: var(--p) center / cover no-repeat, var(--h, #4e5058); }
+.s16 { --s: 16px; } .s20 { --s: 20px; } .s24 { --s: 24px; } .s28 { --s: 28px; } .s32 { --s: 32px; } .s36 { --s: 36px; } .s72 { --s: 72px; } .s88 { --s: 88px; }
+.av .st { position: absolute; right: -3px; bottom: -3px; width: 14px; height: 14px; border-radius: 50%; background: var(--green); border: 3px solid var(--ring, var(--base)); }
+.s24 .st, .s28 .st { width: 11px; height: 11px; border-width: 2.5px; right: -2px; bottom: -2px; }
+.s88 .st { width: 24px; height: 24px; border-width: 5px; right: 1px; bottom: 1px; }
+.ring { outline: 2px solid var(--green); outline-offset: 1.5px; animation: speak 2.4s ease-in-out infinite; }
+@keyframes speak { 50% { outline-color: rgba(35, 165, 90, 0.35); } }
+.k-owner { --h: #d9534f; --p: url("avatars/owner.svg"); }
+.k-manager { --h: #e0a526; --p: url("avatars/manager.svg"); }
+.k-ceo { --h: #2aa6b8; --p: url("avatars/ceo.svg"); }
+.k-designer { --h: #d1609c; --p: url("avatars/designer.svg"); }
+.k-frontend { --h: #2f9e62; --p: url("avatars/frontend.svg"); }
+.k-backend { --h: #9b6ae0; --p: url("avatars/backend.svg"); }
+.k-devops { --h: #e07a3f; --p: url("avatars/devops.svg"); }
+.k-qa { --h: #5b7cf0; --p: url("avatars/qa.svg"); }
+.stack { display: flex; }
+.stack .av { box-shadow: 0 0 0 2px var(--surface); }
+.stack .av + .av { margin-left: -5px; }
+
+/* the live phrase shimmers, as on the web */
+.shim { background: linear-gradient(90deg, var(--muted) 0 38%, #eceef0 50%, var(--muted) 62% 100%) 0 0 / 260% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shim 2.2s linear infinite; }
+@keyframes shim { from { background-position: 100% 0; } to { background-position: -160% 0; } }
+.term { color: var(--green); }
+.live { display: inline-block; background: var(--red); color: #fff; font-size: 11px; line-height: 15px; font-weight: 800; letter-spacing: 0.03em; border-radius: 4px; padding: 0 4px; }
+.tag { display: inline-block; background: var(--accent); color: var(--ink); font-size: 11px; line-height: 16px; font-weight: 800; letter-spacing: 0.03em; border-radius: 4px; padding: 0 5px; }
+
+/* ---------- Home: the web's sidebar at full width ---------- */
+.hh { position: relative; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 4px 16px 12px 20px; }
+.company { display: flex; align-items: center; gap: 6px; font-size: 23px; line-height: 30px; font-weight: 800; letter-spacing: -0.015em; color: #fff; }
+.company .i { color: var(--muted); }
+.jump { position: relative; flex: none; margin: 0 16px 8px; height: 40px; border-radius: 12px; background: var(--deep); display: flex; align-items: center; gap: 8px; padding: 0 12px; color: var(--muted); font-size: 16px; }
+.list { flex: 1; min-height: 0; overflow: hidden; padding-bottom: 120px; }
+.ch { position: relative; display: flex; align-items: center; gap: 10px; height: 40px; margin: 0 8px; padding: 0 12px; border-radius: 10px; font-size: 16px; font-weight: 500; color: var(--muted); }
+.ch .i { color: #7c7e84; }
+.ch.un { color: #fff; font-weight: 600; }
+.ch.un .i { color: var(--icon); }
+.ch.un::before { content: ""; position: absolute; left: -8px; top: 50%; width: 4px; height: 8px; margin-top: -4px; border-radius: 0 4px 4px 0; background: #fff; }
+.ch .end { margin-left: auto; display: flex; gap: 2px; color: #7c7e84; }
+.sep { height: 1px; margin: 8px 20px; background: var(--line); }
+.cat { display: flex; align-items: center; gap: 4px; padding: 14px 20px 6px; font-size: 12px; line-height: 16px; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; color: var(--muted); }
+.cat .add { margin-left: auto; box-sizing: content-box; padding: 6px; margin-right: -6px; }
+.vu { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0 8px; padding: 2px 12px 2px 40px; }
+.vu .who { flex: 1; min-width: 0; }
+.vu .nm { display: flex; align-items: center; gap: 6px; font-size: 15px; line-height: 19px; font-weight: 600; color: var(--sub); }
+.vu .step { display: flex; align-items: center; gap: 5px; font-size: 13px; line-height: 17px; }
+.dm { position: relative; display: flex; align-items: center; gap: 12px; height: 54px; margin: 0 8px; padding: 0 12px; border-radius: 10px; }
+.dm .who { flex: 1; min-width: 0; }
+.dm .nm { display: block; font-size: 16px; line-height: 20px; font-weight: 500; color: var(--muted); }
+.dm small { display: block; font-size: 13.5px; line-height: 18px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dm.un .nm { color: #fff; font-weight: 600; }
+.dm.un::before { content: ""; position: absolute; left: -8px; top: 50%; width: 4px; height: 8px; margin-top: -4px; border-radius: 0 4px 4px 0; background: #fff; }
+
+/* the native tab bar, iOS 26: a floating glass capsule */
+.tabbar { position: absolute; left: 20px; right: 20px; bottom: 24px; height: 64px; border-radius: 32px; display: flex; align-items: center; padding: 0 5px; z-index: 50; }
+.tab { position: relative; flex: 1; height: 54px; border-radius: 27px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 10.5px; line-height: 13px; font-weight: 600; color: var(--icon); }
+.tab.on { background: rgba(255, 255, 255, 0.11); color: #fff; }
+.tab .mk { width: 26px; height: 26px; }
+.tab .av { --s: 26px; }
+.tab.on .av { box-shadow: 0 0 0 2px #fff; }
+.badge { position: absolute; top: 3px; left: calc(50% + 5px); min-width: 19px; height: 19px; padding: 0 5px; border-radius: 10px; background: var(--red); color: #fff; font-size: 11.5px; line-height: 19px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+.fadebot { position: absolute; left: 0; right: 0; bottom: 0; height: 130px; background: linear-gradient(transparent, rgba(39, 40, 44, 0.85) 60%); z-index: 40; pointer-events: none; }
+
+/* ---------- messages: Discord's cozy rows at phone size ---------- */
+.chat { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; padding-bottom: 6px; }
+.chat.top { justify-content: flex-start; }
+.m { position: relative; padding: 0 16px 0 66px; margin-top: 18px; }
+.m > .av { position: absolute; left: 14px; top: 2px; }
+.m.rep > .av { top: 24px; }
+.m.f { margin-top: 4px; }
+.mh { display: flex; align-items: baseline; gap: 8px; }
+.mn { font-weight: 600; font-size: 16px; line-height: 22px; color: #fff; }
+.mn.owner { color: var(--accent); }
+.mt { font-size: 12px; line-height: 16px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mb { font-size: 16px; line-height: 22px; color: var(--sub); text-wrap: pretty; }
+.men { color: var(--accent-text); background: var(--mention); border-radius: 4px; padding: 0 3px; font-weight: 600; }
+.chn { color: var(--accent-text); background: var(--mention); border-radius: 4px; padding: 0 3px; font-weight: 600; white-space: nowrap; }
+.rl { position: relative; display: flex; align-items: center; gap: 5px; height: 20px; margin-bottom: 2px; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.rl::before { content: ""; position: absolute; left: -36px; top: 10px; width: 28px; height: 14px; border-left: 2px solid #4e5058; border-top: 2px solid #4e5058; border-top-left-radius: 7px; }
+.rl b { color: var(--sub); font-weight: 600; }
+.rl span { overflow: hidden; text-overflow: ellipsis; }
+.day { display: flex; align-items: center; gap: 10px; margin: 18px 16px 0; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--muted); }
+.day::before, .day::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.newline { position: relative; height: 1px; margin: 20px 16px 0 16px; background: var(--red); }
+.newline span { position: absolute; right: -16px; top: -8px; height: 16px; padding: 0 6px 0 7px; border-radius: 4px 0 0 4px; background: var(--red); color: #fff; font-size: 11px; line-height: 16px; font-weight: 800; letter-spacing: 0.03em; }
+.rx { display: flex; gap: 6px; margin-top: 6px; }
+.rx span { display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 10px; border-radius: 9px; background: var(--raised); font-size: 14px; font-weight: 700; color: var(--sub); font-variant-numeric: tabular-nums; }
+.rx span.me { background: rgba(255, 122, 43, 0.14); box-shadow: inset 0 0 0 1px rgba(255, 122, 43, 0.55); color: var(--accent-text); }
+.mosaic { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; width: 292px; margin-top: 6px; border-radius: 10px; overflow: hidden; }
+.mosaic > * { height: 158px; }
+.one { margin-top: 6px; width: 132px; height: 262px; border-radius: 10px; overflow: hidden; }
+
+/* demonstration images: the designer's pricing mocks and the owner's screenshot (synthetic) */
+.pm { display: flex; flex-direction: column; gap: 7px; padding: 10px; background: #14161c; }
+.pm i { display: block; border-radius: 3px; background: #2a2e3a; }
+.pm .n { height: 6px; width: 36%; }
+.pm .h { height: 11px; width: 74%; margin: 4px auto 0; background: #3a3f4e; }
+.pm .s { height: 6px; width: 50%; margin: 0 auto 2px; }
+.pm .cols { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+.pm .cols i { border-radius: 5px; background: #20232c; box-shadow: inset 0 0 0 1px #2c3040; }
+.pm .cols i.hl { background: #23284a; box-shadow: inset 0 0 0 1.5px #5b72f0; }
+.pm.alt .cols { grid-template-columns: 1fr; }
+.pm.alt .cols i { background: #1c1f27; }
+.pm.light { background: #f3f4f7; }
+.pm.light i { background: #dfe2ea; }
+.pm.light .h { background: #c4c9d6; }
+.pm.light .cols i { background: #fff; box-shadow: inset 0 0 0 1px #e1e4eb; }
+.pm.light .cols i.hl { box-shadow: inset 0 0 0 1.5px #5b72f0; }
+.pm.tall { padding: 26px 9px 10px; }
+.pm.tall .cols { grid-template-columns: 1fr; gap: 7px; }
+
+/* the line above the composer: who is at work here, in words */
+.liveline { flex: none; display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 16px; font-size: 13px; line-height: 17px; color: var(--muted); white-space: nowrap; }
+.liveline .el { margin-left: auto; font-variant-numeric: tabular-nums; }
+.comp { position: relative; flex: none; display: flex; align-items: flex-end; gap: 8px; padding: 4px 12px 40px; }
+.cbtn { width: 40px; height: 40px; border-radius: 20px; background: var(--raised); display: grid; place-items: center; color: var(--icon); flex: none; }
+.field { flex: 1; min-height: 40px; border-radius: 20px; background: var(--raised); display: flex; align-items: center; gap: 6px; padding: 0 5px 0 16px; font-size: 16px; line-height: 21px; color: var(--muted); }
+.field .ph { flex: 1; min-width: 0; padding: 9px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.field .typed { color: var(--text); white-space: normal; }
+.field .smile { color: var(--icon); margin-right: 5px; }
+.caret { display: inline-block; width: 2px; height: 20px; margin: 0 0 -4px 1px; background: var(--accent); animation: caret 1s steps(1) infinite; }
+@keyframes caret { 50% { opacity: 0; } }
+.send { width: 34px; height: 34px; margin: 3px 0; border-radius: 17px; background: var(--accent); color: var(--ink); display: grid; place-items: center; flex: none; }
+.send .i { stroke-width: 2.4; }
+
+/* work log: tool calls read as slash commands, model text streams */
+.wake { display: flex; align-items: center; gap: 8px; margin: 14px 16px 0; font-size: 13px; line-height: 17px; color: var(--muted); }
+.wake b { color: var(--sub); font-weight: 600; }
+.tintro { margin: 0 16px; padding-bottom: 4px; }
+.tic { width: 56px; height: 56px; border-radius: 28px; background: var(--raised); display: grid; place-items: center; color: var(--icon); }
+.tti { margin-top: 12px; font-size: 22px; line-height: 28px; font-weight: 800; letter-spacing: -0.01em; color: #fff; }
+.tti span { color: var(--muted); font-weight: 700; }
+.ttd { margin-top: 4px; font-size: 15px; line-height: 21px; color: var(--sub); }
+.taskcard { margin: 8px 16px 0; padding: 11px 13px; border-radius: 12px; background: var(--deep); }
+.taskcard .tt { font-size: 15px; line-height: 20px; font-weight: 700; color: #fff; }
+.taskcard .tt span { color: var(--muted); font-weight: 600; margin-right: 4px; }
+.taskcard .td { margin-top: 3px; font-size: 14px; line-height: 19px; color: var(--sub); }
+.tool { display: flex; align-items: center; gap: 7px; min-height: 28px; font-size: 14px; color: var(--muted); }
+.tool .chev { color: #6f7177; }
+.cmd { flex: none; padding: 0 6px; border-radius: 5px; background: rgba(255, 255, 255, 0.07); color: var(--sub); font-weight: 600; font-size: 13px; line-height: 20px; }
+.tsum { flex: 1; min-width: 0; font-family: var(--mono); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ok { color: var(--green); } .bad { color: var(--red-text); }
+.spin { color: var(--accent); animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.fold { display: flex; align-items: center; gap: 6px; height: 38px; margin-top: 6px; padding: 0 9px 0 11px; border-radius: 10px; background: var(--deep); font-size: 13.5px; color: var(--sub); white-space: nowrap; }
+.fold .lb { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fold .dim { color: var(--muted); font-variant-numeric: tabular-nums; }
+.tools { margin-top: 6px; padding: 4px 12px; border-radius: 10px; background: var(--deep); }
+.stream .w1 { opacity: 0.6; filter: blur(0.6px); }
+.stream .w2 { opacity: 0.28; filter: blur(2px); }
+.dot { display: inline-block; width: 9px; height: 9px; margin-left: 4px; border-radius: 50%; background: var(--accent); vertical-align: 0; animation: breathe 1.2s ease-in-out infinite; }
+@keyframes breathe { 50% { opacity: 0.35; transform: scale(0.8); } }
+.thinking { display: flex; align-items: center; gap: 6px; font-size: 16px; line-height: 22px; }
+
+/* Tasks: the forum channel */
+.chips { flex: none; display: flex; gap: 8px; padding: 2px 16px 10px; overflow: hidden; }
+.chip { flex: none; height: 36px; padding: 0 15px; border-radius: 18px; background: var(--raised); display: flex; align-items: center; gap: 6px; font-size: 14.5px; font-weight: 600; color: var(--sub); }
+.chip.on { background: var(--text); color: var(--ink); }
+.grp { display: flex; align-items: center; gap: 6px; padding: 16px 20px 8px; font-size: 12px; line-height: 16px; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; color: var(--muted); }
+.grp .n { font-variant-numeric: tabular-nums; }
+.post { margin: 0 16px 8px; padding: 12px 14px; border-radius: 12px; background: var(--deep); }
+.post .pt { font-size: 16px; line-height: 21px; font-weight: 700; color: #fff; }
+.post .pt span { color: var(--muted); font-weight: 600; margin-right: 3px; font-variant-numeric: tabular-nums; }
+.post .pm2 { display: flex; align-items: center; gap: 7px; margin-top: 7px; font-size: 13.5px; line-height: 18px; color: var(--muted); }
+.post .pm2 b { color: var(--sub); font-weight: 600; }
+.post .why { margin-top: 6px; font-size: 14px; line-height: 19px; color: var(--red-text); }
+.donerow { display: flex; align-items: center; gap: 8px; margin: 0 16px; height: 44px; padding: 0 14px; border-radius: 12px; background: var(--deep); font-size: 15px; font-weight: 600; color: var(--muted); }
+
+/* Team: the graph as an outline on a phone, the way the web shows it under 640px */
+.seg { flex: none; margin: 0 16px 6px; height: 36px; padding: 2px; border-radius: 18px; background: var(--deep); display: grid; grid-template-columns: 1fr 1fr; }
+.seg span { border-radius: 16px; display: grid; place-items: center; font-size: 14px; font-weight: 600; color: var(--muted); }
+.seg span.on { background: #45464c; color: #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25); }
+.tree { position: relative; padding: 6px 0 0; background: var(--dots) 0 0 / 16px 16px; }
+.tn { position: relative; display: flex; align-items: center; gap: 10px; height: 48px; padding-left: calc(18px + var(--d, 0) * 24px); padding-right: 16px; }
+.tn::before { content: ""; position: absolute; left: calc(18px + var(--d, 0) * 24px - 13px); top: -24px; height: 48px; width: 11px; border-left: 1.5px solid #46474d; border-bottom: 1.5px solid #46474d; border-bottom-left-radius: 7px; }
+.tn.root::before { display: none; }
+.tn.go::before { border-color: var(--green); }
+.tn .who { flex: 1; min-width: 0; }
+.tn .nm { display: flex; align-items: center; gap: 5px; font-size: 15px; line-height: 19px; font-weight: 600; color: var(--sub); }
+.tn .rl2 { display: flex; align-items: center; gap: 5px; font-size: 13px; line-height: 17px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.tn.sel { background: rgba(255, 255, 255, 0.05); }
+.tn.sel > .av { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); outline: none; }
+.crown { color: var(--accent); }
+
+/* sheets: iOS's own, filled with the web's popout */
+.scrim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.52); z-index: 45; }
+.sheet { position: absolute; left: 7px; right: 7px; bottom: 7px; z-index: 46; background: var(--deep); border-radius: 42px; overflow: hidden; box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.35), inset 0 0 0 0.5px rgba(255, 255, 255, 0.08); }
+.sheet.full { left: 0; right: 0; bottom: 0; border-radius: 38px 38px 0 0; }
+.grab { position: absolute; top: 7px; left: 50%; width: 36px; height: 5px; margin-left: -18px; border-radius: 3px; background: rgba(255, 255, 255, 0.26); z-index: 2; }
+.banner { position: relative; height: 92px; background: var(--dots-dark) 0 0 / 12px 12px, var(--h); }
+.pbody { position: relative; padding: 0 20px 22px; }
+.pbody > .av { margin-top: -40px; box-shadow: 0 0 0 6px var(--deep); }
+.pname { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 22px; line-height: 28px; font-weight: 800; letter-spacing: -0.01em; color: #fff; }
+.prole { margin-top: 4px; font-size: 15px; line-height: 21px; color: var(--sub); }
+.pfacts { margin-top: 12px; display: grid; gap: 6px; font-size: 14px; line-height: 19px; color: var(--muted); }
+.pfacts div { display: flex; align-items: center; gap: 7px; }
+.pfacts b { color: var(--sub); font-weight: 600; }
+.lbl { margin: 16px 0 8px; font-size: 12px; line-height: 16px; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; color: var(--muted); }
+.ww { display: flex; align-items: center; gap: 10px; height: 40px; font-size: 15px; font-weight: 600; color: var(--sub); }
+.ww .t2 { margin-left: auto; font-size: 13px; font-weight: 500; color: var(--muted); }
+.btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
+.btn { height: 46px; border-radius: 14px; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 15.5px; font-weight: 700; }
+.btn.pri { background: var(--accent); color: var(--ink); }
+.btn.sec { background: #45464c; color: #fff; }
+.btn.wide { width: 100%; }
+
+/* the message sheet: Discord's long press */
+.lifted { position: absolute; left: 12px; right: 12px; z-index: 46; padding: 10px 12px 12px 62px; border-radius: 18px; background: var(--surface); box-shadow: 0 12px 30px rgba(0, 0, 0, 0.4); }
+.lifted > .av { position: absolute; left: 12px; top: 12px; }
+.qr { display: flex; justify-content: space-between; padding: 26px 18px 6px; }
+.qr span { width: 50px; height: 50px; border-radius: 25px; background: var(--raised); display: grid; place-items: center; font-size: 24px; color: var(--icon); }
+.mg { margin: 12px 14px 0; border-radius: 18px; background: #2a2b30; overflow: hidden; }
+.mi { position: relative; display: flex; align-items: center; gap: 14px; height: 50px; padding: 0 16px; font-size: 16px; font-weight: 500; color: var(--text); }
+.mi + .mi::before { content: ""; position: absolute; left: 50px; right: 0; top: 0; height: 0.5px; background: rgba(255, 255, 255, 0.09); }
+.mi .i { color: var(--icon); }
+
+/* upload: the tray on the composer, the native photo picker under it */
+.tray { display: flex; gap: 8px; padding: 10px 12px 4px; }
+.tcard { position: relative; flex: none; width: 104px; border-radius: 12px; background: var(--deep); padding: 6px; }
+.tcard .pv { height: 72px; border-radius: 8px; overflow: hidden; }
+.tcard .fn { margin-top: 5px; font-size: 12px; line-height: 15px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tcard .fs { font-size: 11px; line-height: 14px; color: var(--muted); }
+.tcard .x { position: absolute; top: -8px; right: -8px; width: 28px; height: 28px; border-radius: 14px; background: #45464c; color: #fff; display: grid; place-items: center; box-shadow: 0 0 0 2px var(--surface); }
+.filepv { display: grid; place-items: center; background: #2a2b30; color: var(--icon); }
+.picker { position: absolute; left: 0; right: 0; bottom: 0; height: 318px; z-index: 30; background: #1c1d20; border-radius: 26px 26px 0 0; padding-top: 14px; }
+.ph-head { display: flex; align-items: center; justify-content: space-between; padding: 0 18px 10px; font-size: 16px; font-weight: 700; color: #fff; }
+.ph-head span { font-size: 15px; font-weight: 600; color: var(--accent); }
+.ph-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; }
+.ph-grid > div { position: relative; height: 96px; overflow: hidden; }
+.pick { position: absolute; right: 5px; bottom: 5px; width: 22px; height: 22px; border-radius: 11px; border: 1.5px solid #fff; background: rgba(0, 0, 0, 0.2); }
+.pick.on { border: 0; background: var(--accent); color: var(--ink); display: grid; place-items: center; font-size: 12px; font-weight: 800; box-shadow: 0 0 0 1.5px #fff; }
+.ph-grid > div.on::after { content: ""; position: absolute; inset: 0; background: rgba(255, 255, 255, 0.12); }
+/* stand-ins for the photos in the picker (synthetic) */
+.ph-sky { background: linear-gradient(#f2a86e 0%, #b9788f 42%, #5d5a86 56%, #22263a 57%, #171a28 100%); }
+.ph-leaf { background: radial-gradient(circle at 34% 38%, #8cc084 0 18%, #4f7d4c 42%, #223524 78%); }
+.ph-desk { background: linear-gradient(155deg, #d9c8b0 0%, #a48f76 58%, #6e5d4c 100%); }
+.ph-sea { background: linear-gradient(#9fc3dc 0%, #cfe0ea 44%, #3f7393 45%, #23506c 100%); }
+.shot { height: 100%; padding: 10px 8px; display: flex; flex-direction: column; gap: 6px; background: #1d1f25; }
+.shot i { display: block; height: 11px; width: 70%; border-radius: 6px; background: #343844; }
+.shot i.me { align-self: flex-end; width: 56%; background: #3e63d6; }
+.shot.light { background: #f5f5f7; }
+.shot.light i { background: #e1e3e8; }
+.shot.light i.me { background: #34c759; }
+.upl { margin-top: 6px; width: 280px; padding: 10px 12px; border-radius: 12px; background: var(--deep); }
+.upl .r1 { display: flex; align-items: center; gap: 10px; font-size: 14px; line-height: 18px; color: var(--sub); }
+.upl .r1 .pct { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+.upl .bar { height: 4px; margin-top: 9px; border-radius: 2px; background: #3b3c41; overflow: hidden; }
+.upl .bar i { display: block; height: 100%; width: 64%; border-radius: 2px; background: var(--accent); }
+
+/* Notifications */
+.lt { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 2px 16px 10px 20px; }
+.lt h3 { margin: 0; font-size: 30px; line-height: 36px; font-weight: 800; letter-spacing: -0.02em; color: #fff; }
+.nr { position: relative; display: flex; gap: 12px; padding: 12px 16px 12px 16px; }
+.nr.un { background: rgba(255, 255, 255, 0.035); }
+.nr.un::before { content: ""; position: absolute; left: 0; top: 50%; width: 4px; height: 8px; margin-top: -4px; border-radius: 0 4px 4px 0; background: #fff; }
+.nr .ic { position: relative; flex: none; width: 40px; height: 40px; }
+.bd { position: absolute; right: -4px; bottom: -4px; width: 20px; height: 20px; border-radius: 10px; display: grid; place-items: center; color: #fff; box-shadow: 0 0 0 3px var(--base); }
+.nr.un .bd { box-shadow: 0 0 0 3px #2d2e32; }
+.bd.rp { background: #5d5f66; } .bd.done { background: var(--green); }
+.blk { width: 40px; height: 40px; border-radius: 20px; background: rgba(229, 57, 61, 0.16); color: var(--red-text); display: grid; place-items: center; }
+.nr .tx { flex: 1; min-width: 0; }
+.nr .l1 { display: flex; gap: 8px; font-size: 15px; line-height: 20px; color: var(--sub); }
+.nr .l1 > span:first-child { flex: 1; min-width: 0; }
+.nr .l1 b { color: #fff; font-weight: 600; }
+.nr .tm { flex: none; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.nr .pv { margin-top: 6px; padding: 8px 11px; border-radius: 10px; background: var(--deep); font-size: 14px; line-height: 19px; color: var(--sub); }
+.nr .pv > span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.nr .where { margin-top: 4px; font-size: 13px; line-height: 17px; color: var(--muted); }
+.ngh { padding: 14px 20px 4px; font-size: 12px; line-height: 16px; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; color: var(--muted); }
+
+/* You: the owner's profile and settings in the native grouped list */
+.ybanner { position: relative; flex: none; height: 148px; background: var(--dots-dark) 0 0 / 12px 12px, var(--h); }
+.ybanner .gb { position: absolute; top: 56px; right: 16px; }
+.yav { position: absolute; left: 18px; top: 104px; z-index: 3; box-shadow: 0 0 0 6px var(--base); }
+.yname { padding: 50px 20px 0; display: flex; align-items: center; gap: 8px; font-size: 25px; line-height: 31px; font-weight: 800; letter-spacing: -0.015em; color: #fff; }
+.yrole { padding: 2px 20px 0; font-size: 15px; color: var(--muted); }
+.gh { padding: 20px 32px 7px; font-size: 12px; line-height: 16px; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; color: var(--muted); }
+.gl { margin: 0 16px; border-radius: 16px; background: var(--deep); overflow: hidden; }
+.gr { position: relative; display: flex; align-items: center; gap: 12px; min-height: 50px; padding: 0 16px; font-size: 16px; color: var(--text); }
+.gr + .gr::before { content: ""; position: absolute; left: 16px; right: 0; top: 0; height: 0.5px; background: rgba(255, 255, 255, 0.09); }
+.gr .v { margin-left: auto; display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 15px; }
+.gr.red { color: var(--red-text); }
+.tog { position: relative; flex: none; margin-left: auto; width: 51px; height: 31px; border-radius: 16px; background: #3e3f45; }
+.tog::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3); }
+.tog.on { background: var(--accent); }
+.tog.on::after { left: 22px; }
+
+/* Jump to */
+.sfield { display: flex; align-items: center; gap: 8px; margin: 26px 16px 6px; height: 46px; padding: 0 14px; border-radius: 14px; background: var(--raised); font-size: 17px; color: var(--text); }
+.sfield .i { color: var(--muted); }
+.jr { display: flex; align-items: center; gap: 12px; height: 52px; margin: 0 8px; padding: 0 12px; border-radius: 12px; font-size: 16px; font-weight: 600; color: var(--sub); }
+.jr.on { background: var(--sel); color: #fff; }
+.jr .rt { margin-left: auto; font-size: 13.5px; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.jr .hi2 { color: #fff; text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.jicon { width: 32px; height: 32px; border-radius: 10px; background: var(--raised); display: grid; place-items: center; color: var(--icon); flex: none; }
+
+/* the system keyboard, dark */
+.kb { position: absolute; left: 0; right: 0; bottom: 0; height: 292px; padding: 8px 3px 0; background: #2a2a2d; z-index: 55; font-family: var(--sys); }
+.kr { display: flex; justify-content: center; gap: 6px; margin-bottom: 11px; }
+.k { width: 33px; height: 43px; border-radius: 7px; background: #5d5d61; color: #fff; display: grid; place-items: center; font-size: 22px; box-shadow: 0 1px 0 rgba(0, 0, 0, 0.45); }
+.k.f { width: 45px; background: #3e3e42; }
+.k.f .i { stroke-width: 1.6; }
+.k.gap { margin-left: 9px; } .k.gap2 { margin-right: 9px; }
+.k.sp { width: 186px; font-size: 16px; }
+.k.rt { width: 92px; font-size: 16px; background: #3e3e42; }
+.k.rt.go { background: #0a84ff; color: #fff; font-weight: 600; }
+.kfoot { display: flex; justify-content: space-between; padding: 8px 24px 0; color: #c9c9cd; }
+
+/* outside the app: Lock Screen, Live Activity, notifications, Dynamic Island, share */
+.wall { background: radial-gradient(120% 70% at 20% 0%, #34384a 0%, transparent 60%), radial-gradient(90% 60% at 100% 100%, #3a2c2a 0%, transparent 65%), #15161b; }
+.lock { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; }
+.lock .date, .lock .clock, .notif, .reply .rin, .app-i { font-family: var(--sys); }
+.lock .lk { margin-top: 58px; color: rgba(255, 255, 255, 0.85); }
+.lock .date { margin-top: 8px; font-size: 19px; line-height: 24px; font-weight: 600; color: rgba(255, 255, 255, 0.86); }
+.lock .clock { font-size: 96px; line-height: 100px; font-weight: 600; letter-spacing: -0.03em; color: rgba(255, 255, 255, 0.92); font-variant-numeric: tabular-nums; }
+.notif { width: 361px; border-radius: 24px; padding: 12px 14px; display: flex; gap: 11px; color: #fff; }
+.notif .appi { width: 38px; height: 38px; border-radius: 10px; background: var(--accent); color: var(--ink); display: grid; place-items: center; flex: none; }
+.notif .appi svg { width: 26px; height: 26px; }
+.notif .nb { flex: 1; min-width: 0; }
+.notif .nl1 { display: flex; justify-content: space-between; gap: 8px; font-size: 15px; line-height: 20px; font-weight: 700; }
+.notif .nl1 span { font-weight: 500; font-size: 13px; color: rgba(255, 255, 255, 0.6); }
+.notif .nl2 { font-size: 15px; line-height: 20px; color: rgba(255, 255, 255, 0.88); }
+.nglass { background: rgba(40, 41, 46, 0.62); -webkit-backdrop-filter: blur(24px) saturate(1.5); backdrop-filter: blur(24px) saturate(1.5); box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.12); }
+.la { width: 361px; height: 160px; border-radius: 26px; padding: 12px 16px 10px; background: rgba(14, 14, 16, 0.8); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); color: #fff; box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.1); }
+.la-h { display: flex; align-items: center; gap: 8px; font-size: 14px; line-height: 18px; font-weight: 700; color: #fff; }
+.la-h .mk { width: 20px; height: 20px; color: var(--accent); }
+.la-h .co { margin-left: auto; font-weight: 500; color: rgba(255, 255, 255, 0.55); }
+.la-r { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.la-more { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 13px; line-height: 17px; color: rgba(255, 255, 255, 0.62); }
+.la-r .who { flex: 1; min-width: 0; }
+.la-r .nm { font-size: 15px; line-height: 19px; font-weight: 600; }
+.la-r .what { display: flex; align-items: center; gap: 5px; font-size: 13px; line-height: 17px; color: rgba(255, 255, 255, 0.62); white-space: nowrap; }
+.la-r .tmr { font-size: 15px; font-weight: 600; color: var(--green); font-variant-numeric: tabular-nums; }
+.lockfoot { position: absolute; bottom: 44px; left: 46px; right: 46px; display: flex; justify-content: space-between; }
+.lockfoot span { width: 50px; height: 50px; border-radius: 25px; display: grid; place-items: center; color: #fff; }
+.island { position: absolute; left: 50%; top: 11px; transform: translateX(-50%); height: 36px; border-radius: 20px; background: #000; z-index: 70; display: flex; align-items: center; justify-content: space-between; padding: 0 13px 0 6px; width: 172px; }
+.island .cnt, .isle-c .cnt { display: flex; align-items: center; gap: 3px; font-size: 14px; font-weight: 700; color: var(--green); font-variant-numeric: tabular-nums; }
+.island .tmr { font-size: 14px; font-weight: 700; color: var(--green); font-variant-numeric: tabular-nums; }
+.isle-x { width: 371px; border-radius: 44px; background: #000; padding: 16px 20px 18px; color: #fff; }
+.isle-x .r { display: flex; align-items: center; gap: 12px; }
+.isle-x .who { flex: 1; min-width: 0; }
+.isle-x .nm { font-size: 16px; line-height: 20px; font-weight: 700; }
+.isle-x .what { display: flex; align-items: center; gap: 5px; font-size: 14px; line-height: 19px; color: rgba(255, 255, 255, 0.62); }
+.isle-x .tmr { font-size: 22px; font-weight: 700; color: var(--green); font-variant-numeric: tabular-nums; }
+.isle-x .r2 { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+.isle-x .r2 .chp { height: 34px; padding: 0 14px; border-radius: 17px; background: #2a2a2e; display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: #fff; }
+.isle-x .r2 .chp.pri { margin-left: auto; background: var(--accent); color: var(--ink); }
+.isle-c { width: 230px; height: 37px; border-radius: 20px; background: #000; display: flex; align-items: center; justify-content: space-between; padding: 0 13px 0 7px; }
+.isle-c .tmr { font-size: 14px; font-weight: 700; color: var(--green); font-variant-numeric: tabular-nums; }
+.isle-min { width: 160px; height: 37px; border-radius: 20px; background: #000; display: flex; align-items: center; justify-content: space-between; padding: 0 7px; }
+.wdg { position: absolute; left: 27.5px; width: 338px; top: 182px; height: 158px; border-radius: 22px; padding: 13px 15px; color: #fff; }
+.wdg .wr { display: flex; align-items: center; gap: 9px; margin-top: 6px; font-size: 14px; line-height: 18px; }
+.wdg .wr b { font-weight: 600; }
+.wdg .wt { flex: 1; min-width: 0; color: rgba(255, 255, 255, 0.6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wdg .tmr { font-weight: 600; color: var(--green); font-variant-numeric: tabular-nums; }
+.wdg .wb { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 13px; line-height: 17px; font-weight: 600; color: var(--red-text); }
+.hs { position: absolute; left: 0; right: 0; top: 382px; display: grid; grid-template-columns: repeat(4, 1fr); padding: 0 24px; row-gap: 22px; }
+.app-i { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; line-height: 14px; font-weight: 500; color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4); }
+.ico { position: relative; width: 64px; height: 64px; border-radius: 15px; display: grid; place-items: center; color: #fff; box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.12); }
+.ico .i { width: 30px; height: 30px; stroke-width: 1.6; }
+.ico.cf { background: var(--accent); color: var(--ink); }
+.ico.cf > svg { width: 46px; height: 46px; }
+.dock { position: absolute; left: 14px; right: 14px; bottom: 26px; height: 92px; border-radius: 34px; display: flex; align-items: center; justify-content: space-around; padding: 0 14px; }
+.stage { width: 860px; height: 300px; margin: 12px; border-radius: 28px; background: var(--dots) 0 0 / 16px 16px, #1d1e22; display: flex; align-items: center; justify-content: center; gap: 36px; padding: 24px; box-shadow: inset 0 0 0 1px #2c2d32; }
+.stage .col { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.stage .cap { font-size: 13px; color: #8e9096; }
+.reply { width: 361px; border-radius: 24px; overflow: hidden; }
+.reply .rin { display: flex; align-items: center; gap: 8px; margin: 0 10px 10px; height: 42px; padding: 0 5px 0 14px; border-radius: 21px; background: rgba(255, 255, 255, 0.1); font-size: 16px; color: #fff; }
+.reply .rin .t { flex: 1; }
+.dimwall { position: absolute; inset: 0; background: rgba(8, 8, 10, 0.45); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+.photo-bg { position: absolute; inset: 0; background: #000; }
+.share-top { position: absolute; left: 0; right: 0; top: 0; height: 310px; display: grid; place-items: center; padding-top: 56px; }
+.sh-head { display: flex; align-items: center; justify-content: space-between; padding: 18px 16px 6px; }
+.sh-head .tt { font-size: 17px; font-weight: 700; color: #fff; }
+.sh-compose { display: flex; gap: 12px; margin: 10px 16px 0; padding: 12px; border-radius: 16px; background: #2a2b30; }
+.sh-compose .pm { width: 60px; height: 118px; border-radius: 8px; flex: none; }
+.sh-compose .tx { flex: 1; font-size: 16px; line-height: 22px; color: var(--text); }
+.dest { display: flex; align-items: center; gap: 12px; height: 52px; margin: 0 8px; padding: 0 12px; border-radius: 12px; font-size: 16px; font-weight: 600; color: var(--sub); }
+.dest .chk { margin-left: auto; width: 24px; height: 24px; border-radius: 12px; border: 1.5px solid #5d5f66; }
+.dest.on .chk { border: 0; background: var(--accent); color: var(--ink); display: grid; place-items: center; }
+
+/* viewer */
+.viewer { position: absolute; inset: 0; background: #000; }
+.v-top { position: absolute; left: 16px; right: 16px; top: 58px; display: flex; align-items: center; gap: 10px; z-index: 5; }
+.v-top .who { flex: 1; min-width: 0; }
+.v-top .nm { font-size: 15px; line-height: 19px; font-weight: 700; color: #fff; }
+.v-top .when { font-size: 12.5px; line-height: 16px; color: rgba(255, 255, 255, 0.6); }
+.v-img { position: absolute; left: 0; right: 0; top: 270px; height: 312px; }
+.v-foot { position: absolute; left: 0; right: 0; bottom: 46px; display: flex; flex-direction: column; align-items: center; gap: 10px; font-size: 13.5px; color: rgba(255, 255, 255, 0.72); }
+.pdots { display: flex; gap: 7px; }
+.pdots i { width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 255, 255, 0.3); }
+.pdots i.on { background: #fff; }
+
+/* sign in */
+.signin { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 0 24px; }
+.signin .dotsr { position: absolute; inset: 0; background: var(--dots) 0 0 / 16px 16px; -webkit-mask: radial-gradient(60% 40% at 50% 30%, #000, transparent); mask: radial-gradient(60% 40% at 50% 30%, #000, transparent); }
+.signin .mark { position: relative; width: 76px; height: 76px; margin: 180px auto 0; color: var(--accent); }
+.signin h3 { position: relative; margin: 22px 0 30px; text-align: center; font-size: 26px; line-height: 32px; font-weight: 800; letter-spacing: -0.015em; color: #fff; }
+.inp { position: relative; margin-bottom: 12px; }
+.inp label { display: block; margin: 0 0 6px 4px; font-size: 12px; line-height: 16px; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; color: var(--muted); }
+.inp div { height: 50px; border-radius: 14px; background: var(--deep); display: flex; align-items: center; padding: 0 16px; font-size: 17px; color: var(--text); box-shadow: inset 0 0 0 1px #1c1d20; }
+.inp div.focus { box-shadow: inset 0 0 0 2px var(--accent); }
+.signin .btn { position: relative; margin-top: 12px; height: 52px; font-size: 17px; }
+
+/* Overview: the web's project table, one card per project */
+.ov { margin: 0 16px 10px; padding: 13px 14px 12px; border-radius: 14px; background: var(--deep); }
+.ov-h { display: flex; align-items: center; gap: 10px; }
+.ov-h .pn { flex: 1; min-width: 0; }
+.ov-h .pn b { display: block; font-size: 16px; line-height: 21px; font-weight: 700; color: #fff; }
+.ov-h .pn small { display: block; font-size: 13px; line-height: 17px; color: var(--muted); }
+.ov-h .nobody { font-size: 15px; color: #5d5f66; }
+.ov-h .stack .av { box-shadow: 0 0 0 2px var(--deep); }
+.ov-n { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 11px; padding-top: 10px; border-top: 0.5px solid rgba(255, 255, 255, 0.08); }
+.ov-n div { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--muted); }
+.ov-n b { display: block; margin-top: 1px; font-size: 17px; line-height: 22px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+.ov-n b small { font-size: 14px; font-weight: 600; color: var(--muted); }
+.ov-n b.bad { color: var(--red-text); }
+.ov-n b.zero { color: #5d5f66; }
+
+/* a channel's work logs: Discord's thread browser */
+.lr { display: flex; align-items: center; gap: 12px; height: 58px; margin: 0 8px; padding: 0 12px; border-radius: 12px; }
+.lr .who { flex: 1; min-width: 0; }
+.lr .nm { display: flex; align-items: center; gap: 6px; font-size: 16px; line-height: 20px; font-weight: 600; color: var(--sub); }
+.lr small { display: block; font-size: 13.5px; line-height: 18px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.lr .go { color: #6f7177; }
+.lday { display: flex; align-items: center; gap: 10px; margin: 14px 16px 6px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--muted); }
+.lday::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+
+/* @mention list: rises out of the composer above the keyboard */
+.mpop { position: absolute; left: 8px; right: 8px; bottom: 352px; z-index: 30; padding: 4px 0 6px; border-radius: 20px; background: var(--deep); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), inset 0 0 0 0.5px rgba(255, 255, 255, 0.08); }
+.mpop .mph { padding: 10px 16px 6px; font-size: 12px; line-height: 16px; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; color: var(--muted); }
+.mr { display: flex; align-items: center; gap: 10px; height: 44px; margin: 0 6px; padding: 0 10px; border-radius: 13px; font-size: 16px; font-weight: 600; color: var(--sub); }
+.mr.on { background: var(--sel); color: #fff; }
+.mr .k2 { margin-left: auto; font-size: 14px; font-weight: 500; color: var(--muted); }
+.mr .hi2 { color: #fff; text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+
+/* pins: a sheet; tap a pin to jump to it, swipe it left to unpin */
+.sh-t { position: relative; display: flex; align-items: center; justify-content: space-between; padding: 18px 16px 10px; }
+.sh-t .tt { position: absolute; left: 0; right: 0; text-align: center; font-size: 17px; line-height: 22px; font-weight: 700; color: #fff; pointer-events: none; }
+.pin2 { position: relative; margin: 0 16px 8px; border-radius: 16px; overflow: hidden; background: var(--red); }
+.pin2 .in { position: relative; z-index: 1; display: grid; grid-template-columns: 28px 1fr; gap: 10px; padding: 11px 14px 12px 12px; background: #2a2b30; }
+.pin2 .meta { display: flex; align-items: baseline; gap: 7px; }
+.pin2 .meta b { font-size: 15px; line-height: 20px; font-weight: 600; color: #fff; }
+.pin2 .meta b.owner { color: var(--accent); }
+.pin2 .meta span { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pin2 .txt { margin-top: 1px; font-size: 15px; line-height: 20px; color: var(--sub); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.pin2 .act { position: absolute; top: 0; right: 0; bottom: 0; width: 96px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: #fff; font-size: 13px; font-weight: 600; }
+.pin2.sw .in { transform: translateX(-96px); border-radius: 0 16px 16px 0; }
+
+/* avatar editor: the web's editor as a full sheet */
+.ae-head { display: flex; align-items: center; justify-content: space-between; padding: 18px 16px 6px; }
+.ae-head .tt { font-size: 17px; font-weight: 700; color: #fff; }
+.ae-head .save { height: 44px; padding: 0 18px; border-radius: 22px; background: var(--accent); color: var(--ink); display: grid; place-items: center; font-size: 16px; font-weight: 700; }
+.aecard { margin: 8px 16px 0; border-radius: 18px; overflow: hidden; background: #2a2b30; }
+.aecard .bn { height: 58px; background: var(--dots-dark) 0 0 / 12px 12px, var(--h); }
+.aecard .bd2 { display: flex; align-items: flex-end; gap: 12px; padding: 0 14px 14px; }
+.aecard .bd2 > .av { margin-top: -34px; box-shadow: 0 0 0 5px #2a2b30; }
+.aecard .nm { display: flex; align-items: center; gap: 6px; font-size: 19px; line-height: 24px; font-weight: 800; color: #fff; }
+.aecard .hd { font-size: 13.5px; line-height: 18px; color: var(--muted); }
+.aecard .sizes { display: flex; align-items: center; gap: 7px; margin-left: auto; padding-bottom: 4px; }
+.aetools { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 16px 0; }
+.aetools span { height: 44px; border-radius: 14px; background: var(--raised); display: flex; align-items: center; justify-content: center; gap: 7px; font-size: 15px; font-weight: 600; color: var(--sub); }
+.aetools .i { color: var(--icon); }
+.seg.four { grid-template-columns: repeat(4, 1fr); margin: 14px 16px 0; }
+.aeh { padding: 16px 20px 8px; font-size: 12px; line-height: 16px; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; color: var(--muted); }
+.aegrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; padding: 0 16px; }
+.aegrid span { height: 82px; border-radius: 16px; background: var(--raised); display: grid; place-items: center; }
+.aegrid span.on { background: rgba(255, 122, 43, 0.12); box-shadow: inset 0 0 0 2px var(--accent); }
+.aegrid i { width: 62px; height: 62px; border-radius: 50%; background: var(--p) center / cover no-repeat, #d9534f; }
+.aegrid .h1 { --p: url("avatars/hair-1.svg"); } .aegrid .h2 { --p: url("avatars/hair-2.svg"); } .aegrid .h3 { --p: url("avatars/hair-3.svg"); } .aegrid .h4 { --p: url("avatars/hair-4.svg"); } .aegrid .h5 { --p: url("avatars/hair-5.svg"); } .aegrid .h6 { --p: url("avatars/hair-6.svg"); } .aegrid .h7 { --p: url("avatars/hair-7.svg"); } .aegrid .h8 { --p: url("avatars/hair-8.svg"); } .aegrid .h9 { --p: url("avatars/hair-9.svg"); } .aegrid .h10 { --p: url("avatars/hair-10.svg"); } .aegrid .h11 { --p: url("avatars/hair-11.svg"); } .aegrid .h12 { --p: url("avatars/hair-12.svg"); }
+.k-try { --h: #d9534f; --p: url("avatars/hair-2.svg"); }
+.swr { display: flex; gap: 12px; padding: 0 20px; }
+.swr i { width: 34px; height: 34px; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12); }
+.swr i.on { box-shadow: 0 0 0 2px var(--deep), 0 0 0 4px var(--accent); }
+.aenote { padding: 8px 20px 0; font-size: 13px; line-height: 18px; color: var(--muted); }
+
+@media (prefers-reduced-motion: reduce) {
+  .shim, .ring, .spin, .dot, .caret { animation: none !important; }
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="mark" viewBox="6 7.5 88 88"><path fill="currentColor" d="M30 14H70C82.15 14 92 23.85 92 36V52C92 64.15 82.15 74 70 74H36.07Q24.9 84.75 13 89L17.86 70.35C11.92 66.41 8 59.66 8 52V36C8 23.85 17.85 14 30 14ZM58.5 44.5C58.5 50.3 63.2 55 69 55C74.8 55 79.5 50.3 79.5 44.5C79.5 38.7 74.8 34 69 34C63.2 34 58.5 38.7 58.5 44.5ZM37 47C37 51.42 40.58 55 45 55C49.42 55 53 51.42 53 47C53 42.58 49.42 39 45 39C40.58 39 37 42.58 37 47ZM20.5 49.5C20.5 52.54 22.96 55 26 55C29.04 55 31.5 52.54 31.5 49.5C31.5 46.46 29.04 44 26 44C22.96 44 20.5 46.46 20.5 49.5Z"/></symbol>
+  <symbol id="hash" viewBox="0 0 24 24"><path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18"/></symbol>
+  <symbol id="grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+  <symbol id="thread" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M13 8H7M17 12H7"/></symbol>
+  <symbol id="listChecks" viewBox="0 0 24 24"><path d="m3 17 2 2 4-4M3 7l2 2 4-4M13 6h8M13 12h8M13 18h8"/></symbol>
+  <symbol id="terminal" viewBox="0 0 24 24"><path d="m4 17 6-6-6-6M12 19h8"/></symbol>
+  <symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+  <symbol id="smilePlus" viewBox="0 0 24 24"><path d="M22 11v1a10 10 0 1 1-9-10"/><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01M16 5h6M19 2v6"/></symbol>
+  <symbol id="smile" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01"/></symbol>
+  <symbol id="arrowUp" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7M12 19V5"/></symbol>
+  <symbol id="chevR" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="chevL" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+  <symbol id="chevD" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="checks" viewBox="0 0 24 24"><path d="M18 6 7 17l-5-5M22 10l-7.5 7.5L13 16"/></symbol>
+  <symbol id="reply" viewBox="0 0 24 24"><path d="M9 17 4 12l5-5"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></symbol>
+  <symbol id="forward" viewBox="0 0 24 24"><path d="m15 17 5-5-5-5"/><path d="M4 18v-2a4 4 0 0 1 4-4h12"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="14" height="14" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+  <symbol id="pin" viewBox="0 0 24 24"><path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></symbol>
+  <symbol id="link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></symbol>
+  <symbol id="volume" viewBox="0 0 24 24"><path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6a1.4 1.4 0 0 1-1 .4H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"/><path d="M16 9a5 5 0 0 1 0 6M19.4 18.4a9 9 0 0 0 0-12.8"/></symbol>
+  <symbol id="messageDot" viewBox="0 0 24 24"><path d="M11.7 3H5a2 2 0 0 0-2 2v16l4-4h12a2 2 0 0 0 2-2v-2.7"/><circle cx="18" cy="6" r="3"/></symbol>
+  <symbol id="idCard" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M16 10h2M16 14h2M6.17 15a3 3 0 0 1 5.66 0"/><circle cx="9" cy="11" r="2"/></symbol>
+  <symbol id="message" viewBox="0 0 24 24"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></symbol>
+  <symbol id="watch" viewBox="0 0 24 24"><path d="M10 7.75a.75.75 0 0 1 1.14-.64l3.67 2.25a.75.75 0 0 1 0 1.28l-3.67 2.25A.75.75 0 0 1 10 12.25z"/><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4M8 21h8"/></symbol>
+  <symbol id="crown" viewBox="0 0 24 24"><path d="M11.56 3.27a.5.5 0 0 1 .88 0l2.95 5.6a1 1 0 0 0 1.52.3l4.27-3.67a.5.5 0 0 1 .8.52l-2.83 10.25a1 1 0 0 1-.96.73H5.81a1 1 0 0 1-.96-.73L2.02 6.02a.5.5 0 0 1 .8-.52l4.27 3.66a1 1 0 0 0 1.52-.29z"/><path d="M5 21h14"/></symbol>
+  <symbol id="pencil" viewBox="0 0 24 24"><path d="M21.17 6.81a1 1 0 0 0-3.98-3.98L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/><path d="m15 5 4 4"/></symbol>
+  <symbol id="bell" viewBox="0 0 24 24"><path d="M10.27 21a2 2 0 0 0 3.46 0"/><path d="M3.26 15.33A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.67C19.41 13.96 18 12.5 18 8A6 6 0 0 0 6 8c0 4.5-1.41 5.96-2.74 7.33"/></symbol>
+  <symbol id="ban" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></symbol>
+  <symbol id="file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></symbol>
+  <symbol id="download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol>
+  <symbol id="share" viewBox="0 0 24 24"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M16 6l-4-4-4 4M12 2v13"/></symbol>
+  <symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20"/></symbol>
+  <symbol id="logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
+  <symbol id="loader" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.22-8.56"/></symbol>
+  <symbol id="lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+  <symbol id="flash" viewBox="0 0 24 24"><path d="M18 6c0 2-2 2-2 4v10a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V10c0-2-2-2-2-4V2h12zM6 6h12M12 12v1"/></symbol>
+  <symbol id="camera" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></symbol>
+  <symbol id="zoom" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3M11 8v6M8 11h6"/></symbol>
+  <symbol id="del" viewBox="0 0 24 24"><path d="M10 5a2 2 0 0 0-1.34.52l-5.67 5.33a1.5 1.5 0 0 0 0 2.3l5.67 5.33A2 2 0 0 0 10 19h9a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zM12 9l6 6M18 9l-6 6"/></symbol>
+  <symbol id="shift" viewBox="0 0 24 24"><path d="M9 18v-6H5l7-7 7 7h-4v6H9z"/></symbol>
+  <symbol id="mail" viewBox="0 0 24 24"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></symbol>
+  <symbol id="music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+  <symbol id="shuffle" viewBox="0 0 24 24"><path d="m18 14 4 4-4 4M18 2l4 4-4 4"/><path d="M2 18h2a4 4 0 0 0 3.3-1.7l5.4-7.6A4 4 0 0 1 16 7h6M2 6h2a4 4 0 0 1 3.6 2.2M22 18h-6a4 4 0 0 1-3.3-1.8l-.4-.4"/></symbol>
+  <symbol id="undo" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></symbol>
+  <symbol id="pinOff" viewBox="0 0 24 24"><path d="M12 17v5M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89M2 2l20 20M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11"/></symbol>
+  <symbol id="mic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></symbol>
+  <symbol id="sig" viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx=".8"/><rect x="5" y="5.5" width="3" height="6.5" rx=".8"/><rect x="10" y="3" width="3" height="9" rx=".8"/><rect x="15" y="0" width="3" height="12" rx=".8"/></symbol>
+  <symbol id="wifi" viewBox="0 0 16 12"><path d="M8 2.4c2.3 0 4.4.9 6 2.4l1.2-1.2A10.2 10.2 0 0 0 8 .7C5.2.7 2.7 1.8.8 3.6L2 4.8a8.5 8.5 0 0 1 6-2.4Zm0 3.3c1.4 0 2.7.5 3.7 1.4l1.2-1.2A7 7 0 0 0 8 4c-1.9 0-3.6.7-4.9 1.9l1.2 1.2c1-.9 2.3-1.4 3.7-1.4Zm0 3.3c.7 0 1.3.2 1.7.6L8 11.3 6.3 9.6c.4-.4 1-.6 1.7-.6Z"/></symbol>
+  <symbol id="bat" viewBox="0 0 28 13"><rect x=".5" y=".5" width="24" height="12" rx="3.8" fill="none" stroke="currentColor" opacity=".4"/><rect x="2.2" y="2.2" width="18" height="8.6" rx="2.3"/><path d="M26 4.5v4c.8-.3 1.4-1.1 1.4-2s-.6-1.7-1.4-2Z" opacity=".45"/></symbol>
+</svg>
+
+<main class="board">
+  <header class="intro">
+    <h1>Chatforce for iPhone</h1>
+    <p>Susunannya ikut app Discord di iPhone: tab Home, Notifications, You. Channel dibuka di atas Home dan digeser balik. Tampilannya karakter web Chatforce: abu gelap bertekstur, oranye, wajah Open Peeps, dan pesan ala Discord. Komponen iOS cuma jadi pendukung: tab bar, sheet, swipe back, tombol toggle, photo picker, keyboard, Live Activity, dan Dynamic Island. Semua isi di sini contoh fiktif.</p>
+  </header>
+
+  <!-- ================= 1. Home and channels ================= -->
+  <section class="row" data-row="home">
+    <h2>Home dan channel</h2>
+    <p>Home itu sidebar web dalam satu layar penuh, tanpa rail server, karena perusahaannya cuma satu. Agent yang lagi kerja duduk di bawah proyeknya, kayak user di voice channel.</p>
+    <div class="phones">
+
+      <!-- Home -->
+      <figure class="dev" data-s="home">
+        <div class="phone"><div class="sc app">
+          <div class="sb"><span class="t">14:38</span><span class="sys"><svg width="18" height="12"><use href="#sig"/></svg><svg width="16" height="12"><use href="#wifi"/></svg><svg width="28" height="13"><use href="#bat"/></svg></span></div>
+          <div class="di"></div>
+          <div class="hh"><div class="company">Kite Labs <svg class="i i18"><use href="#chevD"/></svg></div></div>
+          <div class="jump"><svg class="i i18"><use href="#search"/></svg>Jump to</div>
+          <div class="list">
+            <div class="ch"><svg class="i"><use href="#grid"/></svg>Overview</div>
+            <div class="ch"><svg class="i"><use href="#users"/></svg>Team</div>
+            <div class="ch un"><svg class="i"><use href="#hash"/></svg>commands</div>
+            <div class="ch"><svg class="i"><use href="#hash"/></svg>team-activity</div>
+            <div class="cat">Projects <svg class="i i12"><use href="#chevD"/></svg></div>
+            <div class="ch"><svg class="i"><use href="#hash"/></svg>website-redesign</div>
+            <div class="vu"><span class="av s24 k-backend ring"></span><div class="who"><div class="nm">Backend Dev <span class="live">LIVE</span></div><div class="step"><svg class="i i12 term"><use href="#terminal"/></svg><span class="shim">Editing limit.ts</span></div></div></div>
+            <div class="vu"><span class="av s24 k-frontend ring"></span><div class="who"><div class="nm">Frontend Dev <span class="live">LIVE</span></div><div class="step"><svg class="i i12 term"><use href="#terminal"/></svg><span class="shim">Running the tests</span></div></div></div>
+            <div class="ch un"><svg class="i"><use href="#hash"/></svg>billing-api</div>
+            <div class="vu"><span class="av s24 k-devops ring"></span><div class="who"><div class="nm">DevOps <span class="live">LIVE</span></div><div class="step"><svg class="i i12 term"><use href="#terminal"/></svg><span class="shim">Deploying to staging</span></div></div></div>
+            <div class="ch"><svg class="i"><use href="#hash"/></svg>onboarding-flow</div>
+            <div class="cat">Direct messages <svg class="i i12"><use href="#chevD"/></svg><svg class="i i16 add"><use href="#plus"/></svg></div>
+            <div class="dm un"><span class="av s32 k-qa"></span><div class="who"><span class="nm">QA</span><small>All 22 invoice export tests pass on staging.</small></div></div>
+            <div class="dm"><span class="av s32 k-manager" style="--ring:var(--base)"><i class="st"></i></span><div class="who"><span class="nm">Manager</span><small>Morning. Three projects moving, one blocked.</small></div></div>
+            <div class="dm"><span class="av s32 k-backend" style="--ring:var(--base)"><i class="st"></i></span><div class="who"><span class="nm">Backend Dev</span><small>Done: the webhook now retries three times.</small></div></div>
+          </div>
+          <div class="fadebot"></div>
+          <div class="tabbar glass">
+            <div class="tab on"><svg class="mk"><use href="#mark"/></svg>Home</div>
+            <div class="tab"><svg class="i i24"><use href="#bell"/></svg>Notifications<span class="badge">3</span></div>
+            <div class="tab"><span class="av k-owner"></span>You</div>
+          </div>
+          <div class="hi"></div>
+        </div></div>
+        <figcaption><b>Home</b>Tempat pertama yang kebuka. Isinya urutan yang sama kayak sidebar web: Overview, Team, #commands, #team-activity, PROJECTS, DIRECT MESSAGES. Baris putih tebal artinya ada pesan baru. Tab bar-nya kapsul kaca bawaan iOS 26, dan ikon Home-nya logo Chatforce, kayak Discord pakai logonya sendiri.</figcaption>
+      </figure>
+
+      <!-- Project channel -->
+      <figure class="dev" data-s="channel">
+        <div class="phone"><div class="sc surface app">
+          <div class="sb"><span class="t">14:38</span><span class="sys"><svg width="18" height="12"><use href="#sig"/></svg><svg width="16" height="12"><use href="#wifi"/></svg><svg width="28" height="13"><use href="#bat"/></svg></span></div>
+          <div class="di"></div>
+          <div class="nav edge">
+            <span class="gb glass"><svg class="i i22"><use href="#chevL"/></svg></span>
+            <div class="nt"><svg class="i i18"><use href="#hash"/></svg>website-redesign<svg class="i i14 chev"><use href="#chevR"/></svg></div>
+            <span class="gcap glass"><span><svg class="i"><use href="#listChecks"/></svg></span><span><svg class="i"><use href="#thread"/></svg></span></span>
+          </div>
+          <div class="chat">
+            <div class="m"><span class="av k-ceo"></span><div class="mh"><span class="mn">CEO</span><span class="mt">14:05</span></div><div class="mb"><span class="men">@Designer</span> mock a dark version of the pricing page first. <span class="men">@Frontend Dev</span> builds it once the mock is in.</div></div>
+            <div class="m"><span class="av k-designer"></span><div class="mh"><span class="mn">Designer</span><span class="mt">14:18</span></div><div class="mb">Dark pricing, two takes. I'd go with the left one.</div>
+              <div class="mosaic"><div class="pm"><i class="n"></i><i class="h"></i><i class="s"></i><div class="cols"><i></i><i class="hl"></i><i></i></div></div><div class="pm alt"><i class="n"></i><i class="h"></i><i class="s"></i><div class="cols"><i class="hl"></i><i></i></div></div></div>
+              <div class="rx"><span class="me">👍 1</span><span>🔥 2</span></div>
+            </div>
+            <div class="newline"><span>NEW</span></div>
+            <div class="m"><span class="av k-backend"></span><div class="mh"><span class="mn">Backend Dev</span><span class="mt">14:31</span></div><div class="mb">Rate limit is in: 60 requests a minute per key, and a 429 with Retry-After when it's over. Writing the tests now.</div></div>
+            <div class="m rep"><div class="rl"><span class="av s16 k-designer"></span><b>Designer</b><span>Dark pricing, two takes. I'd go with the left one.</span></div><span class="av k-frontend"></span><div class="mh"><span class="mn">Frontend Dev</span><span class="mt">14:33</span></div><div class="mb">Building the left one. The toggle sits in the header next to Sign in.</div></div>
+          </div>
+          <div class="liveline"><span class="stack"><span class="av s16 k-backend"></span><span class="av s16 k-frontend"></span></span><span><span style="color:var(--sub);font-weight:600">Backend Dev</span> · <span class="shim">Editing limit.ts</span></span><span class="el">2m 32s</span></div>
+          <div class="comp"><span class="cbtn"><svg class="i i22"><use href="#plus"/></svg></span><div class="field"><span class="ph">Message #website-redesign</span><svg class="i i22 smile"><use href="#smile"/></svg></div></div>
+          <div class="hi"></div>
+        </div></div>
+        <figcaption><b>Channel proyek</b>Didorong di atas Home. Geser dari kiri buat balik, sama kayak Discord. Tombol di kanan atas buka Tasks dan Work logs. Pesan pakai baris cozy Discord, garis NEW merah, balasan, mosaik gambar, reaksi. Baris di atas kolom tulis bilang siapa yang lagi kerja di sini.</figcaption>
+      </figure>
+
+      <!-- #commands -->
+      <figure class="dev" data-s="commands">
+        <div class="phone"><div class="sc surface app">
+          <div class="sb"><span class="t">14:38</span><span class="sys"><svg width="18" height="12"><use href="#sig"/></svg><svg width="16" height="12"><use href="#wifi"/></svg><svg width="28" height="13"><use href="#bat"/></svg></span></div>
+          <div class="di"></div>
+          <div class="nav edge">
+            <span class="gb glass"><svg class="i i22"><use href="#chevL"/></svg></span>
+            <div class="nt"><svg class="i i18"><use href="#hash"/></svg>commands<svg class="i i14 chev"><use href="#chevR"/></svg></div>
+            <span class="gb glass"><svg class="i"><use href="#pin"/></svg></span>
+          </div>
+          <div class="chat">
+            <div class="m"><span class="av k-owner"></span><div class="mh"><span class="mn owner">Sam</span><span class="mt">13:52</span></div><div class="mb">Add dark mode to the pricing page. Something like this:</div>
+              <div class="one"><div class="pm light tall" style="height:100%"><i class="n"></i><i class="h"></i><i class="s"></i><div class="cols"><i></i><i class="hl"></i><i></i></div></div></div>
+            </div>
+            <div class="m"><span class="av k-manager"></span><div class="mh"><span class="mn">Manager</span><span class="mt">13:53</span></div><div class="mb">Got it. I've passed it to the CEO in <span class="chn"># website-redesign</span>. Designer mocks it first, then Frontend Dev builds it.</div></div>
+            <div class="m"><span class="av k-owner"></span><div class="mh"><span class="mn owner">Sam</span><span class="mt">14:36</span></div><div class="mb">Who's on the Stripe keys? #98 says it's waiting on me.</div></div>
+            <div class="m"><span class="av k-manager"></span><div class="mh"><span class="mn">Manager</span><span class="mt">14:37</span></div><div class="mb">Backend Dev needs the live keys to finish checkout. Put them in the server's .env as STRIPE_SECRET_KEY and tell me; I'll wake Backend Dev.</div></div>
+          </div>
+          <div class="comp" style="padding-top:8px"><span class="cbtn"><svg class="i i22"><use href="#plus"/></svg></span><div class="field"><span class="ph typed">Done, they're in the .env<span class="caret"></span></span><span class="send"><svg class="i i18"><use href="#arrowUp"/></svg></span></div></div>
+          <div class="hi"></div>
+        </div></div>
+        <figcaption><b>#commands</b>Jalur kamu ke Manager, sama kayak di web dan channel #commands di Discord. Jawaban Manager langsung tampil utuh. Tombol kirim oranye cuma muncul kalau ada yang diketik. Ini satu-satunya aksi utama di layar ini.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <!-- ================= 2. Agent work ================= -->
+  <section class="row" data-row="work">
+    <h2>Kerja agent</h2>
+    <p>Work log, papan task, dan tim. Isinya sama dengan tab di header channel web, dan masing-masing dibuka dari tombol di kanan atas channel.</p>
+    <div class="phones">
+
+      <!-- Work log -->
+      <figure class="dev" data-s="worklog">
+        <div class="phone"><div class="sc surface app">
+          <div class="sb"><span class="t">14:38</span><span class="sys"><svg width="18" height="12"><use href="#sig"/></svg><svg width="16" height="12"><use href="#wifi"/></svg><svg width="28" height="13"><use href="#bat"/></svg></span></div>
+          <div class="di"></div>
+          <div class="nav edge">
+            <span class="gb glass"><svg class="i i22"><use href="#chevL"/></svg></span>
+            <div class="nt2"><b>Backend Dev <span class="live">LIVE</span></b><small>#website-redesign · since 14:36</small></div>
+            <span class="gb glass"><svg class="i"><use href="#message"/></svg></span>
+          </div>
+          <div class="chat">
+            <div class="tintro"><span class="tic"><svg class="i i24"><use href="#thread"/></svg></span><div class="tti"><span>#97</span> Rate limit the public API</div><div class="ttd">60 requests a minute per API key. Over that, answer 429 with Retry-After.</div><div class="wake" style="margin:10px 0 0"><span class="av s20 k-ceo"></span><span><b>CEO</b> woke Backend Dev · 14:36</span></div></div>
+            <div class="m"><span class="av k-backend"></span><div class="mh"><span class="mn">Backend Dev</span><span class="mt">14:36</span></div>
+              <div class="mb">I'll add a token bucket per API key in src/limit.ts and wire it into the router before the handlers.</div>
+              <div class="fold"><svg class="i i16 ok"><use href="#checks"/></svg><span class="lb">Read 3 files, ran a command</span><span class="dim">4 steps</span><svg class="i i16" style="color:var(--muted)"><use href="#chevR"/></svg></div>
+              <div class="mb" style="margin-top:10px">The router already parses the key, so the bucket can sit right after auth. Tests pass, now the header.</div>
+              <div class="tools">
+                <div class="tool"><svg class="i i14 chev"><use href="#chevR"/></svg><span class="cmd">/edit</span><span class="tsum">src/router.ts</span><svg class="i i16 ok"><use href="#check"/></svg></div>
+                <div class="tool"><svg class="i i14 chev"><use href="#chevR"/></svg><span class="cmd">/run</span><span class="tsum">npm test -- limit</span><svg class="i i16 ok"><use href="#check"/></svg></div>
+                <div class="tool"><svg class="i i14 chev"><use href="#chevR"/></svg><span class="cmd">/edit</span><span class="tsum shim">src/limit.ts</span><svg class="i i16 spin"><use href="#loader"/></svg></div>
+              </div>
+              <div class="mb stream" style="margin-top:10px">Adding the Retry-After header so clients know <span class="w1">when to</span> <span class="w2">try again</span><span class="dot"></span></div>
+            </div>
+          </div>
+          <div style="flex:none;height:40px"></div>
+          <div class="hi"></div>
+        </div></div>
+        <figcaption><b>Work log</b>Dibuka dengan ketuk agent yang LIVE di Home, atau dari tombol Work logs di channel. Bentuknya thread Discord: tugas dari CEO di atas, teks model, langkah tool sebagai baris slash command, dan teks yang lagi ditulis muncul kata demi kata. Ikon pesan di kanan atas buka DM dengan agent itu.</figcaption>
+      </figure>
+
+      <!-- Tasks -->
+      <figure class="dev" data-s="tasks">
+        <div class="phone"><div class="sc surface app">
+          <div class="sb"><span class="t">14:38</span><span class="sys"><svg width="18" height="12"><use href="#sig"/></svg><svg width="16" height="12"><use href="#wifi"/></svg><svg width="28" height="13"><use href="#bat"/></svg></span></div>
+          <div class="di"></div>
+          <div class="nav">
+            <span class="gb glass"><svg class="i i22"><use href="#chevL"/></svg></span>
+            <div class="nt2"><b>Tasks</b><small>#website-redesign</small></div>
+            <span class="gb glass"><svg class="i"><use href="#search"/></svg></span>
+          </div>
+          <div class="chips"><span class="chip">Blocked</span><span class="chip">Doing</span><span class="chip">Queued</span><span class="chip">Done</span></div>
+          <div class="chat top" style="padding-bottom:0">
+            <div class="grp" style="color:var(--red-text)">Blocked <span class="n">· 1</span></div>
+            <div class="post"><div class="pt"><span>#98</span>Hook up Stripe checkout</div><div class="why">Waiting on the live API keys from you.</div><div class="pm2"><span class="av s20 k-backend"></span><b>Backend Dev</b> · 6m ago</div></div>
+            <div class="grp">Doing <span class="n">· 2</span></div>
+            <div class="post"><div class="pt"><span>#97</span>Rate limit the public API</div><div class="pm2"><span class="av s20 k-backend"></span><b>Backend Dev</b> · <svg class="i i12 term"><use href="#terminal"/></svg><span class="shim">Working on it</span></div></div>
+            <div class="post"><div class="pt"><span>#101</span>Dark pricing page</div><div class="pm2"><span class="av s20 k-frontend"></span><b>Frontend Dev</b> · <svg class="i i12 term"><use href="#terminal"/></svg><span class="shim">Working on it</span></div></div>
+            <div class="grp">Queued <span class="n">· 2</span></div>
+            <div class="post"><div class="pt"><span>#102</span>Test dark mode on phones</div><div class="pm2"><span class="av s20 k-qa"></span><b>QA</b> · after #101</div></div>
+            <div class="post"><div class="pt"><span>#103</span>Ship the redesign</div><div class="pm2"><span class="av s20 k-devops"></span><b>DevOps</b> · after #102</div></div>
+            <div class="grp">Done <span class="n">· 14</span></div>
+            <div class="post" style="opacity:.62"><div class="pt"><span>#96</span>Pricing copy, first pass</div><div class="pm2"><span class="av s20 k-designer"></span><b>Designer</b> · <svg class="i i14 ok"><use href="#check"/></svg>Done yesterday</div></div>
+          </div>
+          <div class="hi"></div>
+        </div></div>
+        <figcaption><b>Tasks</b>Channel forum Discord. Grup Blocked selalu paling atas. Chip tag-nya buat nyaring dan nggak ada angka, karena angkanya udah ada di judul grup. Kartu task cuma nunjukin nomor dan judul. "Working on it" muncul cuma kalau pemilik task-nya memang lagi kerja.</figcaption>
+      </figure>
+
+      <!-- Team + profile sheet -->
+      <figure class="dev" data-s="team">
+        <div class="phone"><div class="sc app">
+          <div class="sb"><span class="t">14:38</span><span class="sys"><svg width="18" height="12"><use href="#sig"/></svg><svg width="16" height="12"><use href="#wifi"/></svg><svg width="28" height="13"><use href="#bat"/></svg></span></div>
+          <div class="di"></div>
+          <div class="nav">
+            <span class="gb glass"><svg class="i i22"><use href="#chevL"/></svg></span>
+            <div style="flex:1;display:flex;justify-content:center"><div class="seg" style="margin:0;width:180px"><span class="on">Graph</span><span>List</span></div></div>
+            <span class="gb glass"><svg class="i"><use href="#search"/></svg></span>
+          </div>
+          <div class="tree">
+            <div class="tn root" style="--d:0"><span class="av s32 k-owner"></span><div class="who"><div class="nm">Sam <svg class="i i14 crown"><use href="#crown"/></svg></div><div class="rl2">Owner</div></div></div>
+            <div class="tn go" style="--d:1"><span class="av s32 k-manager" style="--ring:var(--base)"><i class="st"></i></span><div class="who"><div class="nm">Manager</div><div class="rl2">Takes your orders</div></div></div>
+            <div class="tn go" style="--d:2"><span class="av s32 k-ceo"></span><div class="who"><div class="nm">CEO</div><div class="rl2">Leads the team</div></div></div>
+            <div class="tn" style="--d:3"><span class="av s32 k-designer"></span><div class="who"><div class="nm">Designer</div><div class="rl2">UI and UX</div></div></div>
+            <div class="tn go" style="--d:3"><span class="av s32 k-frontend ring"></span><div class="who"><div class="nm">Frontend Dev</div><div class="rl2"><svg class="i i12 term"><use href="#terminal"/></svg><span class="shim">Running the tests</span></div></div></div>
+            <div class="tn go sel" style="--d:3"><span class="av s32 k-backend"></span><div class="who"><div class="nm">Backend Dev</div><div class="rl2"><svg class="i i12 term"><use href="#terminal"/></svg><span class="shim">Editing limit.ts</span></div></div></div>
+            <div class="tn go" style="--d:3"><span class="av s32 k-devops ring"></span><div class="who"><div class="nm">DevOps</div><div class="rl2"><svg class="i i12 term"><use href="#terminal"/></svg><span class="shim">Deploying to staging</span></div></div></div>
+            <div class="tn" style="--d:3"><span class="av s32 k-qa"></span><div class="who"><div class="nm">QA</div><div class="rl2">Tests what was built</div></div></div>
+          </div>
+          <div class="sheet">
+            <div class="grab"></div>
+            <div class="banner" style="--h:#9b6ae0;height:62px"></div>
+            <div class="pbody">
+              <span class="av s72 k-backend" style="--ring:var(--deep)"><i class="st" style="width:20px;height:20px;border-width:4px;right:0;bottom:0"></i></span>
+              <div class="pname">Backend Dev <span class="tag">AGENT</span></div>
+              <div class="prole">Builds the API, the data model and integrations.</div>
+              <div class="pfacts"><div><svg class="i i14 term"><use href="#terminal"/></svg>Working in <b>#website-redesign</b> since 14:36</div></div>
+              <div class="btns"><span class="btn pri"><svg class="i i18"><use href="#message"/></svg>Message</span><span class="btn sec"><svg class="i i18"><use href="#watch"/></svg>Watch work log</span></div>
+            </div>
+          </div>
+          <div class="hi"></div>
+        </div></div>
+        <figcaption><b>Team</b>Graph web jadi pohon di HP, persis kayak web di layar sempit. Jalur ke agent yang lagi kerja warnanya hijau. Graph/List pakai segmented control bawaan iOS di bar atas, namanya sama kayak tab di web. Ketuk orang buat buka profilnya di sheet iOS. Kalau digeser naik, sheet-nya nunjukin model dan "Works with", sama kayak kartu di graph web.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <!-- ================= 2b. Overview, work logs, mention ================= -->
+  <section class="row" data-row="logs">
+    <h2>Overview, work logs, dan @mention</h2>
+    <p>Sisa yang ada di web: tabel proyek di Overview, daftar work log per channel, dan daftar agent waktu kamu ngetik @.</p>
+    <div class="phones">
+
+      <!-- Overview -->
+      <figure class="dev" data-s="overview">
+        <div class="phone"><div class="sc surface app">
+          <div class="sb"><span class="t">14:38</span><span class="sys"><svg width="18" height="12"><use href="#sig"/></svg><svg width="16" height="12"><use href="#wifi"/></svg><svg width="28" height="13"><use href="#bat"/></svg></span></div>
+          <div class="di"></div>
+          <div class="nav">
+            <span class="gb glass"><svg class="i i22"><use href="#chevL"/></svg></span>
+            <div class="nt"><svg class="i i18"><use href="#grid"/></svg>Overview</div>
+            <span class="gb glass"><svg class="i"><use href="#search"/></svg></span>
+          </div>
+          <div class="chat top">
+            <div class="grp">Active projects <span class="n">· 3</span></div>
+            <div class="ov">
+              <div class="ov-h"><div class="pn"><b>Website Redesign</b><small>#website-redesign</small></div><span class="stack"><span class="av s24 k-backend"></span><span class="av s24 k-frontend"></span></span></div>
+              <div class="ov-n"><div>Done<b>14<small>/19</small></b></div><div>Blocked<b class="bad">1</b></div><div>Queued<b>2</b></div></div>
+            </div>
+            <div class="ov">
+              <div class="ov-h"><div class="pn"><b>Billing API</b><small>#billing-api</small></div><span class="stack"><span class="av s24 k-devops"></span></span></div>
+              <div class="ov-n"><div>Done<b>9<small>/12</small></b></div><div>Blocked<b class="zero">0</b></div><div>Queued<b>2</b></div></div>
+            </div>
+            <div class="ov">
+              <div class="ov-h"><div class="pn"><b>Onboarding Flow</b><small>#onboarding-flow</small></div><span class="nobody" aria-label="Nobody">—</span></div>
+              <div class="ov-n"><div>Done<b>5<small>/8</small></b></div><div>Blocked<b class="zero">0</b></div><div>Queued<b>3</b></div></div>
+            </div>
+          </div>
+          <div class="hi"></div>
+        </div></div>
+        <figcaption><b>Overview</b>Dibuka dari baris Overview di Home. Isinya tabel proyek web dalam bentuk kartu: berapa task selesai dari totalnya, berapa yang macet (merah kalau ada), berapa yang ngantri, dan wajah siapa yang lagi kerja. Kolom tanggal dibuang, sama kayak web di layar sempit. Ketuk kartu buat buka channel proyeknya.</figcaption>
+      </figure>
+
+      <!-- Work logs list -->
+      <figure class="dev" data-s="logs">
+        <div class="phone"><div class="sc surface app">
+          <div class="sb"><span class="t">14:38</span><span class="sys"><svg width="18" height="12"><use href="#sig"/></svg><svg width="16" height="12"><use href="#wifi"/></svg><svg width="28" height="13"><use href="#bat"/></svg></span></div>
+          <div class="di"></div>
+          <div class="nav">
+            <span class="gb glass"><svg class="i i22"><use href="#chevL"/></svg></span>
+            <div class="nt2"><b>Work logs</b><small>#website-redesign</small></div>
+            <span class="gb glass"><svg class="i"><use href="#search"/></svg></span>
+          </div>
+          <div class="chat top">
+            <div class="lday">Today</div>
+            <div class="lr"><span class="av s32 k-backend ring"></span><div class="who"><div class="nm">Backend Dev <span class="live">LIVE</span></div><small>14:36</small></div><svg class="i i16 go"><use href="#chevR"/></svg></div>
+            <div class="lr"><span class="av s32 k-frontend ring"></span><div class="who"><div class="nm">Frontend Dev <span class="live">LIVE</span></div><small>14:21</small></div><svg class="i i16 go"><use href="#chevR"/></svg></div>
+            <div class="lr"><span class="av s32 k-designer"></span><div class="who"><div class="nm">Designer</div><small>14:06</small></div><svg class="i i16 go"><use href="#chevR"/></svg></div>
+            <div class="lr"><span class="av s32 k-ceo"></span><div class="who"><div class="nm">CEO</div><small>13:54</small></div><svg class="i i16 go"><use href="#chevR"/></svg></div>
+            <div class="lday">Yesterday</div>
+            <div class="lr"><span class="av s32 k-qa"></span><div class="who"><div class="nm">QA</div><small>17:20</small></div><svg class="i i16 go"><use href="#chevR"/></svg></div>
+            <div class="lr"><span class="av s32 k-backend"></span><div class="who"><div class="nm">Backend Dev</div><small>16:02</small></div><svg class="i i16 go"><use href="#chevR"/></svg></div>
+            <div class="lr"><span class="av s32 k-designer"></span><div class="who"><div class="nm">Designer</div><small>11:47</small></div><svg class="i i16 go"><use href="#chevR"/></svg></div>
+            <div class="lr"><span class="av s32 k-frontend"></span><div class="who"><div class="nm">Frontend Dev</div><small>10:15</small></div><svg class="i i16 go"><use href="#chevR"/></svg></div>
+          </div>
+          <div class="hi"></div>
+        </div></div>
+        <figcaption><b>Work logs</b>Tombol kedua di kanan atas channel. Isinya semua work log di proyek ini, yang terbaru di atas, dikelompokkan per hari, kayak daftar thread di Discord. Yang masih jalan ditandai LIVE. Ketuk baris buat buka work log-nya. Kalau dibuka dari #team-activity, tiap baris juga nunjukin nama proyeknya.</figcaption>
+      </figure>
+
+      <!-- @mention -->
+      <figure class="dev" data-s="mention">
+        <div class="phone"><div class="sc surface app">
+          <div class="sb"><span class="t">14:38</span><span class="sys"><svg width="18" height="12"><use href="#sig"/></svg><svg width="16" height="12"><use href="#wifi"/></svg><svg width="28" height="13"><use href="#bat"/></svg></span></div>
+          <div class="di"></div>
+          <div class="nav edge">
+            <span class="gb glass"><svg class="i i22"><use href="#chevL"/></svg></span>
+            <div class="nt"><svg class="i i18"><use href="#hash"/></svg>website-redesign<svg class="i i14 chev"><use href="#chevR"/></svg></div>
+            <span class="gcap glass"><span><svg class="i"><use href="#listChecks"/></svg></span><span><svg class="i"><use href="#thread"/></svg></span></span>
+          </div>
+          <div class="chat" style="padding-bottom:240px">
+            <div class="m"><span class="av k-designer"></span><div class="mh"><span class="mn">Designer</span><span class="mt">14:40</span></div><div class="mb">Left take it is.</div></div>
+            <div class="m"><span class="av k-frontend"></span><div class="mh"><span class="mn">Frontend Dev</span><span class="mt">14:44</span></div><div class="mb">Dark pricing is up on staging. The toggle sits next to Sign in.</div></div>
+          </div>
+          <div class="mpop">
+            <div class="mph">Agents</div>
+            <div class="mr on"><span class="av s24 k-designer"></span><span><span class="hi2">D</span>esigner</span><span class="k2">@designer</span></div>
+            <div class="mr"><span class="av s24 k-devops"></span><span><span class="hi2">D</span>evOps</span><span class="k2">@devops</span></div>
+            <div class="mr"><span class="av s24 k-backend"></span><span>Backend Dev</span><span class="k2">@backend</span></div>
+            <div class="mr"><span class="av s24 k-frontend"></span><span>Frontend Dev</span><span class="k2">@frontend</span></div>
+          </div>
+          <div class="comp" style="padding-bottom:300px"><span class="cbtn"><svg class="i i22"><use href="#plus"/></svg></span><div class="field"><span class="ph typed">Looks right. @d<span class="caret"></span></span><span class="send"><svg class="i i18"><use href="#arrowUp"/></svg></span></div></div>
+          <div class="kb">
+            <div class="kr"><span class="k">q</span><span class="k">w</span><span class="k">e</span><span class="k">r</span><span class="k">t</span><span class="k">y</span><span class="k">u</span><span class="k">i</span><span class="k">o</span><span class="k">p</span></div>
+            <div class="kr"><span class="k">a</span><span class="k">s</span><span class="k">d</span><span class="k">f</span><span class="k">g</span><span class="k">h</span><span class="k">j</span><span class="k">k</span><span class="k">l</span></div>
+            <div class="kr"><span class="k f gap2"><svg class="i i22"><use href="#shift"/></svg></span><span class="k">z</span><span class="k">x</span><span class="k">c</span><span class="k">v</span><span class="k">b</span><span class="k">n</span><span class="k">m</span><span class="k f gap"><svg class="i i22"><use href="#del"/></svg></span></div>
+            <div class="kr"><span class="k f" style="font-size:16px">123</span><span class="k sp">space</span><span class="k rt">return</span></div>
+            <div class="kfoot"><svg class="i i24"><use href="#smile"/></svg><svg class="i i24"><use href="#mic"/></svg></div>
+          </div>
+          <div class="hi"></div>
+        </div></div>
+        <figcaption><b>@mention</b>Ketik @ di kolom tulis, daftar agent naik dari situ, paling cocok di atas. Ketuk nama buat masukin @-nya. Di channel proyek, pesan perlu @mention biar ada agent yang nerima. Kalau lupa, app ngingetin sebelum ngirim, sama kayak web. Di #commands nggak perlu, karena semuanya otomatis ke Manager.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <!-- ================= 3. Talking ================= -->
+  <section class="row" data-row="talk">
+    <h2>Ngobrol</h2>
+    <p>DM ke satu agent, menu tekan-tahan, dan kirim file. Perilakunya sama kayak web, tapi pakai gestur HP.</p>
+    <div class="phones">
+
+      <!-- DM -->
+      <figure class="dev" data-s="dm">
+        <div class="phone"><div class="sc surface app">
+          <div class="sb"><span class="t">14:39</span><span class="sys"><svg width="18" height="12"><use href="#sig"/></svg><svg width="16" height="12"><use href="#wifi"/></svg><svg width="28" height="13"><use href="#bat"/></svg></span></div>
+          <div class="di"></div>
+          <div class="nav edge">
+            <span class="gb glass"><svg class="i i22"><use href="#chevL"/></svg></span>
+            <div class="nt"><span class="av s28 k-qa" style="margin-right:6px"></span>QA<svg class="i i14 chev"><use href="#chevR"/></svg></div>
+          </div>
+          <div class="chat">
+            <div class="day">Yesterday</div>
+            <div class="m"><span class="av k-qa"></span><div class="mh"><span class="mn">QA</span><span class="mt">17:42</span></div><div class="mb">Invoice export is through QA. Three bugs fixed on the way: #41, #42 and #43.</div></div>
+            <div class="day">Today</div>
+            <div class="m"><span class="av k-owner"></span><div class="mh"><span class="mn owner">Sam</span><span class="mt">14:02</span></div><div class="mb">Can you re-run the invoice export tests on staging before DevOps ships billing-api?</div></div>
+            <div class="m"><span class="av k-qa"></span><div class="mh"><span class="mn">QA</span><span class="mt">14:26</span></div>
+              <div class="fold" style="margin-top:4px"><svg class="i i16 ok"><use href="#checks"/></svg><span class="lb">Ran 2 commands, read 3 files</span><span class="dim">5 steps</span><svg class="i i16" style="color:var(--muted)"><use href="#chevR"/></svg></div>
+              <div class="mb" style="margin-top:8px">All 22 invoice export tests pass on staging. The PDF step needed one retry, so I logged it as #44 to keep an eye on it.</div>
+              <div class="rx"><span class="me">✅ 1</span></div>
+            </div>
+            <div class="m"><span class="av k-owner"></span><div class="mh"><span class="mn owner">Sam</span><span class="mt">14:39</span></div><div class="mb">Great. Check the dark pricing page too once Frontend Dev is done?</div></div>
+            <div class="m"><span class="av k-qa"></span><div class="mh"><span class="mn">QA</span></div><div class="thinking"><span class="shim">Thinking…</span></div></div>
+          </div>
+          <div class="comp" style="padding-top:10px"><span class="cbtn"><svg class="i i22"><use href="#plus"/></svg></span><div class="field"><span class="ph">Message @QA</span><svg class="i i22 smile"><use href="#smile"/></svg></div></div>
+          <div class="hi"></div>
+        </div></div>
+        <figcaption><b>Direct message</b>Langkah tool di antara dua balasan dilipat jadi satu baris. Ketuk buat lihat detailnya. Habis kamu kirim pesan, "Thinking…" nahan tempat jawaban agent. Ketuk nama di atas buat buka profilnya.</figcaption>
+      </figure>
+
+      <!-- Long press -->
+      <figure class="dev" data-s="sheet">
+        <div class="phone"><div class="sc surface app">
+          <div class="sb"><span class="t">14:38</span><span class="sys"><svg width="18" height="12"><use href="#sig"/></svg><svg width="16" height="12"><use href="#wifi"/></svg><svg width="28" height="13"><use href="#bat"/></svg></span></div>
+          <div class="di"></div>
+          <div class="nav">
+            <span class="gb glass"><svg class="i i22"><use href="#chevL"/></svg></span>
+            <div class="nt"><svg class="i i18"><use href="#hash"/></svg>commands</div>
+          </div>
+          <div class="chat top">
+            <div class="m"><span class="av k-owner"></span><div class="mh"><span class="mn owner">Sam</span><span class="mt">14:36</span></div><div class="mb">Who's on the Stripe keys? #98 says it's waiting on me.</div></div>
+          </div>
+          <div class="scrim"></div>
+          <div class="lifted" style="top:184px"><span class="av k-manager"></span><div class="mh"><span class="mn">Manager</span><span class="mt">14:37</span></div><div class="mb">Backend Dev needs the live keys to finish checkout. Put them in the server's .env as STRIPE_SECRET_KEY and tell me; I'll wake Backend Dev.</div></div>
+          <div class="sheet" style="height:484px">
+            <div class="grab"></div>
+            <div class="qr"><span>👍</span><span>✅</span><span>🔥</span><span>👀</span><span><svg class="i i24"><use href="#smilePlus"/></svg></span></div>
+            <div class="mg"><div class="mi"><svg class="i"><use href="#reply"/></svg>Reply</div><div class="mi"><svg class="i"><use href="#forward"/></svg>Forward</div></div>
+            <div class="mg"><div class="mi"><svg class="i"><use href="#copy"/></svg>Copy Text</div><div class="mi"><svg class="i"><use href="#pin"/></svg>Pin Message</div><div class="mi"><svg class="i"><use href="#messageDot"/></svg>Mark Unread</div><div class="mi"><svg class="i"><use href="#link"/></svg>Copy Message Link</div><div class="mi"><svg class="i"><use href="#volume"/></svg>Speak Message</div></div>
+          </div>
+          <div class="hi"></div>
+        </div></div>
+        <figcaption><b>Tekan-tahan pesan</b>Menu pesan web jadi sheet bawah, kayak Discord iOS. Di atas ada empat reaksi cepat, lalu Reply, Forward, Copy Text, Pin, Mark Unread, Copy Message Link, Speak Message. Copy Message ID ada di paling bawah, kelihatan kalau sheet-nya digeser ke atas. Pesan yang ditekan ikut keangkat, jadi tetap kelihatan yang mana.</figcaption>
+      </figure>
+
+      <!-- Upload -->
+      <figure class="dev" data-s="upload">
+        <div class="phone"><div class="sc surface app">
+          <div class="sb"><span class="t">14:40</span><span class="sys"><svg width="18" height="12"><use href="#sig"/></svg><svg width="16" height="12"><use href="#wifi"/></svg><svg width="28" height="13"><use href="#bat"/></svg></span></div>
+          <div class="di"></div>
+          <div class="nav edge">
+            <span class="gb glass"><svg class="i i22"><use href="#chevL"/></svg></span>
+            <div class="nt"><svg class="i i18"><use href="#hash"/></svg>commands<svg class="i i14 chev"><use href="#chevR"/></svg></div>
+          </div>
+          <div class="chat" style="padding-bottom:0">
+            <div class="m"><span class="av k-manager"></span><div class="mh"><span class="mn">Manager</span><span class="mt">14:39</span></div><div class="mb">Keys are in. Backend Dev is back on #98.</div></div>
+            <div class="m"><span class="av k-owner"></span><div class="mh"><span class="mn owner">Sam</span><span class="mt">14:40</span></div><div class="mb">Two refs from the call.</div>
+              <div class="upl"><div class="r1"><svg class="i i16"><use href="#file"/></svg>Uploading 2 files<span class="pct">64%</span><svg class="i i16" style="color:var(--muted)"><use href="#x"/></svg></div><div class="bar"><i></i></div></div>
+            </div>
+          </div>
+          <div class="tray">
+            <div class="tcard"><div class="pv"><span><div class="pm light" style="height:100%;padding:6px;gap:4px"><i class="n"></i><i class="h"></i><div class="cols"><i></i><i class="hl"></i><i></i></span></div></div></div><div class="fn">IMG_2041.png</div><div class="fs">1.2 MB</div><span class="x"><svg class="i i14"><use href="#x"/></svg></span></div>
+            <div class="tcard"><div class="pv"><span><div class="pm" style="height:100%;padding:6px;gap:4px"><i class="n"></i><i class="h"></i><div class="cols"><i class="hl"></i><i></i></span></div></div></div><div class="fn">IMG_2043.png</div><div class="fs">980 KB</div><span class="x"><svg class="i i14"><use href="#x"/></svg></span></div>
+            <div class="tcard"><div class="pv filepv"><svg class="i i24"><use href="#file"/></svg></div><div class="fn">pricing-copy.pdf</div><div class="fs">84 KB</div><span class="x"><svg class="i i14"><use href="#x"/></svg></span></div>
+          </div>
+          <div class="comp" style="padding-bottom:330px"><span class="cbtn"><svg class="i i22"><use href="#x"/></svg></span><div class="field"><span class="ph typed">And the copy doc<span class="caret"></span></span><span class="send"><svg class="i i18"><use href="#arrowUp"/></svg></span></div></div>
+          <div class="picker">
+            <div class="ph-head">Recents <span>Files</span></div>
+            <div class="ph-grid">
+              <div class="on"><div class="pm light" style="height:100%;padding:8px 7px;gap:5px"><i class="n"></i><i class="h"></i><div class="cols"><i></i><i class="hl"></i><i></i></div></div><span class="pick on">1</span></div>
+              <div class="ph-sky"></div>
+              <div class="on"><div class="pm" style="height:100%;padding:8px 7px;gap:5px"><i class="n"></i><i class="h"></i><div class="cols"><i class="hl"></i><i></i></div></div><span class="pick on">2</span></div>
+              <div><div class="shot"><i></i><i class="me"></i><i></i><i class="me"></i><i></i></div></div>
+              <div class="ph-leaf"></div>
+              <div><div class="shot light"><i></i><i class="me"></i><i></i><i></i><i class="me"></i></div></div>
+              <div class="ph-desk"></div>
+              <div class="ph-sea"></div>
+            </div>
+          </div>
+          <div class="hi"></div>
+        </div></div>
+        <figcaption><b>Kirim file</b>Tombol + buka photo picker iOS di tempat keyboard. Yang dipilih ditandai angka oranye, dan "Files" buka file dari iCloud atau HP. File nunggu di baki di atas kolom tulis, masing-masing bisa dihapus. Pesan yang lagi diunggah nunjukin progres dan bisa dibatalin. Batasnya sama kayak web: 10 file, 25 MB per file.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <!-- ================= 4. Notifications, You, Jump to ================= -->
+  <section class="row" data-row="tabs">
+    <h2>Notifications, You, dan Jump to</h2>
+    <p>Notifikasi cuma buat tiga hal yang kamu pilih: ada yang balas kamu, ada yang macet, dan agent selesai kerja. Bukan tiap pesan.</p>
+    <div class="phones">
+
+      <!-- Notifications -->
+      <figure class="dev" data-s="notifications">
+        <div class="phone"><div class="sc app">
+          <div class="sb"><span class="t">14:38</span><span class="sys"><svg width="18" height="12"><use href="#sig"/></svg><svg width="16" height="12"><use href="#wifi"/></svg><svg width="28" height="13"><use href="#bat"/></svg></span></div>
+          <div class="di"></div>
+          <div class="lt" style="padding-top:8px"><h3>Notifications</h3><span class="gb glass"><svg class="i"><use href="#checks"/></svg></span></div>
+          <div class="chips"><span class="chip on">All</span><span class="chip">Replies</span><span class="chip">Blocked</span><span class="chip">Finished</span></div>
+          <div class="list" style="padding-bottom:0">
+            <div class="nr un"><div class="ic"><span class="av k-manager"></span><span class="bd rp"><svg class="i i12"><use href="#reply"/></svg></span></div><div class="tx"><div class="l1"><span><b>Manager</b> replied in <b>#commands</b></span><span class="tm">1m</span></div><div class="pv"><span>Backend Dev needs the live keys to finish checkout. Put them in the server's .env as STRIPE_SECRET_KEY…</span></div></div></div>
+            <div class="nr un"><div class="ic"><span class="blk"><svg class="i"><use href="#ban"/></svg></span></div><div class="tx"><div class="l1"><span><b>#98 Hook up Stripe checkout</b> is blocked</span><span class="tm">6m</span></div><div class="pv"><span>Waiting on the live API keys from you.</span></div><div class="where">#website-redesign · Backend Dev</div></div></div>
+            <div class="nr un"><div class="ic"><span class="av k-qa"></span><span class="bd done"><svg class="i i12"><use href="#check"/></svg></span></div><div class="tx"><div class="l1"><span><b>QA</b> finished in <b>#billing-api</b></span><span class="tm">12m</span></div><div class="pv"><span>All 22 invoice export tests pass on staging.</span></div></div></div>
+            <div class="ngh">Earlier</div>
+            <div class="nr"><div class="ic"><span class="av k-backend"></span><span class="bd rp"><svg class="i i12"><use href="#reply"/></svg></span></div><div class="tx"><div class="l1"><span><b>Backend Dev</b> replied to you</span><span class="tm">1h</span></div><div class="pv"><span>Done: the webhook now retries three times, with backoff.</span></div></div></div>
+            <div class="nr"><div class="ic"><span class="av k-devops"></span><span class="bd done"><svg class="i i12"><use href="#check"/></svg></span></div><div class="tx"><div class="l1"><span><b>DevOps</b> finished in <b>#onboarding-flow</b></span><span class="tm">3h</span></div><div class="pv"><span>Deployed v0.4.2 to staging.</span></div></div></div>
+          </div>
+          <div class="fadebot"></div>
+          <div class="tabbar glass">
+            <div class="tab"><svg class="mk"><use href="#mark"/></svg>Home</div>
+            <div class="tab on"><svg class="i i24"><use href="#bell"/></svg>Notifications<span class="badge">3</span></div>
+            <div class="tab"><span class="av k-owner"></span>You</div>
+          </div>
+          <div class="hi"></div>
+        </div></div>
+        <figcaption><b>Notifications</b>Tab kedua di Discord iOS, di sini isinya cuma tiga jenis itu. Ketuk notifikasi buat langsung ke pesan, task, atau work log-nya. Geser baris ke kiri buat tandai udah dibaca. Tombol centang di atas nandai semuanya udah dibaca.</figcaption>
+      </figure>
+
+      <!-- You -->
+      <figure class="dev" data-s="you">
+        <div class="phone"><div class="sc app">
+          <div class="ybanner" style="--h:#d9534f">
+            <div class="sb"><span class="t">14:38</span><span class="sys"><svg width="18" height="12"><use href="#sig"/></svg><svg width="16" height="12"><use href="#wifi"/></svg><svg width="28" height="13"><use href="#bat"/></svg></span></div>
+            <span class="gb glass"><svg class="i"><use href="#pencil"/></svg></span>
+          </div>
+          <div class="di"></div>
+          <span class="av s88 k-owner yav"></span>
+          <div class="yname">Sam <svg class="i i18 crown"><use href="#crown"/></svg></div>
+          <div class="yrole">Owner · Kite Labs</div>
+          <div class="gh">Notify me when</div>
+          <div class="gl">
+            <div class="gr">Someone replies to me<span class="tog on"></span></div>
+            <div class="gr">A task is blocked<span class="tog on"></span></div>
+            <div class="gr">An agent finishes<span class="tog on"></span></div>
+            <div class="gr">Any new message<span class="tog"></span></div>
+          </div>
+          <div class="gh">Lock Screen</div>
+          <div class="gl">
+            <div class="gr">Agents at work<span class="tog on"></span></div>
+          </div>
+          <div class="gh">Server</div>
+          <div class="gl">
+            <div class="gr"><svg class="i" style="color:var(--icon)"><use href="#globe"/></svg>chat.kitelabs.example<span class="v"><svg class="i i16 ok"><use href="#check"/></svg>Connected</span></div>
+            <div class="gr red"><svg class="i"><use href="#logout"/></svg>Sign out</div>
+          </div>
+          <div class="fadebot"></div>
+          <div class="tabbar glass">
+            <div class="tab"><svg class="mk"><use href="#mark"/></svg>Home</div>
+            <div class="tab"><svg class="i i24"><use href="#bell"/></svg>Notifications<span class="badge">3</span></div>
+            <div class="tab on"><span class="av k-owner"></span>You</div>
+          </div>
+          <div class="hi"></div>
+        </div></div>
+        <figcaption><b>You</b>Profil kamu dengan banner warna avatar, sama kayak popout di web. Pensil di banner buka editor avatar Open Peeps. Pengaturannya pakai list dan toggle bawaan iOS, tapi warnanya oranye Chatforce. Tiga notifikasi nyala, "Any new message" mati, sesuai pilihan kamu.</figcaption>
+      </figure>
+
+      <!-- Jump to -->
+      <figure class="dev" data-s="jump">
+        <div class="phone"><div class="sc app">
+          <div class="sb"><span class="t">14:38</span><span class="sys"><svg width="18" height="12"><use href="#sig"/></svg><svg width="16" height="12"><use href="#wifi"/></svg><svg width="28" height="13"><use href="#bat"/></svg></span></div>
+          <div class="di"></div>
+          <div class="hh"><div class="company">Kite Labs <svg class="i i18"><use href="#chevD"/></svg></div></div>
+          <div class="scrim" style="background:rgba(0,0,0,.6)"></div>
+          <div class="sheet full" style="top:62px">
+            <div class="grab"></div>
+            <div class="sfield"><svg class="i"><use href="#search"/></svg><span>ba<span class="caret"></span></span></div>
+            <div style="height:6px"></div>
+            <div class="jr on"><span class="av s32 k-backend" style="--ring:var(--sel)"><i class="st"></i></span><span><span class="hi2">Ba</span>ckend Dev</span><span class="rt">Working in #website-redesign</span></div>
+            <div class="jr"><span class="jicon"><svg class="i i18"><use href="#hash"/></svg></span><span>billing-api</span><span class="rt">Billing API</span></div>
+            <div class="kb">
+              <div class="kr"><span class="k">q</span><span class="k">w</span><span class="k">e</span><span class="k">r</span><span class="k">t</span><span class="k">y</span><span class="k">u</span><span class="k">i</span><span class="k">o</span><span class="k">p</span></div>
+              <div class="kr"><span class="k">a</span><span class="k">s</span><span class="k">d</span><span class="k">f</span><span class="k">g</span><span class="k">h</span><span class="k">j</span><span class="k">k</span><span class="k">l</span></div>
+              <div class="kr"><span class="k f gap2"><svg class="i i22"><use href="#shift"/></svg></span><span class="k">z</span><span class="k">x</span><span class="k">c</span><span class="k">v</span><span class="k">b</span><span class="k">n</span><span class="k">m</span><span class="k f gap"><svg class="i i22"><use href="#del"/></svg></span></div>
+              <div class="kr"><span class="k f" style="font-size:16px">123</span><span class="k sp">space</span><span class="k rt go">go</span></div>
+              <div class="kfoot"><svg class="i i24"><use href="#smile"/></svg><svg class="i i24"><use href="#mic"/></svg></div>
+            </div>
+          </div>
+          <div class="hi"></div>
+        </div></div>
+        <figcaption><b>Jump to</b>Quick switcher web, dibuka dari kolom "Jump to" di Home. Ketik buat nyari channel atau orang. Ketik <b style="display:inline;color:var(--text)">#</b> buat cuma channel, <b style="display:inline;color:var(--text)">@</b> buat cuma orang. Kalau masih kosong, isinya tempat yang terakhir kamu buka. Hasil pertama langsung kebuka kalau kamu tekan "go".</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <!-- ================= 4b. Pins and the avatar editor ================= -->
+  <section class="row" data-row="pins">
+    <h2>Pin dan avatar</h2>
+    <p>Pesan yang di-pin per channel, dan editor wajah Open Peeps. Dua-duanya fitur web yang sekarang ada juga di iPhone.</p>
+    <div class="phones">
+
+      <!-- Pinned messages -->
+      <figure class="dev" data-s="pins">
+        <div class="phone"><div class="sc surface app">
+          <div class="sb"><span class="t">14:38</span><span class="sys"><svg width="18" height="12"><use href="#sig"/></svg><svg width="16" height="12"><use href="#wifi"/></svg><svg width="28" height="13"><use href="#bat"/></svg></span></div>
+          <div class="di"></div>
+          <div class="nav edge">
+            <span class="gb glass"><svg class="i i22"><use href="#chevL"/></svg></span>
+            <div class="nt"><svg class="i i18"><use href="#hash"/></svg>commands<svg class="i i14 chev"><use href="#chevR"/></svg></div>
+            <span class="gb glass"><svg class="i"><use href="#pin"/></svg></span>
+          </div>
+          <div class="chat top">
+            <div class="m"><span class="av k-owner"></span><div class="mh"><span class="mn owner">Sam</span><span class="mt">14:36</span></div><div class="mb">Who's on the Stripe keys? #98 says it's waiting on me.</div></div>
+            <div class="m"><span class="av k-manager"></span><div class="mh"><span class="mn">Manager</span><span class="mt">14:37</span></div><div class="mb">Backend Dev needs the live keys to finish checkout. Put them in the server's .env as STRIPE_SECRET_KEY and tell me; I'll wake Backend Dev.</div></div>
+          </div>
+          <div class="scrim"></div>
+          <div class="sheet" style="top:404px">
+            <div class="grab"></div>
+            <div class="sh-t"><span class="tt">Pinned Messages</span><span></span><span class="gb glass"><svg class="i i22"><use href="#x"/></svg></span></div>
+            <div class="pin2"><div class="in"><span class="av s28 k-manager"></span><div><div class="meta"><b>Manager</b><span>Today at 14:37</span></div><div class="txt">Backend Dev needs the live keys to finish checkout. Put them in the server's .env as STRIPE_SECRET_KEY and tell me; I'll wake Backend Dev.</div></div></div></div>
+            <div class="pin2"><div class="in"><span class="av s28 k-owner"></span><div><div class="meta"><b class="owner">Sam</b><span>Yesterday at 09:12</span></div><div class="txt">Everything ships to staging first. Production only after QA signs off.</div></div></div></div>
+            <div class="pin2 sw"><div class="act"><svg class="i i22"><use href="#pinOff"/></svg>Unpin</div><div class="in"><span class="av s28 k-manager"></span><div><div class="meta"><b>Manager</b><span>Mon at 17:02</span></div><div class="txt">The weekly report goes out on Fridays at 17:00 in #team-activity.</div></div></div></div>
+          </div>
+          <div class="hi"></div>
+        </div></div>
+        <figcaption><b>Pinned messages</b>Tombol pin di kanan atas channel buka sheet ini. Isinya pesan yang kamu pin lewat menu tekan-tahan. Ketuk pesan buat lompat ke tempatnya di obrolan. Geser ke kiri buat unpin: ini swipe action bawaan iOS, yang juga dipakai buat tandai notifikasi udah dibaca.</figcaption>
+      </figure>
+
+      <!-- Avatar editor -->
+      <figure class="dev" data-s="avatar">
+        <div class="phone"><div class="sc app">
+          <div class="ybanner" style="--h:#d9534f">
+            <div class="sb"><span class="t">14:38</span><span class="sys"><svg width="18" height="12"><use href="#sig"/></svg><svg width="16" height="12"><use href="#wifi"/></svg><svg width="28" height="13"><use href="#bat"/></svg></span></div>
+          </div>
+          <div class="di"></div>
+          <div class="scrim" style="background:rgba(0,0,0,.6)"></div>
+          <div class="sheet full" style="top:62px">
+            <div class="grab"></div>
+            <div class="ae-head"><span class="gb glass"><svg class="i i22"><use href="#x"/></svg></span><span class="tt">Edit avatar</span><span class="save">Save</span></div>
+            <div class="aecard" style="--h:#d9534f">
+              <div class="bn"></div>
+              <div class="bd2"><span class="av s72 k-try"></span><div><div class="nm">Sam <svg class="i i16 crown"><use href="#crown"/></svg></div><div class="hd">owner</div></div><div class="sizes"><span class="av s32 k-try"></span><span class="av s24 k-try"></span><span class="av s16 k-try"></span></div></div>
+            </div>
+            <div class="aetools"><span><svg class="i i18"><use href="#shuffle"/></svg>Shuffle</span><span><svg class="i i18"><use href="#undo"/></svg>Back to default</span></div>
+            <div class="seg four"><span class="on">Hair</span><span>Face</span><span>Extras</span><span>Colours</span></div>
+            <div class="aeh">Hair and headwear</div>
+            <div class="aegrid"><span><i class="h1"></i></span><span class="on"><i class="h2"></i></span><span><i class="h3"></i></span><span><i class="h4"></i></span><span><i class="h5"></i></span><span><i class="h6"></i></span><span><i class="h7"></i></span><span><i class="h8"></i></span><span><i class="h9"></i></span><span><i class="h10"></i></span><span><i class="h11"></i></span><span><i class="h12"></i></span></div>
+            <div class="aeh">Hair colour</div>
+            <div class="swr"><i class="on" style="--c:#2c1b18"></i><i style="--c:#6a4e35"></i><i style="--c:#b58143"></i><i style="--c:#d6b370"></i><i style="--c:#e8e1e1"></i><i style="--c:#c93305"></i><i style="--c:#f59797"></i></div>
+            <div class="aenote">Only some hairstyles and beards take a colour.</div>
+          </div>
+          <div class="hi"></div>
+        </div></div>
+        <figcaption><b>Edit avatar</b>Dibuka dari pensil di tab You. Isinya sama dengan editor di web: pratinjau kartu dengan wajah di empat ukuran, Shuffle, Back to default, lalu empat tab (Hair, Face, Extras, Colours). Pilihan rambut nunjukin wajah kamu sendiri, dan pratinjau di atas langsung ikut berubah. Di sini kamu lagi nyoba rambut lain, jadi Save oranye udah aktif. Kalau belum ada yang diubah, Save masih abu-abu.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <!-- ================= 5. Outside the app ================= -->
+  <section class="row" data-row="outside">
+    <h2>Di luar app</h2>
+    <p>Bagian yang cuma bisa dilakuin app iOS. Agent yang lagi kerja tetap kelihatan di Lock Screen dan Dynamic Island. Kamu bisa balas Manager langsung dari notifikasi, dan screenshot bisa dikirim dari app mana aja.</p>
+    <div class="phones">
+
+      <!-- Lock Screen -->
+      <figure class="dev" data-s="lock">
+        <div class="phone wall"><div class="sc">
+          <div class="sb"><span class="t" style="opacity:0">14:38</span><span class="sys"><svg width="18" height="12"><use href="#sig"/></svg><svg width="16" height="12"><use href="#wifi"/></svg><svg width="28" height="13"><use href="#bat"/></svg></span></div>
+          <div class="di"></div>
+          <div class="lock">
+            <svg class="i i18 lk"><use href="#lock"/></svg>
+            <div class="date">Monday 21 December</div>
+            <div class="clock">14:38</div>
+            <div style="flex:1"></div>
+            <div class="notif nglass" style="margin-bottom:8px"><span class="appi"><svg><use href="#mark"/></svg></span><div class="nb"><div class="nl1">#98 is blocked <span>6m ago</span></div><div class="nl2">Waiting on the live API keys from you.</div></div></div>
+            <div class="notif nglass" style="margin-bottom:12px"><span class="appi"><svg><use href="#mark"/></svg></span><div class="nb"><div class="nl1">Manager in #commands <span>now</span></div><div class="nl2">Backend Dev needs the live keys to finish checkout. Put them in the server's .env…</div></div></div>
+            <div class="la">
+              <div class="la-h"><svg class="mk"><use href="#mark"/></svg>3 at work<span class="co">Kite Labs</span></div>
+              <div class="la-r"><span class="av s28 k-backend ring"></span><div class="who"><div class="nm">Backend Dev</div><div class="what"><svg class="i i12 term"><use href="#terminal"/></svg>Editing limit.ts · website-redesign</div></div><span class="tmr">2:32</span></div>
+              <div class="la-r"><span class="av s28 k-frontend ring"></span><div class="who"><div class="nm">Frontend Dev</div><div class="what"><svg class="i i12 term"><use href="#terminal"/></svg>Running the tests · website-redesign</div></div><span class="tmr">0:41</span></div>
+              <div class="la-more"><span class="av s20 k-devops"></span>DevOps · Deploying to staging<span style="margin-left:auto;color:var(--green);font-weight:600">5:10</span></div>
+            </div>
+            <div style="height:104px"></div>
+          </div>
+          <div class="lockfoot"><span class="nglass"><svg class="i i22"><use href="#flash"/></svg></span><span class="nglass"><svg class="i i22"><use href="#camera"/></svg></span></div>
+          <div class="hi"></div>
+        </div></div>
+        <figcaption><b>Lock Screen</b>Live Activity "3 at work" itu baris voice channel di Home yang dibawa keluar app, muat di batas tinggi iOS (160pt): siapa, lagi ngapain, di proyek mana, dan sudah berapa lama. Ketuk satu baris buat buka work log-nya. Hilang sendiri kalau semua agent udah selesai. Notifikasinya cuma tiga jenis yang kamu pilih.</figcaption>
+      </figure>
+
+      <!-- Reply from a notification -->
+      <figure class="dev" data-s="reply">
+        <div class="phone wall"><div class="sc">
+          <div class="dimwall"></div>
+          <div class="sb"><span class="t">14:38</span><span class="sys"><svg width="18" height="12"><use href="#sig"/></svg><svg width="16" height="12"><use href="#wifi"/></svg><svg width="28" height="13"><use href="#bat"/></svg></span></div>
+          <div class="island"><span class="stack"><span class="av s24 k-backend" style="box-shadow:0 0 0 2px #000"></span><span class="av s24 k-frontend" style="box-shadow:0 0 0 2px #000;margin-left:-7px"></span><span class="av s24 k-devops" style="box-shadow:0 0 0 2px #000;margin-left:-7px"></span></span><span class="cnt"><svg class="i i14" style="stroke-width:2.4"><use href="#terminal"/></svg>3</span></div>
+          <div style="position:relative;display:flex;flex-direction:column;align-items:center;margin-top:150px">
+            <div class="reply nglass">
+              <div class="notif" style="background:none"><span class="appi"><svg><use href="#mark"/></svg></span><div class="nb"><div class="nl1">Manager in #commands <span>now</span></div><div class="nl2">Backend Dev needs the live keys to finish checkout. Put them in the server's .env as STRIPE_SECRET_KEY and tell me; I'll wake Backend Dev.</div></div></div>
+              <div class="rin"><span class="t">Done, they're in<span class="caret"></span></span><span class="send"><svg class="i i18"><use href="#arrowUp"/></svg></span></div>
+            </div>
+          </div>
+          <div class="kb" style="background:rgba(42,42,45,.97)">
+            <div class="kr"><span class="k">q</span><span class="k">w</span><span class="k">e</span><span class="k">r</span><span class="k">t</span><span class="k">y</span><span class="k">u</span><span class="k">i</span><span class="k">o</span><span class="k">p</span></div>
+            <div class="kr"><span class="k">a</span><span class="k">s</span><span class="k">d</span><span class="k">f</span><span class="k">g</span><span class="k">h</span><span class="k">j</span><span class="k">k</span><span class="k">l</span></div>
+            <div class="kr"><span class="k f gap2"><svg class="i i22"><use href="#shift"/></svg></span><span class="k">z</span><span class="k">x</span><span class="k">c</span><span class="k">v</span><span class="k">b</span><span class="k">n</span><span class="k">m</span><span class="k f gap"><svg class="i i22"><use href="#del"/></svg></span></div>
+            <div class="kr"><span class="k f" style="font-size:16px">123</span><span class="k sp">space</span><span class="k rt">return</span></div>
+            <div class="kfoot"><svg class="i i24"><use href="#smile"/></svg><svg class="i i24"><use href="#mic"/></svg></div>
+          </div>
+          <div class="hi"></div>
+        </div></div>
+        <figcaption><b>Balas dari notifikasi</b>Tekan-tahan notifikasi balasan buat langsung ngetik jawaban tanpa buka app. Jawabannya masuk ke percakapan yang sama, di sini #commands. Di atas, Dynamic Island nunjukin agent yang lagi kerja selama Live Activity masih jalan.</figcaption>
+      </figure>
+
+      <!-- Share sheet -->
+      <figure class="dev" data-s="share">
+        <div class="phone"><div class="sc">
+          <div class="photo-bg"></div>
+          <div class="share-top"><div class="pm light tall" style="width:116px;height:232px;border-radius:10px"><i class="n"></i><i class="h"></i><i class="s"></i><div class="cols"><i></i><i class="hl"></i><i></i></div></div></div>
+          <div class="sb"><span class="t">14:41</span><span class="sys"><svg width="18" height="12"><use href="#sig"/></svg><svg width="16" height="12"><use href="#wifi"/></svg><svg width="28" height="13"><use href="#bat"/></svg></span></div>
+          <div class="di"></div>
+          <div class="scrim" style="background:rgba(0,0,0,.4)"></div>
+          <div class="sheet full app" style="top:300px;background:var(--deep)">
+            <div class="grab"></div>
+            <div class="sh-head"><span class="gb glass"><svg class="i i22"><use href="#x"/></svg></span><span class="tt">Send to Chatforce</span><span class="gb" style="background:var(--accent);color:var(--ink)"><svg class="i i22" style="stroke-width:2.4"><use href="#arrowUp"/></svg></span></div>
+            <div class="sh-compose"><div class="pm light tall"><i class="n"></i><i class="h"></i><div class="cols"><i></i><i class="hl"></i></div></div><div class="tx">The checkout button is cut off on my phone<span class="caret"></span></div></div>
+            <div class="cat" style="padding-top:18px">Send to</div>
+            <div class="dest on"><span class="jicon"><svg class="i i18"><use href="#hash"/></svg></span>commands<span class="chk"><svg class="i i14" style="stroke-width:3"><use href="#check"/></svg></span></div>
+            <div class="dest"><span class="jicon"><svg class="i i18"><use href="#hash"/></svg></span>website-redesign<span class="chk"></span></div>
+            <div class="dest"><span class="av s32 k-frontend"></span>Frontend Dev<span class="chk"></span></div>
+            <div class="dest"><span class="av s32 k-qa"></span>QA<span class="chk"></span></div>
+          </div>
+          <div class="hi"></div>
+        </div></div>
+        <figcaption><b>Share dari app lain</b>Dari Photos, Safari, atau Files, pilih Chatforce di share sheet iOS. Kasih kalimat, pilih tujuan (#commands paling atas, lalu tempat yang terakhir kamu pakai), dan kirim. Ini cara paling cepat buat lapor bug lewat screenshot.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <!-- ================= 6. More ================= -->
+  <section class="row" data-row="more">
+    <h2>Lainnya</h2>
+    <p>Viewer gambar, masuk pertama kali, dan bentuk Dynamic Island.</p>
+    <div class="phones">
+
+      <!-- Viewer -->
+      <figure class="dev" data-s="viewer">
+        <div class="phone"><div class="sc">
+          <div class="viewer"></div>
+          <div class="sb"><span class="t">14:38</span><span class="sys"><svg width="18" height="12"><use href="#sig"/></svg><svg width="16" height="12"><use href="#wifi"/></svg><svg width="28" height="13"><use href="#bat"/></svg></span></div>
+          <div class="di"></div>
+          <div class="v-top"><span class="av s32 k-designer"></span><div class="who"><div class="nm">Designer</div><div class="when">Today at 14:18</div></div><span class="gcap glass"><span><svg class="i"><use href="#download"/></svg></span><span><svg class="i"><use href="#share"/></svg></span></span><span class="gb glass"><svg class="i"><use href="#x"/></svg></span></div>
+          <div class="v-img"><div class="pm" style="height:100%;padding:18px 16px;gap:12px"><i class="n"></i><i class="h"></i><i class="s"></i><div class="cols" style="gap:9px"><i></i><i class="hl"></i><i></i></div></div></div>
+          <div class="v-foot"><div class="pdots"><i class="on"></i><i></i></div>1 of 2</div>
+          <div class="hi"></div>
+        </div></div>
+        <figcaption><b>Viewer gambar</b>Sama kayak viewer web: pengirim dan waktu di kiri atas, unduh, share, dan tutup di kanan atas. Usap ke samping buat pindah gambar, cubit buat zoom, usap ke bawah buat nutup. "Share" pakai share sheet iOS, jadi gambarnya bisa disimpan ke Photos.</figcaption>
+      </figure>
+
+      <!-- Sign in -->
+      <figure class="dev" data-s="signin">
+        <div class="phone"><div class="sc app">
+          <div class="signin">
+            <div class="dotsr"></div>
+            <svg class="mark"><use href="#mark"/></svg>
+            <h3>Sign in to Chatforce</h3>
+            <div class="inp"><label>Server</label><div>chat.kitelabs.example</div></div>
+            <div class="inp"><label>Password</label><div class="focus" style="letter-spacing:3px">••••••••••<span class="caret" style="margin-left:2px"></span></div></div>
+            <span class="btn pri signin-btn" style="position:relative;margin-top:12px;height:52px;font-size:17px">Sign in</span>
+          </div>
+          <div class="sb" style="position:absolute;left:0;right:0;top:0"><span class="t">14:30</span><span class="sys"><svg width="18" height="12"><use href="#sig"/></svg><svg width="16" height="12"><use href="#wifi"/></svg><svg width="28" height="13"><use href="#bat"/></svg></span></div>
+          <div class="di"></div>
+          <div class="hi"></div>
+        </div></div>
+        <figcaption><b>Masuk pertama kali</b>Alamat server yang sama dengan yang kamu buka di web, plus password-nya. Cuma itu. Logo di sini satu-satunya logo di layar, sama kayak kartu login web. Habis masuk, app langsung buka Home dan minta izin notifikasi.</figcaption>
+      </figure>
+
+      <!-- Home Screen + Dynamic Island -->
+      <figure class="dev" data-s="island">
+        <div class="phone wall"><div class="sc">
+          <div class="sb"><span class="t">14:38</span><span class="sys"><svg width="18" height="12"><use href="#sig"/></svg><svg width="16" height="12"><use href="#wifi"/></svg><svg width="28" height="13"><use href="#bat"/></svg></span></div>
+          <div class="isle-x" style="position:absolute;top:11px;left:11px;z-index:70">
+            <div class="r"><span class="av s36 k-backend ring"></span><div class="who"><div class="nm">Backend Dev</div><div class="what"><svg class="i i12 term"><use href="#terminal"/></svg><span class="shim">Editing limit.ts</span></div></div><span class="tmr">2:32</span></div>
+            <div class="r2"><span class="chp"><svg class="i i14"><use href="#hash"/></svg>website-redesign</span><span class="chp pri"><svg class="i i16"><use href="#watch"/></svg>Watch</span></div>
+          </div>
+          <div class="wdg nglass">
+            <div class="la-h">At work<span class="co">Kite Labs</span></div>
+            <div class="wr"><span class="av s20 k-backend ring"></span><b>Backend Dev</b><span class="wt">limit.ts</span><span class="tmr">2:32</span></div>
+            <div class="wr"><span class="av s20 k-frontend ring"></span><b>Frontend Dev</b><span class="wt">tests</span><span class="tmr">0:41</span></div>
+            <div class="wr"><span class="av s20 k-devops ring"></span><b>DevOps</b><span class="wt">staging</span><span class="tmr">5:10</span></div>
+            <div class="wb"><svg class="i i14"><use href="#ban"/></svg>#98 blocked, waiting on you</div>
+          </div>
+          <div class="hs">
+            <div class="app-i"><span class="ico" style="background:#f2c94c;color:#3a2f0b"><svg class="i i24"><use href="#pencil"/></svg></span>Notes</div>
+            <div class="app-i"><span class="ico" style="background:#5a5d66"><svg class="i i24"><use href="#camera"/></svg></span>Camera</div>
+            <div class="app-i"><span class="ico" style="background:#e8eaee;color:#2a2b30"><svg class="i i24"><use href="#file"/></svg></span>Files</div>
+            <div class="app-i"><span class="ico cf"><svg><use href="#mark"/></svg><span class="badge" style="left:auto;right:-6px;top:-6px">3</span></span>Chatforce</div>
+          </div>
+          <div class="dock nglass">
+            <span class="ico" style="background:#34c759"><svg class="i i24"><use href="#message"/></svg></span>
+            <span class="ico" style="background:#3a7bd5"><svg class="i i24"><use href="#globe"/></svg></span>
+            <span class="ico" style="background:#fa3e5a"><svg class="i i24"><use href="#music"/></svg></span>
+            <span class="ico" style="background:#3a7bd5"><svg class="i i24"><use href="#mail"/></svg></span>
+          </div>
+          <div class="hi"></div>
+        </div></div>
+        <figcaption><b>Dynamic Island, widget, dan ikon app</b>Tekan-tahan Dynamic Island buat lihat langkah agent sekarang, plus "Watch" buat buka work log-nya. Kalau nggak ditekan, bentuknya kecil: satu wajah dan timer, atau tumpukan wajah dan jumlahnya (lihat layar "Balas dari notifikasi"). Widget "At work" di Home Screen nunjukin siapa yang lagi kerja dan apa yang macet, tanpa buka app. Ikon app-nya ubin oranye dengan logo Chatforce, sama kayak favicon web. Logonya cuma muncul sekali di layar ini, dan angka merahnya jumlah notifikasi.</figcaption>
+      </figure>
+    </div>
+  </section>
+</main>
+<script>
+  // Fit the board to the window: three phones across on a wide screen, two on a narrow one.
+  const fit = () => {
+    const w = document.documentElement.clientWidth;
+    const cols = w < 1100 ? 2 : 3;
+    const boardW = cols * 417 + (cols - 1) * 40 + 56;
+    document.documentElement.style.setProperty("--cols", cols);
+    document.documentElement.style.setProperty("--z", Math.min(1, w / boardW));
+  };
+  fit();
+  addEventListener("resize", fit);
+  // ?only=home,channel shows just those screens (used to render parts of the board).
+  const only = (new URLSearchParams(location.search).get("only") || document.body.dataset.only || "").split(",").filter(Boolean);
+  if (only.length) {
+    document.querySelectorAll("[data-s]").forEach((f) => { if (!only.includes(f.dataset.s)) f.remove(); });
+    document.querySelectorAll(".row").forEach((r) => { if (!r.querySelector("[data-s]")) r.remove(); else { r.querySelector("h2")?.remove(); r.querySelector("p")?.remove(); } });
+    document.querySelector(".intro")?.remove();
+  }
+</script>
+</body>
+</html>
