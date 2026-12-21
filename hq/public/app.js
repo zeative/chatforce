@@ -1,6 +1,7 @@
 "use strict";
 // Chatforce HQ client. No framework: versioned polling against /api, re-rendering only when data changes.
-// The layout follows the Discord desktop client: a title bar, a server rail, a channel sidebar, the channel and a member list.
+// The layout follows the Discord desktop client, folded into one company: a title bar, one sidebar (the company's places,
+// its projects as channels, direct messages), the channel with its views as tabs, and a member list.
 
 const $ = (s, r = document) => r.querySelector(s);
 function el(tag, props, ...kids) {
@@ -47,6 +48,7 @@ const ICONS = {
   pencil: '<path d="M21.17 6.81a1 1 0 0 0-3.98-3.98L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/><path d="m15 5 4 4"/>',
   shuffle: '<path d="m18 14 4 4-4 4M18 2l4 4-4 4"/><path d="M2 18h2a4 4 0 0 0 3.3-1.7l5.4-7.6A4 4 0 0 1 16 7h6M2 6h2a4 4 0 0 1 3.6 2.2M22 18h-6a4 4 0 0 1-3.3-1.8l-.4-.4"/>',
   undo: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+  plus: '<path d="M5 12h14M12 5v14"/>',
 };
 function icon(name, cls = "") {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -66,8 +68,8 @@ function mark(cls = "") {
 }
 
 // ---------- language ----------
-let META = { brand: "Chatforce", company: "Chatforce", owner: "Owner", lang: "en" };
-let L = window.I18N.en;
+let META = { brand: "Chatforce", company: "Chatforce", owner: "Owner" };
+const L = window.I18N.en;
 const tr = (v, args) => (typeof v === "function" ? v(args || {}) : v);
 function label(id, text) {
   const n = $(`#${id}`);
@@ -76,27 +78,27 @@ function label(id, text) {
 }
 function applyMeta(m) {
   META = { ...META, ...m };
-  L = window.I18N[META.lang] ?? window.I18N.en;
-  document.documentElement.lang = META.lang;
   document.title = META.brand;
   $("#login-brand").textContent = META.brand;
   $("#login-title").textContent = tr(L.login.title, { c: META.company });
   $("#pw-label").textContent = L.login.password;
-  fill($("#tb-brand"), mark(), META.brand);
   $("#login-btn").textContent = L.login.submit;
+  fill($("#tb-brand"), mark(), META.brand);
+  fill($("#jump-btn"), icon("search", "ico-14"), el("span", { class: "jump-btn-text" }, L.jump.button), el("kbd", {}, IS_MAC ? "⌘K" : "Ctrl K"));
+  $("#jump-btn").setAttribute("aria-keyshortcuts", IS_MAC ? "Meta+K" : "Control+K");
   $("#me-name").textContent = META.owner;
-  $("#me-sub").textContent = L.status.online;
   label("logout", L.logout);
-  label("nav-toggle", L.openChannels);
-  $("#rail").setAttribute("aria-label", L.servers);
-  $("#sidebar").setAttribute("aria-label", L.channels);
+  label("nav-toggle", L.openNav);
+  label("jump-mobile", L.jump.title);
+  $("#sidebar").setAttribute("aria-label", L.nav);
   $("#popout").setAttribute("aria-label", L.profile);
+  $("#topbar-tabs").setAttribute("aria-label", L.channelViews);
   $("#q").placeholder = L.search;
   $("#q").setAttribute("aria-label", L.search);
 }
 
 // ---------- state ----------
-const S = { st: null, stV: null, route: null, chKey: null, chV: null, ch: null, open: new Set(), pending: {}, firstPaint: true, showAllDone: false, q: "", tag: null, tab: "working", newSince: null, moreLogs: false, offline: false };
+const S = { st: null, stV: null, route: null, chKey: null, chV: null, ch: null, open: new Set(), pending: {}, firstPaint: true, showAllDone: false, q: "", tag: null, newSince: null, offline: false };
 const store = {
   get(k, d) {
     try {
@@ -154,18 +156,7 @@ function initSeen() {
   for (const [k, at] of Object.entries(a.dms || {})) if (at) SEEN[dmKey(k)] = at;
   store.set("cf.seen.v1", SEEN);
 }
-function markServerRead(server) {
-  const a = act();
-  if (server === "hq") {
-    markSeen("f:all", a.all);
-    for (const [p, at] of Object.entries(a.projects || {})) markSeen(feedKey(p), at);
-  } else if (server === "dm") for (const [k, at] of Object.entries(a.dms || {})) markSeen(dmKey(k), at);
-  else markSeen(feedKey(server), a.projects?.[server]);
-  renderRail();
-  renderSidebar();
-}
 const projectUnread = (slug) => isUnread(feedKey(slug), act().projects?.[slug]);
-const unreadDMs = () => (S.st?.members || []).filter((m) => m.agent && isUnread(dmKey(m.key), act().dms?.[m.key]));
 
 // ---------- formatting (the browser's own time zone) ----------
 const fmtTime = (d) => new Intl.DateTimeFormat(L.locale, { hour: "2-digit", minute: "2-digit" }).format(d);
@@ -231,7 +222,6 @@ function monogram(name) {
   if (/^\d+$/.test(last)) return `${words[0][0].toUpperCase()}${last}`;
   return (words[0][0] + words[1][0]).toUpperCase();
 }
-const slugMono = (slug) => monogram(String(slug).replace(/-/g, " "));
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 function md(text) {
@@ -421,10 +411,12 @@ $("#logout").addEventListener("click", async () => {
 });
 
 // ---------- routing ----------
-// #/hq, #/hq/overview, #/hq/run/<agent>/<file> · #/p/<slug>, #/p/<slug>/board, #/p/<slug>/run/<agent>/<file> · #/dm, #/dm/<key>
+// #/hq, #/hq/logs, #/hq/overview, #/hq/run/<agent>/<file> · #/p/<slug>, #/p/<slug>/tasks, #/p/<slug>/logs,
+// #/p/<slug>/run/<agent>/<file> · #/team · #/dm/<key>
 function parseRoute() {
   const p = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
-  if (p[0] === "p" && p[1]) return { server: p[1], view: p[2] || "chat", a: p[3], b: p[4] };
+  if (p[0] === "p" && p[1]) return { server: p[1], view: p[2] === "tasks" ? "board" : p[2] || "chat", a: p[3], b: p[4] };
+  if (p[0] === "team") return { server: "dm", view: "team" };
   if (p[0] === "dm") return { server: "dm", view: p[1] ? "dm" : "team", a: p[1] };
   if (p[0] === "home") {
     // links from the first HQ version
@@ -435,292 +427,169 @@ function parseRoute() {
   return { server: "hq", view: p[0] === "hq" && p[1] ? p[1] : "activity", a: p[2], b: p[3] };
 }
 function href(server, view, a, b) {
-  if (server === "dm") return view === "dm" && a ? `#/dm/${encodeURIComponent(a)}` : "#/dm";
-  const rest = [view, a, b].filter(Boolean).map(encodeURIComponent).join("/");
+  if (server === "dm") return view === "dm" && a ? `#/dm/${encodeURIComponent(a)}` : "#/team";
+  const rest = [view === "board" ? "tasks" : view, a, b].filter(Boolean).map(encodeURIComponent).join("/");
   if (server === "hq") return view === "activity" ? "#/hq" : `#/hq/${rest}`;
   return view === "chat" ? `#/p/${encodeURIComponent(server)}` : `#/p/${encodeURIComponent(server)}/${rest}`;
 }
 const runHref = (server, x) => href(server === "dm" ? "hq" : server, "run", x.agent, x.file);
 window.addEventListener("hashchange", () => {
-  const before = S.route?.server;
   S.route = parseRoute();
+  remember(location.hash);
   S.chV = null;
   S.ch = null;
   S.showAllDone = false;
-  S.moreLogs = before === S.route.server ? S.moreLogs : false;
   S.q = "";
   S.tag = null;
   $("#q").value = "";
   searchIcon();
-  if (runsCache.key !== runsKey()) loadRuns().then(() => S.st && (renderSidebar(), renderMembers()));
+  if (runsKey() !== null && runsCache.key !== runsKey()) loadRuns().then(() => S.st && renderMembers());
   $(".app").classList.remove("nav-open", "show-members");
   closePop();
   closeMenu();
+  closeJump(false);
   renderAll();
   loadChannel();
 });
 
 // ---------- title bar ----------
+// The title bar carries the one mark, the jump-to search and, only when it matters, the connection state.
 function renderTitlebar() {
-  const r = S.route;
-  const p = r.server !== "hq" && r.server !== "dm" ? project(r.server) : null;
-  $("#tb-title").textContent = r.server === "dm" ? L.directMessages : r.server === "hq" ? META.company : (p?.name ?? r.server);
   fill($("#tb-status"), S.offline ? [el("span", { class: "dot" }), L.reconnecting] : null);
 }
 
-// ---------- rail ----------
+// ---------- projects ----------
 const activeProjects = () => (S.st?.projects || []).filter((p) => p.status === "active").sort((a, b) => String(b.created).localeCompare(String(a.created)));
 const project = (slug) => (S.st?.projects || []).find((x) => x.slug === slug);
 const liveIn = (slug) => (S.st?.running || []).filter((x) => x.project === slug);
-function railItem({ on, unread, href: to, tip, sub, tile, count, live }) {
-  return el(
-    "a",
-    { class: `srv ${on ? "on" : ""} ${unread ? "unread" : ""}`, href: to, "data-tip": tip, "data-tip-sub": sub || null, "aria-label": [tip, sub].filter(Boolean).join(", "), "aria-current": on ? "page" : null },
-    el("span", { class: "pill" }),
-    el("span", { class: "tile" }, tile),
-    live ? el("span", { class: "live", "aria-hidden": "true" }, icon("volume", "ico-10")) : null,
-    count ? el("span", { class: "count", "aria-hidden": "true" }, count > 99 ? "99+" : count) : null,
-  );
+// A project's recent work logs, kept for its member list ("Involved").
+let runsCache = { key: null, v: null, data: [] };
+const runsKey = () => (S.route.server === "hq" || S.route.server === "dm" ? null : S.route.server);
+async function loadRuns() {
+  const key = runsKey();
+  if (key === null) return;
+  try {
+    const j = await api(`/api/runs?project=${encodeURIComponent(key)}&v=${runsCache.key === key ? encodeURIComponent(runsCache.v || "") : ""}`);
+    if (!j.same || runsCache.key !== key) runsCache = { key, v: j.v, data: j.data ?? runsCache.data };
+  } catch {}
 }
-function serverSub(n, blocked) {
-  return [n ? tr(L.workingCount, { n }) : null, blocked ? tr(L.blockedTasks, { n: blocked }) : null].filter(Boolean).join(" · ");
-}
-function renderRail() {
-  const r = S.route;
-  const ps = activeProjects();
-  const totalBlocked = ps.reduce((a, p) => a + (p.counts?.blocked || 0), 0);
-  const running = S.st.running || [];
-  const dms = unreadDMs().length;
-  fill(
-    $("#rail"),
-    railItem({ on: r.server === "dm", href: "#/dm", tip: L.directMessages, sub: dms ? tr(L.unreadDMs, { n: dms }) : null, tile: mark(), count: dms }),
-    el("div", { class: "rail-sep" }),
-    railItem({
-      on: r.server === "hq",
-      unread: isUnread("f:all", act().all),
-      href: "#/hq",
-      tip: META.company,
-      sub: serverSub(running.length, totalBlocked),
-      tile: monogram(META.company),
-      count: totalBlocked,
-      live: running.length > 0,
-    }),
-    ps.length ? el("div", { class: "rail-sep" }) : null,
-    ps.map((p) => {
-      const n = liveIn(p.slug).length;
-      const blocked = p.counts?.blocked || 0;
-      return railItem({ on: r.server === p.slug, unread: projectUnread(p.slug), href: href(p.slug, "chat"), tip: p.name, sub: serverSub(n, blocked), tile: slugMono(p.slug), count: blocked, live: n > 0 });
-    }),
-  );
-}
-// Discord's server-name tooltip to the right of the rail.
-function showTip(t) {
-  const tip = $("#tip");
-  fill(tip, t.dataset.tip, t.dataset.tipSub ? el("small", {}, t.dataset.tipSub) : null);
-  const r = t.getBoundingClientRect();
-  tip.style.left = `${r.right + 14}px`;
-  tip.style.top = `${r.top + r.height / 2}px`;
-  tip.hidden = false;
-}
-document.addEventListener("mouseover", (e) => {
-  const t = e.target.closest?.("[data-tip]");
-  if (t) showTip(t);
-  else $("#tip").hidden = true;
-});
-document.addEventListener("focusin", (e) => {
-  const t = e.target.closest?.("[data-tip]");
-  if (t) showTip(t);
-  else $("#tip").hidden = true;
-});
 
-// ---------- sidebar ----------
+// ---------- sidebar: the company's places, its projects (with who is working in each) and the owner's conversations ----------
 function chLink(to, lead, text, opt = {}) {
   return el(
     "a",
     { class: `ch ${opt.on ? "on" : ""} ${opt.unread && !opt.on ? "unread" : ""} ${opt.cls || ""}`, href: to, "aria-current": opt.on ? "page" : null, title: opt.title || null },
     lead,
-    el("span", { class: "ch-label" }, el("span", { class: "ch-name" }, text), opt.sub ? el("span", { class: "ch-sub" }, opt.sub) : null),
-    opt.right || null,
+    el("span", { class: "ch-label" }, el("span", { class: "ch-name" }, text)),
   );
 }
-const badge = (n, title) => (n ? el("span", { class: "badge", title }, n) : null);
-function category(id, text, kids, opt = {}) {
+function category(id, text, kids, action) {
   const shut = collapsed.has(id);
   const head = el(
-    "button",
-    {
-      class: "cat",
-      type: "button",
-      "aria-expanded": shut ? "false" : "true",
-      onclick: () => {
-        collapsed.has(id) ? collapsed.delete(id) : collapsed.add(id);
-        store.set("cf.collapsed.v1", [...collapsed]);
-        renderSidebar();
+    "div",
+    { class: "cat-row" },
+    el(
+      "button",
+      {
+        class: "cat",
+        type: "button",
+        "aria-expanded": shut ? "false" : "true",
+        onclick: () => {
+          collapsed.has(id) ? collapsed.delete(id) : collapsed.add(id);
+          store.set("cf.collapsed.v1", [...collapsed]);
+          renderSidebar();
+        },
       },
-    },
-    el("span", {}, text),
-    icon("chevD", "ico-12"),
-    opt.count != null ? el("span", { class: "cat-n" }, opt.count) : null,
+      el("span", {}, text),
+      icon("chevD", "ico-12"),
+    ),
+    action || null,
   );
-  // A collapsed category keeps showing the open channel and unread ones, as Discord does.
-  const shown = shut ? kids.flat(2).filter((k) => k?.classList?.contains("on") || k?.classList?.contains("unread") || k?.querySelector?.(".on")) : kids;
+  // A collapsed category keeps showing the open row and unread ones, as Discord does.
+  const shown = shut ? kids.flat(3).filter((k) => k?.classList?.contains("on") || k?.classList?.contains("unread")) : kids;
   return [head, shown];
 }
-let runsCache = { key: null, v: null, data: [] };
-const runsKey = () => (S.route.server === "hq" ? "" : S.route.server === "dm" ? null : S.route.server);
-async function loadRuns() {
-  const key = runsKey();
-  if (key === null) return;
-  const q = key ? `project=${encodeURIComponent(key)}&` : "";
-  try {
-    const j = await api(`/api/runs?${q}v=${runsCache.key === key ? encodeURIComponent(runsCache.v || "") : ""}`);
-    if (!j.same || runsCache.key !== key) runsCache = { key, v: j.v, data: j.data ?? runsCache.data };
-  } catch {}
-}
-// A live run reads like a user in a voice channel who is streaming.
+// Someone at work reads like a user in a voice channel: nested under the place they work in, with a speaking ring.
 function voiceUser(server, x) {
   const r = S.route;
-  const on = (r.view === "run" && r.a === x.agent && r.b === x.file) || false;
-  return el("a", { class: `voice-user ${on ? "on" : ""}`, href: runHref(server, x), title: tr(L.watchRun, { name: member(x.agent).name }) }, avatar(x.agent, 20), el("span", { class: "vu-name" }, member(x.agent).name), el("span", { class: "live-tag" }, L.liveTag));
-}
-function threadList(server, runs) {
-  const r = S.route;
-  const done = runs.filter((x) => !x.running);
-  if (!done.length) return [el("p", { class: "ch-empty" }, L.noLogs)];
-  const max = S.moreLogs ? done.length : 6;
-  const rows = done.slice(0, max).map((x) => {
-    const on = r.view === "run" && r.a === x.agent && r.b === x.file;
-    const at = fileTime(x.file);
-    const p = server === "hq" ? x.project : null;
-    return chLink(runHref(server, x), icon("thread", "ico-14"), member(x.agent).name, {
-      on,
-      cls: "thread",
-      sub: p,
-      title: `${member(x.agent).name} · ${fmtWhen(at)}`,
-      right: el("span", { class: "ch-right" }, fmtShort(at)),
-    });
-  });
-  return [
-    el("div", { class: "threads" }, rows),
-    done.length > max ? el("button", { class: "more-link", type: "button", onclick: () => ((S.moreLogs = true), renderSidebar()) }, tr(L.showMore, { n: done.length - max })) : null,
-  ];
+  const on = r.view === "run" && r.a === x.agent && r.b === x.file;
+  return el("a", { class: `voice-user ${on ? "on" : ""}`, href: runHref(server, x), title: tr(L.watchRun, { name: member(x.agent).name }), "aria-current": on ? "page" : null }, avatar(x.agent, 20), el("span", { class: "vu-name" }, member(x.agent).name), el("span", { class: "live-tag" }, L.liveTag));
 }
 // Who can be messaged from the web: the agents, in team.json order.
 const dmMembers = () => S.st.members.filter((m) => m.agent);
-let finder = "";
+// Direct messages list conversations, newest first, the way Discord does; the whole team lives in the member list.
+function dmRows() {
+  const r = S.route;
+  const last = act().dms || {};
+  const open = (k) => r.view === "dm" && r.a === k;
+  const list = dmMembers()
+    .filter((m) => last[m.key] || open(m.key) || S.pending[m.key]?.length)
+    .sort((x, y) => String(last[y.key] || "~").localeCompare(String(last[x.key] || "~")));
+  if (!list.length) return [el("button", { class: "ch ch-new", type: "button", onclick: (e) => openJump("@", e.currentTarget) }, icon("plus", "ico-18"), el("span", { class: "ch-label" }, el("span", { class: "ch-name" }, L.newMessage)))];
+  return list.map((m) => chLink(href("dm", "dm", m.key), avatar(m.key, 24, true), m.name, { on: open(m.key), unread: isUnread(dmKey(m.key), last[m.key]), cls: "dm" }));
+}
 function renderSidebar() {
   const r = S.route;
-  const runs = runsCache.key === runsKey() ? runsCache.data : null;
-  if (r.server === "dm") {
-    // Kept across re-renders so typing in it never loses focus.
-    if (!$("#side-head .finder")) {
-      const box = el("input", { class: "finder", type: "search", placeholder: L.findConversation, "aria-label": L.findConversation, value: finder, autocomplete: "off" });
-      box.addEventListener("input", () => {
-        finder = box.value;
-        renderDMList();
-      });
-      fill($("#side-head"), el("div", {}, box));
-    }
-    renderDMList();
-    return;
-  }
-  if (r.server === "hq") {
-    const live = S.st.running || [];
-    const byProject = new Map();
-    for (const x of live) byProject.set(x.project, [...(byProject.get(x.project) || []), x]);
-    fill(
-      $("#side-head"),
-      el("button", { type: "button", id: "server-btn", "aria-haspopup": "menu", onclick: (e) => openServerMenu(e.currentTarget) }, el("span", {}, META.company), icon("chevD", "ico-14")),
-    );
-    fill(
-      $("#channels"),
-      el("div", { class: "top-items" }, chLink(href("hq", "overview"), icon("grid", "ico-18"), L.ch.overview, { on: r.view === "overview" })),
-      category("hq:text", L.cat.text, [chLink("#/hq", icon("hash", "ico-18"), L.ch.activity, { on: r.view === "activity", unread: isUnread("f:all", act().all) })]),
-      category(
-        "hq:live",
-        L.cat.live,
-        byProject.size
-          ? [...byProject].map(([p, xs]) => [
-              chLink(project(p) ? href(p, "chat") : "#/hq", icon("volume", "ico-18"), p, { title: tr(L.workingCount, { n: xs.length }) }),
-              xs.map((x) => voiceUser("hq", x)),
-            ]).flat(2)
-          : [el("p", { class: "ch-empty" }, L.nobodyLive)],
-        { count: live.length || null },
-      ),
-      category("hq:logs", L.cat.logs, runs ? threadList("hq", runs) : [el("p", { class: "ch-empty" }, L.loading)]),
-    );
-    return;
-  }
-  const p = project(r.server);
-  const blocked = p?.counts?.blocked || 0;
-  const live = liveIn(r.server);
-  fill(
-    $("#side-head"),
-    el("button", { type: "button", id: "server-btn", "aria-haspopup": "menu", onclick: (e) => openServerMenu(e.currentTarget) }, el("span", { title: p?.name ?? r.server }, p?.name ?? r.server), icon("chevD", "ico-14")),
-  );
+  if (!$("#server-btn")) fill($("#side-head"), el("button", { type: "button", id: "server-btn", "aria-haspopup": "menu", onclick: (e) => openServerMenu(e.currentTarget) }, el("span", {}, META.company), icon("chevD", "ico-14")));
+  const live = S.st.running || [];
+  const ps = activeProjects();
+  const listed = new Set(ps.map((p) => p.slug));
+  const watching = (xs) => r.view === "run" && xs.some((x) => x.agent === r.a && x.file === r.b);
+  // Work outside the listed projects (general chores, archived projects) sits under the company channel.
+  const elsewhere = live.filter((x) => !listed.has(x.project));
+  const dms = dmRows();
+  const hasDMs = dms[0]?.tagName === "A";
   fill(
     $("#channels"),
-    category("p:text", L.cat.text, [
-      chLink(href(r.server, "chat"), icon("hash", "ico-18"), L.ch.chat, { on: r.view === "chat", unread: projectUnread(r.server) }),
-      chLink(href(r.server, "board"), icon("forum", "ico-18"), L.ch.board, { on: r.view === "board", right: badge(blocked, tr(L.blockedTasks, { n: blocked })) }),
-    ]),
-    category("p:live", L.cat.live, [el("div", { class: "ch static", title: live.length ? null : L.nobodyHere }, icon("volume", "ico-18"), el("span", { class: "ch-label" }, el("span", { class: "ch-name" }, L.ch.workRoom))), live.map((x) => voiceUser(r.server, x))], {
-      count: live.length || null,
-    }),
-    category("p:logs", L.cat.logs, runs ? threadList(r.server, runs) : [el("p", { class: "ch-empty" }, L.loading)]),
-  );
-}
-function renderDMList() {
-  const r = S.route;
-  const q = finder.trim().toLowerCase();
-  const list = dmMembers().filter((m) => !q || m.name.toLowerCase().includes(q) || m.key.includes(q));
-  fill(
-    $("#channels"),
-    el("div", { class: "top-items" }, chLink("#/dm", icon("users", "ico-18"), L.ch.team, { on: r.view === "team" })),
-    el("h2", { class: "cat" }, el("span", {}, L.directMessages)),
-    list.length
-      ? list.map((m) => {
-          const run = runningOf(m.key)[0];
-          return chLink(href("dm", "dm", m.key), avatar(m.key, 32, true), m.name, {
-            on: r.view === "dm" && r.a === m.key,
-            unread: isUnread(dmKey(m.key), act().dms?.[m.key]),
-            sub: run ? tr(L.workingOn, { p: run.project }) : null,
-            cls: "dm",
-          });
-        })
-      : el("p", { class: "ch-empty" }, L.noConversation),
+    el(
+      "div",
+      { class: "top-items" },
+      chLink(href("hq", "overview"), icon("grid", "ico-18"), L.ch.overview, { on: r.server === "hq" && r.view === "overview" }),
+      chLink(href("dm", "team"), icon("users", "ico-18"), L.ch.team, { on: r.server === "dm" && r.view === "team" }),
+      chLink("#/hq", icon("hash", "ico-18"), L.ch.activity, { on: r.server === "hq" && r.view !== "overview" && !watching(elsewhere), unread: isUnread("f:all", act().all) }),
+      elsewhere.map((x) => voiceUser("hq", x)),
+    ),
+    ps.length
+      ? category(
+          "projects",
+          L.cat.projects,
+          ps.map((p) => {
+            const here = liveIn(p.slug);
+            return [chLink(href(p.slug, "chat"), icon("hash", "ico-18"), p.slug, { on: r.server === p.slug && !watching(here), unread: projectUnread(p.slug), title: p.name }), here.map((x) => voiceUser(p.slug, x))];
+          }),
+        )
+      : null,
+    category("dms", L.cat.dms, dms, hasDMs ? el("button", { class: "cat-act", type: "button", title: L.newMessage, "aria-label": L.newMessage, onclick: (e) => openJump("@", e.currentTarget) }, icon("plus", "ico-16")) : null),
   );
 }
 
-// ---------- server menu ----------
+// ---------- company menu ----------
 function closeMenu() {
   $("#menu").hidden = true;
+}
+function markAllRead() {
+  const a = act();
+  markSeen("f:all", a.all);
+  for (const [p, at] of Object.entries(a.projects || {})) markSeen(feedKey(p), at);
+  for (const [k, at] of Object.entries(a.dms || {})) markSeen(dmKey(k), at);
+  renderSidebar();
 }
 function openServerMenu(anchor) {
   const menu = $("#menu");
   if (!menu.hidden) return closeMenu();
-  const r = S.route;
-  let info;
-  if (r.server === "hq") info = tr(L.companyInfo, { n: activeProjects().length, w: (S.st.running || []).length });
-  else {
-    const c = project(r.server)?.counts || {};
-    const total = Object.values(c).reduce((a, b) => a + b, 0);
-    info = tr(L.projectInfo, { done: c.done || 0, total, blocked: c.blocked || 0 });
-  }
   fill(
     menu,
-    el("p", { class: "menu-info" }, info),
     el(
       "button",
       {
         type: "button",
         role: "menuitem",
         onclick: () => {
-          markServerRead(r.server);
+          markAllRead();
           closeMenu();
         },
       },
-      L.markRead,
+      L.markAllRead,
       icon("checks", "ico-16"),
     ),
   );
@@ -742,7 +611,7 @@ function personRow(m, line, dim) {
     el(
       "span",
       { class: "mrow-text" },
-      el("span", { class: `mrow-name ${isOwner(m.key) ? "owner" : ""}` }, el("span", {}, m.name), isOwner(m.key) ? agentTag(m.key) : null),
+      el("span", { class: "mrow-name" }, el("span", {}, m.name)),
       line ?? (run ? el("span", { class: "mrow-act" }, icon("volume", "ico-12"), tr(L.workingOn, { p: run.project })) : null),
     ),
   );
@@ -751,20 +620,25 @@ const group = (text, n, rows) => (n ? [el("h2", { class: "mgroup" }, `${text} �
 function renderMembers() {
   const r = S.route;
   const box = $("#members");
-  box.classList.toggle("wide", r.server === "dm");
-  box.setAttribute("aria-label", r.server === "dm" && r.view === "dm" ? L.profile : L.memberList);
-  label("members-toggle", r.server === "dm" && r.view === "dm" ? L.showProfile : L.memberList);
-  fill($("#members-toggle"), icon(r.server === "dm" && r.view === "dm" ? "user" : "users", "ico-20"));
-  if (r.server === "dm") return r.view === "dm" ? renderProfilePanel(box, r.a) : renderActiveNow(box);
+  // The Team page is the member list at full width, so the side list would only repeat it.
+  const team = r.server === "dm" && r.view === "team";
+  $(".app").classList.toggle("no-side-panel", team);
+  $("#members-toggle").hidden = team;
+  if (team) return fill(box);
+  const dm = r.server === "dm";
+  box.classList.toggle("wide", dm);
+  box.setAttribute("aria-label", dm ? L.profile : L.memberList);
+  label("members-toggle", dm ? L.showProfile : L.memberList);
+  fill($("#members-toggle"), icon(dm ? "user" : "users", "ico-20"));
+  if (dm) return renderProfilePanel(box, r.a);
   if (r.server === "hq") {
-    const owner = member("owner");
+    // The owner isn't listed: the user panel already shows them.
     const all = S.st.members.filter((m) => !isOwner(m.key));
     const working = all.filter((m) => statusOf(m) === "working");
     const online = all.filter((m) => statusOf(m) === "online");
     const standby = all.filter((m) => statusOf(m) === "idle");
     fill(
       box,
-      group(L.mg.owner, 1, personRow(owner)),
       group(L.mg.working, working.length, working.map((m) => personRow(m))),
       group(L.mg.online, online.length, online.map((m) => personRow(m))),
       group(L.mg.standby, standby.length, standby.map((m) => personRow(m, null, true))),
@@ -780,29 +654,7 @@ function renderMembers() {
     box,
     group(L.mg.working, working.length, working.map((m) => personRow(m, el("span", { class: "mrow-act" }, icon("volume", "ico-12"), tr(L.startedAt, { when: fmtTime(new Date(here.get(m.key).since)) }))))),
     group(L.mg.involved, involved.length, involved.map((m) => personRow(m, null, true))),
-    !working.length && !involved.length ? el("p", { class: "ch-empty" }, runsCache.key === r.server ? L.nobodyYet : L.loading) : null,
-  );
-}
-// The DM home's right column: Discord's "Active Now".
-function renderActiveNow(box) {
-  const live = (S.st.running || []).slice().sort((a, b) => String(a.since).localeCompare(String(b.since)));
-  fill(
-    box,
-    el(
-      "div",
-      { class: "active-now" },
-      el("h2", {}, L.activeNow),
-      live.length
-        ? live.map((x) =>
-            el(
-              "a",
-              { class: "an-card", href: runHref("hq", x) },
-              avatar(x.agent, 32, true),
-              el("span", { class: "an-text" }, el("b", {}, member(x.agent).name), el("span", {}, tr(L.workingOn, { p: x.project })), el("small", {}, x.since ? tr(L.forDur, { d: dur(Date.now() - new Date(x.since)) }) : "")),
-            ),
-          )
-        : el("p", { class: "an-quiet" }, L.nobodyLive),
-    ),
+    !working.length && !involved.length && runsCache.key === r.server ? el("p", { class: "ch-empty" }, L.nobodyYet) : null,
   );
 }
 function profileSections(key) {
@@ -836,61 +688,188 @@ function renderProfilePanel(box, key) {
   );
 }
 
-// ---------- topbar ----------
+// ---------- topbar: where you are, and the views of a channel as tabs (like Discord's Friends page) ----------
+const tabLink = (to, text, on) => el("a", { class: "tab", href: to, "aria-current": on ? "page" : null }, text);
 function renderTopbar() {
   const r = S.route;
-  let lead = icon("hash", "ico-20");
-  let title = r.view;
+  let title;
+  let tabs = null;
   let topic = "";
-  let extra = null;
   if (r.server === "dm") {
-    if (r.view === "team") (lead = icon("users", "ico-20")), (title = L.ch.team), (extra = teamTabs());
-    else (lead = avatar(r.a, 24, true)), (title = member(r.a).name);
+    title = r.view === "team" ? [icon("users", "ico-20"), el("span", {}, L.ch.team)] : [avatar(r.a, 24, true), el("span", {}, member(r.a).name)];
+  } else if (r.view === "overview") {
+    title = [icon("grid", "ico-20"), el("span", {}, L.ch.overview)];
   } else if (r.view === "run") {
+    // A work log opens like a Discord thread: its channel, then the thread.
     const live = (S.st.running || []).some((x) => x.agent === r.a && x.file === r.b);
-    lead = avatar(r.a, 24);
-    title = member(r.a).name;
-    extra = live ? el("span", { class: "live-tag" }, L.liveTag) : null;
-    topic = r.b ? [r.server === "hq" ? fileProject(r.b) : null, fmtWhen(fileTime(r.b))].filter(Boolean).join(" · ") : "";
-  } else if (r.server === "hq") {
-    if (r.view === "activity") title = L.ch.activity;
-    else if (r.view === "overview") (lead = icon("grid", "ico-20")), (title = L.ch.overview);
+    title = [
+      icon("hash", "ico-20"),
+      el("a", { class: "crumb", href: href(r.server, "logs") }, r.server === "hq" ? L.ch.activity : r.server),
+      icon("chevR", "ico-14 crumb-sep"),
+      avatar(r.a, 20),
+      el("span", {}, member(r.a).name),
+      live ? el("span", { class: "live-tag" }, L.liveTag) : null,
+    ];
+    topic = r.b ? [r.server === "hq" ? `#${fileProject(r.b)}` : null, fmtWhen(fileTime(r.b))].filter(Boolean).join(" · ") : "";
   } else {
-    if (r.view === "chat") title = L.ch.chat;
-    else if (r.view === "board") (lead = icon("forum", "ico-20")), (title = L.ch.board);
+    const hq = r.server === "hq";
+    title = [icon("hash", "ico-20"), el("span", {}, hq ? L.ch.activity : r.server)];
+    tabs = [
+      tabLink(href(r.server, hq ? "activity" : "chat"), L.tabs.chat, r.view === "chat" || r.view === "activity"),
+      hq ? null : tabLink(href(r.server, "board"), L.tabs.tasks, r.view === "board"),
+      tabLink(href(r.server, "logs"), L.tabs.logs, r.view === "logs"),
+    ];
   }
-  fill($("#topbar-title"), lead, el("span", {}, title), extra);
+  fill($("#topbar-title"), title);
+  fill($("#topbar-tabs"), tabs);
+  $("#topbar-tabs").hidden = !tabs;
   $("#topbar-topic").textContent = topic;
-}
-function teamTabs() {
-  const all = S.st.members.length + 1;
-  const working = (S.st.running || []).length;
-  const tab = (id, text) =>
-    el(
-      "button",
-      {
-        class: "tab",
-        type: "button",
-        "aria-pressed": S.tab === id ? "true" : "false",
-        onclick: () => {
-          S.tab = id;
-          renderTopbar();
-          paintChannel();
-        },
-      },
-      text,
-    );
-  return el("span", { class: "tabs" }, tab("working", `${L.tabs.working} ${working}`), tab("all", `${L.tabs.all} ${all}`));
 }
 function renderAll() {
   if (!S.st) return;
   paintMe();
   renderTitlebar();
-  renderRail();
   renderSidebar();
   renderMembers();
   renderTopbar();
 }
+
+// ---------- jump to: Discord's quick switcher (Ctrl/Cmd+K, the title bar, or "+" next to direct messages) ----------
+const IS_MAC = /Mac|iPhone|iPad/.test(navigator.userAgent);
+let recent = store.get("cf.recent.v1", []);
+function remember(hash) {
+  if (!hash || hash === "#") return;
+  recent = [hash, ...recent.filter((h) => h !== hash)].slice(0, 6);
+  store.set("cf.recent.v1", recent);
+}
+function jumpItems() {
+  const hashIco = () => icon("hash", "ico-18");
+  const items = [
+    { kind: "place", to: href("hq", "overview"), name: L.ch.overview, lead: () => icon("grid", "ico-18") },
+    { kind: "place", to: href("dm", "team"), name: L.ch.team, lead: () => icon("users", "ico-18") },
+    { kind: "channel", to: "#/hq", name: L.ch.activity, sub: META.company, lead: hashIco },
+    ...activeProjects().map((p) => ({ kind: "channel", to: href(p.slug, "chat"), name: p.slug, sub: p.name, lead: hashIco })),
+    ...(S.st.running || []).map((x) => ({ kind: "person", to: runHref(project(x.project) ? x.project : "hq", x), name: member(x.agent).name, sub: tr(L.jump.liveIn, { p: x.project }), live: true, lead: () => avatar(x.agent, 20) })),
+    ...dmMembers().map((m) => ({ kind: "person", to: href("dm", "dm", m.key), name: m.name, lead: () => avatar(m.key, 20, true) })),
+  ];
+  return items;
+}
+function jumpScore(it, q) {
+  const n = it.name.toLowerCase();
+  if (n === q) return 100;
+  if (n.startsWith(q)) return 80;
+  if (n.split(/[\s\-—_]+/).some((w) => w.startsWith(q))) return 60;
+  if (n.includes(q)) return 40;
+  if ((it.sub || "").toLowerCase().includes(q)) return 20;
+  return 0;
+}
+const J = { open: false, sel: 0, list: [], from: null };
+function jumpResults(raw) {
+  const all = jumpItems();
+  let q = raw.trim().toLowerCase();
+  let pool = all;
+  if (q.startsWith("@")) (pool = all.filter((x) => x.kind === "person")), (q = q.slice(1).trim());
+  else if (q.startsWith("#")) (pool = all.filter((x) => x.kind === "channel")), (q = q.slice(1).trim());
+  if (!q) {
+    if (raw.trim()) return [{ head: null, items: pool }];
+    const seen = recent.map((h) => all.find((x) => x.to === h)).filter(Boolean);
+    return seen.length ? [{ head: L.jump.recent, items: seen }] : [{ head: null, items: all.filter((x) => !x.live) }];
+  }
+  const hits = pool
+    .map((x, i) => ({ x, s: jumpScore(x, q), i }))
+    .filter((h) => h.s)
+    .sort((a, b) => b.s - a.s || a.i - b.i)
+    .slice(0, 12)
+    .map((h) => h.x);
+  return [{ head: null, items: hits }];
+}
+function paintJump() {
+  const box = $("#jump");
+  const input = box.querySelector("input");
+  const groups = jumpResults(input.value);
+  J.list = groups.flatMap((g) => g.items);
+  J.sel = Math.max(0, Math.min(J.sel, J.list.length - 1));
+  let i = 0;
+  const rows = groups.map((g) => [
+    g.head ? el("p", { class: "jump-h", role: "presentation" }, g.head) : null,
+    g.items.map((it) => {
+      const n = i++;
+      return el(
+        "a",
+        {
+          class: "jump-row",
+          id: `jump-o-${n}`,
+          role: "option",
+          href: it.to,
+          tabindex: "-1",
+          "aria-selected": n === J.sel ? "true" : "false",
+          onmousemove: () => n !== J.sel && ((J.sel = n), markJump()),
+          onclick: () => closeJump(false),
+        },
+        el("span", { class: "jump-lead" }, it.lead()),
+        el("span", { class: "jump-name" }, it.name),
+        it.live ? el("span", { class: "live-tag" }, L.liveTag) : null,
+        it.sub ? el("span", { class: "jump-sub" }, it.sub) : null,
+      );
+    }),
+  ]);
+  fill(box.querySelector(".jump-list"), J.list.length ? rows : el("p", { class: "jump-none" }, tr(L.jump.none, { q: input.value.trim() })));
+  markJump();
+}
+function markJump() {
+  const box = $("#jump");
+  box.querySelectorAll(".jump-row").forEach((n, k) => n.setAttribute("aria-selected", k === J.sel ? "true" : "false"));
+  const cur = box.querySelector(`#jump-o-${J.sel}`);
+  box.querySelector("input").setAttribute("aria-activedescendant", cur ? cur.id : "");
+  cur?.scrollIntoView({ block: "nearest" });
+}
+function openJump(prefix = "", from = document.activeElement) {
+  if (J.open || typeof avatarEditorOpen === "function" && avatarEditorOpen()) return;
+  closePop();
+  closeMenu();
+  $(".app").classList.remove("nav-open");
+  J.open = true;
+  J.sel = 0;
+  J.from = from;
+  const input = el("input", { class: "jump-input", type: "text", role: "combobox", "aria-expanded": "true", "aria-controls": "jump-list", "aria-autocomplete": "list", "aria-label": L.jump.title, placeholder: L.jump.placeholder, autocomplete: "off", spellcheck: "false", value: prefix });
+  input.addEventListener("input", () => ((J.sel = 0), paintJump()));
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (J.list.length) (J.sel = (J.sel + (e.key === "ArrowDown" ? 1 : -1) + J.list.length) % J.list.length), markJump();
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const it = J.list[J.sel];
+      if (it) closeJump(false), (location.hash = it.to);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      closeJump();
+    } else if (e.key === "Tab") e.preventDefault();
+  });
+  const box = $("#jump");
+  fill(box, el("div", { class: "jump", role: "dialog", "aria-modal": "true", "aria-label": L.jump.title }, input, el("div", { class: "jump-list", id: "jump-list", role: "listbox", "aria-label": L.jump.title })));
+  box.hidden = false;
+  paintJump();
+  input.focus();
+  input.setSelectionRange(prefix.length, prefix.length);
+}
+function closeJump(restore = true) {
+  if (!J.open) return;
+  J.open = false;
+  $("#jump").hidden = true;
+  fill($("#jump"));
+  if (restore && J.from?.isConnected) J.from.focus();
+}
+$("#jump").addEventListener("mousedown", (e) => e.target === e.currentTarget && closeJump());
+$("#jump-btn").addEventListener("click", (e) => openJump("", e.currentTarget));
+$("#jump-mobile").addEventListener("click", (e) => openJump("", e.currentTarget));
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k" && !$("#app").hidden) {
+    e.preventDefault();
+    J.open ? closeJump() : openJump();
+  }
+});
 
 // ---------- channel views ----------
 const chEl = () => $("#channel");
@@ -925,8 +904,7 @@ function keepScroll(build) {
   }
   S.firstPaint = false;
 }
-const welcome = (lead, title, sub) => el("div", { class: "welcome" }, lead, el("h2", {}, title), sub ? el("span", { class: "handle" }, sub) : null);
-const hashWelcome = (name) => welcome(el("span", { class: "welcome-ico" }, icon("hash")), tr(L.welcomeTo, { c: name }));
+const welcome = (lead, title) => el("div", { class: "welcome" }, lead, el("h2", {}, title));
 function dayRow(at, last) {
   const d = new Date(at);
   if (isNaN(d)) return [null, last];
@@ -1005,27 +983,28 @@ function renderFeed(list, home) {
   return out;
 }
 function viewFeed(data, slug) {
-  const name = slug ? L.ch.chat : L.ch.activity;
   const rows = renderFeed(data, !slug);
+  // The top of a channel names what it covers in full: the project's own name, or the company.
+  const intro = welcome(el("span", { class: "welcome-ico" }, icon("hash")), slug ? (project(slug)?.name ?? slug) : META.company);
   keepScroll(() =>
     fill(
       chEl(),
       el(
         "div",
         { class: "scroller" },
-        S.q ? null : hashWelcome(name),
+        S.q ? null : intro,
         rows.length ? rows : S.q ? noResults() : emptyState(L.noMessages),
       ),
       el(
         "div",
         { class: "foot" },
-        el("div", { class: "composer locked" }, icon("lock", "ico-14"), el("span", {}, L.readOnly), el("span", { class: "sep", "aria-hidden": "true" }, "·"), el("a", { href: "#/dm" }, L.readOnlyLink)),
+        el("div", { class: "composer locked" }, icon("lock", "ico-14"), el("span", {}, L.readOnly), el("span", { class: "sep", "aria-hidden": "true" }, "·"), el("button", { type: "button", class: "link-btn", onclick: (e) => openJump("@", e.currentTarget) }, L.readOnlyLink)),
         el("div", { class: "typing", "aria-live": "polite" }, typingLine(slug ? liveIn(slug) : S.st?.running || [])),
       ),
     ),
   );
   const last = data[data.length - 1]?.at;
-  if (!document.hidden && markSeen(feedKey(slug), last)) renderRail(), renderSidebar();
+  if (!document.hidden && markSeen(feedKey(slug), last)) renderSidebar();
 }
 
 // ---------- the task board, as a forum channel ----------
@@ -1038,7 +1017,8 @@ const TAGS = [
 const tagColor = (k) => TAGS.find((t) => t[0] === k)?.[1] ?? "var(--accent)";
 function post(t, slug) {
   const done = t.status === "done";
-  const working = !done && runningOf(t.owner).some((x) => x.project === slug);
+  // Only a task in progress can be the one its owner is working on right now.
+  const working = t.status === "doing" && runningOf(t.owner).some((x) => x.project === slug);
   return el(
     "article",
     { class: "post" },
@@ -1059,7 +1039,7 @@ function viewBoard(d) {
   for (const t of d.tasks) (by[t.status] ||= []).push(t);
   const known = new Set(TAGS.map((g) => g[0]));
   const order = [...TAGS.map((t) => t[0]), ...Object.keys(by).filter((s) => !known.has(s))].filter((k) => by[k]?.length);
-  const chip = (k, text, n) =>
+  const chip = (k, text) =>
     el(
       "button",
       {
@@ -1073,7 +1053,6 @@ function viewBoard(d) {
       },
       k ? el("span", { class: "sq", style: `--c:${tagColor(k)}` }) : null,
       text,
-      el("span", { class: "n" }, n),
     );
   const groups = order
     .filter((k) => !S.tag || S.tag === k)
@@ -1096,7 +1075,7 @@ function viewBoard(d) {
       el(
         "div",
         { class: "forum" },
-        d.tasks.length ? el("div", { class: "forum-tags", role: "group", "aria-label": L.filterTasks }, order.map((k) => chip(k, L.groups[k] ?? k, by[k].length))) : null,
+        d.tasks.length ? el("div", { class: "forum-tags", role: "group", "aria-label": L.filterTasks }, order.map((k) => chip(k, L.groups[k] ?? k))) : null,
         groups.length ? groups : d.tasks.length ? (S.q ? noResults() : emptyState(L.noMatch)) : emptyState(L.emptyBoard),
       ),
     ),
@@ -1128,9 +1107,9 @@ function viewOverview() {
                   return el(
                     "tr",
                     { onclick: (e) => !e.target.closest("[data-key], a") && (location.hash = href(p.slug, "chat")) },
-                    el("td", {}, el("span", { class: "pcell" }, el("span", { class: "ptile", "aria-hidden": "true" }, slugMono(p.slug)), el("span", {}, el("a", { class: "pname", href: href(p.slug, "chat") }, p.name), el("span", { class: "slug" }, p.slug)))),
+                    el("td", {}, el("a", { class: "pname", href: href(p.slug, "chat") }, p.name), el("span", { class: "slug" }, `#${p.slug}`)),
                     el("td", { class: "r num" }, `${c.done || 0}/${total}`),
-                    el("td", { class: "r" }, c.blocked ? el("span", { class: "badge" }, c.blocked) : el("span", { class: "zero num" }, 0)),
+                    el("td", { class: `r num ${c.blocked ? "bad" : "zero"}` }, c.blocked || 0),
                     el("td", { class: `r hide-sm num ${c.todo ? "" : "zero"}` }, c.todo || 0),
                     el("td", {}, workers.length ? el("span", { class: "stack" }, workers.map((w) => el("span", { "data-key": w.agent, title: member(w.agent).name }, avatar(w.agent, 24)))) : el("span", { class: "zero", "aria-label": L.nobody }, "—")),
                     el("td", { class: "hide-sm when num" }, p.created ? fmtDate(p.created) : ""),
@@ -1146,48 +1125,70 @@ function viewOverview() {
   );
 }
 
-// ---------- team (the DM home, like Discord's Friends page) ----------
-function viewTeam() {
-  const everyone = [member("owner"), ...S.st.members];
-  const list = (S.tab === "working" ? everyone.filter((m) => statusOf(m) === "working") : everyone).filter((m) => matches(m.name, m.key, m.role));
-  const rows = list.map((m) => {
-    const run = runningOf(m.key)[0];
-    const sub = run ? tr(L.workingOn, { p: run.project }) : L.status[statusOf(m)];
-    const go = m.agent ? href("dm", "dm", m.key) : null;
-    return el(
-      "div",
-      {
-        class: "frow",
-        "data-key": m.key,
-        role: go ? "link" : "button",
-        tabindex: "0",
-        onclick: (e) => {
-          if (e.target.closest("a")) return;
-          if (go) location.hash = go;
-          else if (!isOwner(m.key)) openPop(m.key, e.currentTarget.querySelector(".av"));
-        },
+// ---------- team: everyone, grouped like the member list, with what each one does ----------
+function teamRow(m) {
+  const run = runningOf(m.key)[0];
+  const go = m.agent ? href("dm", "dm", m.key) : null;
+  return el(
+    "div",
+    {
+      class: "frow",
+      "data-key": m.key,
+      role: go ? "link" : "button",
+      tabindex: "0",
+      onclick: (e) => {
+        if (e.target.closest("a")) return;
+        if (go) location.hash = go;
+        else openPop(m.key, e.currentTarget.querySelector(".av"));
       },
-      avatar(m.key, 32, true),
-      el("span", { class: "frow-text" }, el("span", { class: "frow-name" }, m.name, isOwner(m.key) ? agentTag(m.key) : null), el("span", { class: "frow-sub" }, sub)),
-      el(
-        "span",
-        { class: "frow-actions" },
-        m.agent ? el("a", { class: "round", href: go, title: L.sendMessage, "aria-label": `${L.sendMessage}: ${m.name}` }, icon("message", "ico-18")) : null,
-        run ? el("a", { class: "round", href: runHref("hq", run), title: L.viewWorkLog, "aria-label": `${L.viewWorkLog}: ${m.name}` }, icon("watch", "ico-18")) : null,
-      ),
-    );
-  });
-  keepScroll(() =>
-    fill(
-      chEl(),
-      el(
-        "div",
-        { class: "team" },
-        el("h2", { class: "sec-label" }, `${S.tab === "working" ? L.tabs.working : L.tabs.allMembers} — ${list.length}`),
-        rows.length ? rows : S.q ? noResults() : emptyState(L.nobodyLive),
-      ),
+    },
+    avatar(m.key, 32, true),
+    el("span", { class: "frow-text" }, el("span", { class: "frow-name" }, m.name), el("span", { class: "frow-sub", title: m.role || null }, run ? tr(L.workingOn, { p: run.project }) : m.role)),
+    el(
+      "span",
+      { class: "frow-actions" },
+      m.agent ? el("a", { class: "round", href: go, title: L.sendMessage, "aria-label": `${L.sendMessage}: ${m.name}` }, icon("message", "ico-18")) : null,
+      run ? el("a", { class: "round", href: runHref("hq", run), title: L.viewWorkLog, "aria-label": `${L.viewWorkLog}: ${m.name}` }, icon("watch", "ico-18")) : null,
     ),
   );
+}
+function viewTeam() {
+  const everyone = S.st.members.filter((m) => matches(m.name, m.key, m.role));
+  const by = (st) => everyone.filter((m) => statusOf(m) === st);
+  const groups = [
+    [L.mg.working, by("working")],
+    [L.mg.online, by("online")],
+    [L.mg.standby, by("idle")],
+  ].filter(([, list]) => list.length);
+  keepScroll(() => fill(chEl(), el("div", { class: "team" }, groups.length ? groups.map(([name, list]) => [el("h2", { class: "sec-label" }, `${name} — ${list.length}`), list.map(teamRow)]) : noResults())));
+}
+
+// ---------- work logs: a channel's runs, newest first, like Discord's thread browser ----------
+function viewLogs(runs, server) {
+  const rows = [];
+  let day = null;
+  for (const x of runs) {
+    if (!matches(member(x.agent).name, x.project)) continue;
+    const at = fileTime(x.file);
+    const [dv, nd] = dayRow(at, day);
+    day = nd;
+    if (dv) rows.push(dv);
+    rows.push(
+      el(
+        "a",
+        { class: "frow log", href: runHref(server, x) },
+        avatar(x.agent, 32),
+        el(
+          "span",
+          { class: "frow-text" },
+          el("span", { class: "frow-name" }, member(x.agent).name, x.running ? el("span", { class: "live-tag" }, L.liveTag) : null),
+          el("span", { class: "frow-sub" }, [server === "hq" ? `#${x.project}` : null, fmtTime(new Date(at))].filter(Boolean).join(" · ")),
+        ),
+        icon("chevR", "ico-16 frow-go"),
+      ),
+    );
+  }
+  keepScroll(() => fill(chEl(), el("div", { class: "team logs" }, rows.length ? rows : S.q ? noResults() : emptyState(L.noLogs))));
 }
 
 // ---------- run log ----------
@@ -1284,7 +1285,7 @@ function viewRun(d) {
   keepScroll(() =>
     fill(
       chEl(),
-      el("div", { class: "scroller" }, S.q ? null : welcome(avatar(agent, 64), tr(L.workLogOf, { name: m.name })), out.length ? out : S.q ? noResults() : emptyState(L.runStarted)),
+      el("div", { class: "scroller" }, out.length ? out : S.q ? noResults() : emptyState(L.runStarted)),
       el(
         "div",
         { class: "foot" },
@@ -1372,7 +1373,6 @@ function viewDM(d, key) {
       el(
         "div",
         { class: "scroller" },
-        S.q ? null : welcome(avatar(key, 80), m.name, m.key),
         out.length ? out : S.q ? noResults() : null,
       ),
       el(
@@ -1405,7 +1405,7 @@ function viewDM(d, key) {
     ),
   );
   const last = [...msgs].reverse().find((x) => !isOwner(x.from))?.at;
-  if (!document.hidden && markSeen(dmKey(key), last)) renderRail(), renderSidebar();
+  if (!document.hidden && markSeen(dmKey(key), last)) renderSidebar();
 }
 
 // ---------- loading ----------
@@ -1414,6 +1414,7 @@ function channelEndpoint() {
   const run = (a, b) => `/api/run/${encodeURIComponent(a)}/${encodeURIComponent(b)}`;
   if (r.server === "dm") return r.view === "dm" && r.a ? `/api/dm/${encodeURIComponent(r.a)}` : null;
   if (r.view === "run" && r.a && r.b) return run(r.a, r.b);
+  if (r.view === "logs") return r.server === "hq" ? "/api/runs" : `/api/runs?project=${encodeURIComponent(r.server)}`;
   if (r.server === "hq") return r.view === "activity" ? "/api/feed" : null;
   if (r.view === "chat") return `/api/feed?project=${encodeURIComponent(r.server)}`;
   if (r.view === "board") return `/api/board/${encodeURIComponent(r.server)}`;
@@ -1437,6 +1438,7 @@ function paintChannel() {
   else if (r.view === "board") viewBoard(S.ch);
   else if (r.view === "dm") viewDM(S.ch, r.a);
   else if (r.view === "run") viewRun(S.ch);
+  else if (r.view === "logs") viewLogs(S.ch, r.server);
 }
 let loadingCh = false;
 async function loadChannel() {
@@ -1585,6 +1587,7 @@ $("#q").addEventListener("input", () => {
 searchIcon();
 
 $("#nav-toggle").append(icon("menu", "ico-20"));
+$("#jump-mobile").append(icon("search", "ico-20"));
 $("#nav-toggle").addEventListener("click", () => $(".app").classList.toggle("nav-open"));
 $("#scrim").addEventListener("click", () => $(".app").classList.remove("nav-open", "show-members"));
 $("#members-toggle").addEventListener("click", () => {

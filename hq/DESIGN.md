@@ -5,10 +5,12 @@ the visual system that follows from them. The source of truth for every value is
 
 ## Direction
 
-The Discord desktop client, one to one in anatomy and density, measured from the owner's own client (which runs at
-about 82% scale). Chatforce's character comes from three things only: the hi-vis orange accent, the Crescendo
-mark, and agent-native mappings of Discord's furniture (live runs as voice rooms, tasks as a forum channel, tool
-calls as slash-command rows). Never Discord's logo, name, blurple or proprietary font.
+The Discord desktop client in look and density, measured from the owner's own client (which runs at about 82%
+scale), folded into one company: Discord's server rail is gone and the company's projects are channels in one
+sidebar (PRODUCT.md, "Layout"). Chatforce's character comes from three things only: the hi-vis orange accent, the
+Crescendo mark, and agent-native mappings of Discord's furniture (agents at work as users in a voice channel, tasks
+as a forum channel, work logs as threads, tool calls as slash-command rows). Never Discord's logo, name, blurple or
+proprietary font.
 
 ## Color
 
@@ -16,8 +18,8 @@ Dark only (`color-scheme: dark`). Surfaces step up in lightness, never in hue.
 
 | Token | Value | Use |
 | --- | --- | --- |
-| `--base` | `#27282c` | Title bar, server rail, channel sidebar |
-| `--surface` | `#2c2d32` | Channel and member list |
+| `--base` | `#27282c` | Title bar and sidebar (the window's chrome) |
+| `--surface` | `#2c2d32` | The main sheet: channel and member list |
 | `--raised` | `#323338` | Composer, inputs, secondary buttons |
 | `--deep` | `#222327` | Popouts, cards, code |
 | `--sel` / `--hover` | `#3b3c41` / `#313237` | Selected and hovered rows |
@@ -55,16 +57,33 @@ DM Sans (variable, self-hosted, latin and latin-ext). Compact, as the owner aske
 
 ## Copy
 
-A title says what the place is; nothing restates it underneath. No topic line under channel names (a run keeps
+English only, written as native English.
+
+A title says what the place is; nothing restates it underneath. No topic line under channel names (a work log keeps
 its facts: project and start time), no paragraph under a channel's welcome title, no subtitle on the login card
 or in the avatar editor, no explanation under empty states (an error keeps its cause). Labels name the thing, not
 the category of the thing (no "Tags" in front of tag chips).
 
+Nothing says the same thing twice on one screen. One logo (the title bar). A channel's header shows its short name
+(`#website-redesign`); its welcome at the top of the history shows the full project name instead, and the company's
+name for `#team-activity`. A count lives in one place (a board's group heading, not also on its filter chips). The
+owner isn't listed among the people they manage (the user panel already shows them), and the user panel doesn't
+say "Online" about the person looking at it. A direct message has no intro card, since the header and the profile
+panel already say who it is with.
+
 ## Layout
 
-Title bar, then a frame of server rail (64px), channel sidebar (267px), main channel, member list (222px), and the
-user panel floating over the bottom of rail and sidebar. Under 1180px the member list becomes an overlay; under
-760px the rail and sidebar slide in from the left and the title bar is dropped.
+Title bar (32px), then the sidebar (272px) as part of the window's chrome, and the main column as a sheet laid into
+it: a 1px `--tile` border on its top and left and a 9px radius where the two meet. The sheet holds the channel
+header (40px), the channel and the member list (222px). The user panel floats over the foot of the sidebar.
+
+- **Title bar**: the mark and "Chatforce" on the left (the only logo on screen), the jump-to field in the middle,
+  the connection state on the right only while reconnecting.
+- **Sidebar**, top to bottom: the company menu (its name and a chevron), then the company's own places (Overview,
+  Team, `#team-activity`), a hairline, the PROJECTS category with one channel per active project (its slug; the
+  full name is the tooltip), and DIRECT MESSAGES. Navigation is two levels: a sidebar row, then a tab.
+- Under 1180px the member list becomes an overlay. Under 760px the title bar is dropped, the sidebar slides in from
+  the left over a scrim, and a search button in the channel header opens jump-to.
 
 ## Components
 
@@ -73,11 +92,33 @@ user panel floating over the bottom of rail and sidebar. Under 1180px the member
   divider marks where the owner last read.
 - **AGENT tag**: only where a member is introduced (popout, profile panel, avatar editor). Every member but the
   owner is an agent, so the tag on every message and list row told nothing; the owner keeps the crown in lists.
-- **Member list**: grouped Owner, Working, Online, Standby with uppercase labels. Standby rows are dimmed to 40%
-  and come back on hover.
-- **Live**: running agents sit under the LIVE category like users in a voice room, with a green speaking ring.
-- **Board**: a forum channel; tags (Blocked, Doing, Queued, Done) filter it. Cards sit under their status group,
-  so a card shows only its number (`#98`) before the title, never its status again.
+- **Sidebar rows**: 27px channel rows with an 18px icon; 32px direct-message rows with a 24px avatar and status
+  dot. Unread rows turn white and bold with Discord's white pill at the left edge. Categories collapse and keep
+  showing the open and unread rows.
+- **At work**: an agent who is running sits under the project they work in (or under `#team-activity` for work
+  outside the listed projects), like a user in a voice channel: 20px avatar with a green speaking ring, name, a red
+  LIVE tag. Clicking opens the work log, and only that row is selected, not the project above it.
+- **Direct messages**: conversations only, newest first, plus the one that is open. A plus in the category header
+  starts a new one (jump-to, filtered to people); with no conversations yet, the category shows a single "New
+  message" row instead of the plus.
+- **Channel tabs**: Chat, Tasks and Work logs (no Tasks on `#team-activity`) sit in the header after the channel
+  name, Discord's Friends-page tabs: 26px, the current one on `--sel`. Tabs are links, so every view has its own URL.
+- **Work logs**: a channel's runs, newest first, grouped under day dividers like messages: 54px rows with a 32px
+  avatar, the name (and LIVE while running), the project (on `#team-activity`) and the start time. A work log opens
+  like a Discord thread: the header reads `# channel › agent`, the channel part links back to the list.
+- **Jump to**: Discord's quick switcher, from `Ctrl K` / `⌘K`, the title bar field, the plus next to direct messages
+  or "Message an agent". A 560px card 14vh from the top: a 46px input, then rows (icon or avatar, name, the full
+  name or "Working in …" muted on the right). Empty, it lists recent places; `#` filters to channels, `@` to people.
+  Arrow keys move, Enter goes, Escape closes and returns focus.
+- **Member list**: grouped Working, Online, Standby with uppercase labels; the owner isn't listed. Standby rows are
+  dimmed to 40% and come back on hover. Hidden on the Team page, which is the same list at full width.
+- **Team**: everyone but the owner in the same groups, each row with what the member does (or what they are working
+  on), and buttons to message them or watch their work. Rows stop at 900px.
+- **Board**: a forum channel; tags (Blocked, Doing, Queued, Done) filter it and carry no counts, because each group
+  heading already does. A card shows only its number (`#98`) before the title, never its status again, and says
+  "Working on it" only on an in-progress task whose owner is running in that project.
+- **Overview**: a table of active projects (name over `#slug`, done, blocked in red text when there are any,
+  queued, who is working, created). No tiles or badges.
 - **Popouts**: `--deep` cards with a 60px banner in the member's avatar color, an 80px avatar, and a pencil on the
   banner that opens the avatar editor.
 - **Modal**: centered card on a 72% black backdrop, header with title, description and close button, a `--base`
@@ -112,12 +153,12 @@ Motion explains a change; it never decorates. One easing everywhere, `--ease` = 
 - **Focal moment**: a message that lands while its channel is open slides up 8px and glows orange once
   (0.36s, glow fading over 1.8s). What was already there on the first paint never animates, and neither does a
   refresh or clearing a search.
-- **Overlays**: popouts grow from the side they open on (0.18s, from 96%), menus drop 4px (0.16s), rail tooltips
-  slide in (0.14s), the modal rises 10px over a fading backdrop (0.3s), the member overlay on narrow screens slides
-  in from the right (0.24s). They close instantly.
+- **Overlays**: popouts grow from the side they open on (0.18s, from 96%), menus drop 4px (0.16s), jump-to drops
+  4px over a fading backdrop (0.2s), the modal rises 10px over a fading backdrop (0.3s), the member overlay on narrow
+  screens slides in from the right (0.24s) and the sidebar from the left (0.22s). They close instantly.
 - **Continuity**: a channel fades in when opened (0.18s), a tool row's detail drops open (0.22s), the search box
   widens from 168 to 232px while focused or holding a query, the editor's tab underline grows in.
-- **Feedback**: buttons and rail tiles press down 1px; the send arrow nudges right.
+- **Feedback**: buttons press down 1px; the send arrow nudges right.
 - **Live**: the speaking ring around a working agent breathes slowly (2.4s) and the typing dots hop; both exist
   only while an agent is really running.
 - **Reduced motion**: every movement becomes a plain fade, loops stop, the glow on arrivals stays.
@@ -127,8 +168,8 @@ Motion explains a change; it never decorates. One easing everywhere, `--ease` = 
 The Crescendo mark: a chat bubble whose three typing dots grow from left to right, a conversation turning into
 work. The source files and usage rules live in `assets/brand/` at the repository root.
 
-- In HQ it is a single `currentColor` path in the `cf-mark` sprite symbol: orange on the login card, on the rail's
-  direct-messages button and in the title bar of those pages, and ink when that button is selected.
+- In HQ it is a single `currentColor` path in the `cf-mark` sprite symbol, in orange: on the login card, and once in
+  the app, at the left of the title bar. Never a second copy on the same screen.
 - The favicon is the orange tile with the mark drawn larger (72% of the tile) so it still reads at 16px;
   `apple-touch-icon.png` is the full-bleed square version, which the OS rounds itself.
 

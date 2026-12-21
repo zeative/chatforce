@@ -40,7 +40,7 @@ To try a change end to end, rebuild the stack with `docker compose up -d --build
 
 - Plain JavaScript modules, no build step, no framework. Keep files self-contained and readable top to bottom.
 - Comments explain why, not what. Every tool starts with a usage block; keep it in step with the code.
-- User-facing text in HQ goes through `hq/public/i18n.js` and the `MSG` table in `hq/server.mjs`, in every language.
+- User-facing text in HQ goes through `hq/public/i18n.js` and the `MSG` table in `hq/server.mjs`. HQ is English only for now: write native English, not translated phrasing.
 - Anything an agent writes or reads must be safe for concurrent runs: write files atomically (`writeJson` in `lib.mjs`) and lock shared state.
 
 ## Pull requests

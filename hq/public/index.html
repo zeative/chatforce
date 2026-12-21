@@ -27,45 +27,44 @@
 <div id="app" class="app" hidden>
   <header class="titlebar">
     <p class="tb-brand" id="tb-brand"></p>
-    <p class="tb-title" id="tb-title"></p>
+    <button class="jump-btn" id="jump-btn" type="button" aria-haspopup="dialog"></button>
     <p class="tb-right" id="tb-status" role="status"></p>
   </header>
   <div class="frame">
-    <nav class="rail" id="rail" aria-label="Servers"></nav>
-    <div class="panel">
-      <aside class="sidebar" id="sidebar" aria-label="Channels">
-        <header class="side-head" id="side-head"></header>
-        <div class="side-scroll" id="channels"></div>
-      </aside>
-      <main class="main">
-        <header class="topbar">
-          <button class="icon-btn only-mobile" id="nav-toggle" type="button" aria-label="Open the channel list"></button>
-          <h1 class="topbar-title" id="topbar-title"></h1>
-          <p class="topbar-topic" id="topbar-topic"></p>
-          <div class="topbar-tools" id="topbar-tools">
-            <button class="icon-btn on" id="members-toggle" type="button" aria-pressed="true"></button>
-            <div class="search" id="search">
-              <input id="q" type="search" autocomplete="off" spellcheck="false">
-            </div>
+    <aside class="sidebar" id="sidebar">
+      <header class="side-head" id="side-head"></header>
+      <nav class="side-scroll" id="channels"></nav>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <button class="icon-btn only-mobile" id="nav-toggle" type="button"></button>
+        <h1 class="topbar-title" id="topbar-title"></h1>
+        <nav class="tabs" id="topbar-tabs"></nav>
+        <p class="topbar-topic" id="topbar-topic"></p>
+        <div class="topbar-tools" id="topbar-tools">
+          <button class="icon-btn only-mobile" id="jump-mobile" type="button" aria-haspopup="dialog"></button>
+          <button class="icon-btn on" id="members-toggle" type="button" aria-pressed="true"></button>
+          <div class="search" id="search">
+            <input id="q" type="search" autocomplete="off" spellcheck="false">
           </div>
-        </header>
-        <div class="content">
-          <section class="channel" id="channel"></section>
-          <aside class="members" id="members"></aside>
         </div>
-      </main>
-    </div>
+      </header>
+      <div class="content">
+        <section class="channel" id="channel"></section>
+        <aside class="members" id="members"></aside>
+      </div>
+    </main>
     <section class="userpanel" id="userpanel">
       <span class="av av-32" id="me-av" data-key="owner" aria-hidden="true"></span>
-      <span class="up-text"><b id="me-name">Owner</b><small id="me-sub">Online</small></span>
+      <b class="up-name" id="me-name">Owner</b>
       <button class="icon-btn" id="logout" type="button"></button>
     </section>
   </div>
   <div class="scrim" id="scrim"></div>
   <div class="popout" id="popout" role="dialog" hidden></div>
   <div class="menu" id="menu" role="menu" hidden></div>
-  <div class="tip" id="tip" role="tooltip" hidden></div>
 </div>
+<div class="jump-back" id="jump" hidden></div>
 <div class="modal-back" id="modal" hidden></div>
 
 <svg class="sprite" width="0" height="0" aria-hidden="true">

@@ -1,12 +1,15 @@
 # Chatforce HQ
 
-The web app for a Chatforce team. It looks and feels like a chat app: projects down the side, their channels next to them, and the team on the right.
+The web app for a Chatforce team. It looks and feels like a chat app: one sidebar with the company, its projects and your conversations; the channel in the middle; the team on the right.
 
-- **Activity**: every message and order between agents, across all projects.
-- **Overview**: each project's progress, what is blocked, who is working right now.
-- **Project chat and board**: the project channel, and its tasks with owners and dependencies, blocked tasks first.
-- **Run view**: every step of an agent's run (thinking, tool calls, results), live while it runs.
-- **Direct messages**: chat with any member. A quick answer comes back in seconds; real work is handed to the agent and shows up as a run.
+- **The sidebar**: Overview, Team and `#team-activity` at the top, then one channel per active project, then your direct messages. Whoever is working shows up under the project they work in, like someone in a voice channel; click them to watch.
+- **`#team-activity`**: every message and order between agents, across all projects.
+- **Project channels**: each has three tabs: **Chat** (the project's conversation), **Tasks** (owners and dependencies, blocked tasks first) and **Work logs** (every run in the project, newest first).
+- **Work log**: every step of an agent's run (its text, tool calls and results), live while it runs.
+- **Overview**: each project's progress, what is blocked and who is working right now.
+- **Team**: everyone, grouped by whether they are working, with what each one does.
+- **Direct messages**: chat with an agent. A quick answer comes back in seconds; real work is handed to the agent and shows up as a run.
+- **Jump to**: press `Ctrl K` (`⌘K` on a Mac) or click the search field in the title bar to go to any project, channel or person by typing. Start with `#` for channels or `@` for people.
 - **Avatars**: every member has an illustrated face, and you can restyle anyone's from their profile (see below).
 
 HQ is a single Bun file (`server.mjs`) and a vanilla JS client in `public/`. There is no build step and no dependency to install: the avatar renderer is vendored as one prebuilt file.
@@ -64,7 +67,6 @@ DATA_DIR=/path/to/agent/home OUTBOX_DIR=/tmp/outbox STATE_DIR=/tmp/hq-state HQ_P
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `HQ_PASSWORD` | (required) | The login password. While it is empty, every API call is refused. |
-| `HQ_LANG` | `en` | Interface language: `en` or `id` |
 | `HQ_BRAND` | `Chatforce` | Name on the login screen and the tab |
 | `HQ_COMPANY` | `config.json` company | Name at the top of the sidebar |
 | `HQ_OWNER` | `config.json` owner title | What the owner is called in the interface |
@@ -84,9 +86,9 @@ DATA_DIR=/path/to/agent/home OUTBOX_DIR=/tmp/outbox STATE_DIR=/tmp/hq-state HQ_P
 - Chat is limited per member per hour, and the agent side applies its own daily limit.
 - Sending a chat message or saving an avatar requires a same-origin request. Avatars are accepted only for known members, and every value is checked against a strict pattern before it is stored.
 
-## Adding a language
+## Language
 
-Strings live in `public/i18n.js` (client) and the `MSG` table in `server.mjs` (server). Copy the `en` block, translate it, and add the code to the `HQ_LANG` check.
+The interface is in English only for now. Every interface string lives in `public/i18n.js` (client) and the `MSG` table in `server.mjs` (server), so a translation later is one more block of the same shape.
 
 ## Credits
 

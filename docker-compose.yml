@@ -26,7 +26,6 @@ services:
       - chatforce
     environment:
       - HQ_PASSWORD=${HQ_PASSWORD:?Set HQ_PASSWORD in .env}
-      - HQ_LANG=${HQ_LANG:-en}
       # Behind plain http (no TLS proxy) the session cookie must not be marked Secure.
       - HQ_INSECURE_COOKIE=${HQ_INSECURE_COOKIE:-}
     volumes:

@@ -12,7 +12,11 @@ One owner: the person who runs a company whose employees are all Claude Code age
 backend, devops, QA and so on) on one server. The owner gives the orders; the agents do the work and talk to each other.
 
 Use scene (assumed, not confirmed): a laptop as the main screen with the HQ tab left open during the day, a phone for
-quick checks away from the desk. Usually a dim room or an office in the evening, next to Discord.
+quick checks away from the desk. Usually a dim room or an office in the evening. HQ is replacing Discord, so it is the
+only place the owner talks to the team.
+
+Whoever runs Chatforce may or may not be a programmer. Everything must read without knowing what a run file, a slug or a
+webhook is; keyboard paths (jump to, arrow keys) are there for those who want them, never required.
 
 ## Product Purpose
 
@@ -36,7 +40,7 @@ model's text, the tools it called and their results) next to the team's conversa
   `agents/<key>/live/*.jsonl`, `projects/<slug>/project.json`, web chat `agents/<key>/chat/*.jsonl`.
 - The owner's messages go out through the chat bridge outbox (`tools/webchat.mjs`).
 - The only other thing HQ writes is its own state: custom avatar looks in `STATE_DIR/avatars.json`.
-- Interface language: English by default, Indonesian with `HQ_LANG=id`.
+- Interface language: English only, written as native English (owner, 2026-12-21: "English first... semuanya English native aja dulu"). The Indonesian strings were removed; `HQ_LANG` no longer exists.
 
 ## Capabilities and Constraints
 
@@ -55,8 +59,20 @@ Name: Chatforce. The home server carries the company name from `workspace/config
 
 Binding (owner, 2026-12-20): "buat sama persis seperti discord, tp tetep punya karakter" (make it exactly like
 Discord, but keep its own character), with a screenshot of the owner's own Discord desktop client as the reference.
-HQ follows the Discord desktop client's anatomy and density one to one: title bar, server rail, channel sidebar with
-categories, cozy messages, member list, user panel, composer. Character comes from Chatforce's own mark and accent,
+HQ follows the Discord desktop client's look and density: title bar, channel sidebar with categories, cozy messages,
+member list, user panel, composer.
+
+Layout (owner, 2026-12-21): "pikirkan lagi user experience-nya dari segi layout, di bagian kiri juga itu enaknya
+dijadiin apa... sebagai product owner harus paham POV para pemakainya" (rethink the layout, especially the left side,
+from the users' point of view, programmers or not). Decision: Discord's server rail is gone. With one company it only
+held two-letter project codes and a second copy of the logo. Projects are channels in one sidebar, the company's own
+places sit above them, direct messages below, and a channel's views (chat, tasks, work logs) are tabs in its header,
+like Discord's Friends page. Navigation is two levels deep instead of three.
+
+No redundancy (owner, 2026-12-21, pointing at the logo shown twice in the title bar and the rail): "ada redundansi...
+orang lihatnya agak enggak nyaman... jangan bikin orang enggak nyaman ketika menggunakan ataupun melihat website ini"
+(don't make people uncomfortable using or looking at the site). One thing appears in one place: one logo, no name
+repeated next to itself, no count shown twice, no "nobody is working" said in several places at once. Character comes from Chatforce's own mark and accent,
 and from agent-native mappings (live runs as voice rooms and streams, tasks as a forum channel, tool calls as
 slash-command rows), never from Discord's logo, name or proprietary font.
 

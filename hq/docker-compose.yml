@@ -6,7 +6,6 @@ services:
     restart: unless-stopped
     environment:
       - HQ_PASSWORD=${HQ_PASSWORD:?Set HQ_PASSWORD}
-      - HQ_LANG=${HQ_LANG:-en}
       - HQ_BRAND=${HQ_BRAND:-}
       - HQ_COMPANY=${HQ_COMPANY:-}
       - HQ_OWNER=${HQ_OWNER:-}

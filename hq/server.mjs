@@ -6,7 +6,6 @@
 //   OUTBOX_DIR    the chat bridge outbox, writable (default /outbox), read by tools/webchat.mjs
 //   STATE_DIR     HQ's own small writable state, such as custom avatars (default /state)
 //   HQ_PASSWORD   login password (empty = every API call is refused)
-//   HQ_LANG       interface language: en (default) or id
 //   HQ_BRAND      product name shown in the title (default Chatforce)
 //   HQ_COMPANY    name of the home server (default: company in workspace/config.json)
 //   HQ_OWNER      how the owner is called (default: owner.title in workspace/config.json)
@@ -21,7 +20,6 @@ const OUTBOX = process.env.OUTBOX_DIR || "/outbox";
 const STATE = process.env.STATE_DIR || "/state";
 const PASSWORD = process.env.HQ_PASSWORD || "";
 const PORT = Number(process.env.PORT) || 3000;
-const LANG = process.env.HQ_LANG === "id" ? "id" : "en";
 const SECURE = process.env.HQ_INSECURE_COOKIE ? "" : " Secure;";
 const PUB = join(import.meta.dir, "public");
 const AGENTS = join(DATA, "agents");
@@ -36,48 +34,27 @@ const SESSION_DAYS = 7;
 const CHAT_PER_HOUR = 10;
 const CHAT_PER_DAY = 80;
 
+// Interface text is English only for now.
 const MSG = {
-  en: {
-    noPassword: "HQ_PASSWORD is not set on the server.",
-    tooMany: "Too many attempts. Try again in 15 minutes.",
-    wrong: "Wrong password.",
-    login: "Please log in.",
-    badProject: "invalid project",
-    noProject: "project not found",
-    noRun: "run not found",
-    noMember: "member not found",
-    badOrigin: "Invalid origin.",
-    noWebChat: (n) => `${n} doesn't take messages from the web.`,
-    length: "A message must be 1–2000 characters.",
-    hourLimit: `Limit of ${CHAT_PER_HOUR} messages per hour to this member reached.`,
-    dayLimit: `Limit of ${CHAT_PER_DAY} messages per day reached.`,
-    outbox: "The chat bridge outbox can't be written to.",
-    badAvatar: "That avatar isn't valid.",
-    avatarStore: "Avatars can't be saved: STATE_DIR isn't writable.",
-    notFound: "not found",
-    server: "Server error.",
-  },
-  id: {
-    noPassword: "HQ_PASSWORD belum diset di server.",
-    tooMany: "Terlalu banyak percobaan. Coba lagi 15 menit lagi.",
-    wrong: "Password salah.",
-    login: "Perlu login.",
-    badProject: "proyek tidak valid",
-    noProject: "proyek tidak ada",
-    noRun: "run tidak ada",
-    noMember: "karyawan tidak ada",
-    badOrigin: "Origin tidak valid.",
-    noWebChat: (n) => `${n} tidak menerima chat dari web.`,
-    length: "Pesan harus 1–2000 huruf.",
-    hourLimit: `Batas ${CHAT_PER_HOUR} pesan/jam ke karyawan ini.`,
-    dayLimit: `Batas ${CHAT_PER_DAY} pesan/hari tercapai.`,
-    outbox: "Outbox jembatan chat tidak bisa ditulis.",
-    badAvatar: "Avatar tidak valid.",
-    avatarStore: "Avatar tidak bisa disimpan: STATE_DIR tidak bisa ditulis.",
-    notFound: "tidak ada",
-    server: "Kesalahan server.",
-  },
-}[LANG];
+  noPassword: "HQ_PASSWORD is not set on the server.",
+  tooMany: "Too many attempts. Try again in 15 minutes.",
+  wrong: "Wrong password.",
+  login: "Please log in.",
+  badProject: "invalid project",
+  noProject: "project not found",
+  noRun: "run not found",
+  noMember: "member not found",
+  badOrigin: "Invalid origin.",
+  noWebChat: (n) => `${n} doesn't take messages from the web.`,
+  length: "A message must be 1–2000 characters.",
+  hourLimit: `Limit of ${CHAT_PER_HOUR} messages per hour to this member reached.`,
+  dayLimit: `Limit of ${CHAT_PER_DAY} messages per day reached.`,
+  outbox: "The chat bridge outbox can't be written to.",
+  badAvatar: "That avatar isn't valid.",
+  avatarStore: "Avatars can't be saved: STATE_DIR isn't writable.",
+  notFound: "not found",
+  server: "Server error.",
+};
 
 // ---------- files ----------
 const stamp = (p) => {
@@ -149,9 +126,9 @@ function meta() {
   const brand = process.env.HQ_BRAND || "Chatforce";
   return {
     brand,
-    lang: LANG,
+    lang: "en",
     company: process.env.HQ_COMPANY || c.company || brand,
-    owner: process.env.HQ_OWNER || c.owner?.title || (LANG === "id" ? "Pemilik" : "Owner"),
+    owner: process.env.HQ_OWNER || c.owner?.title || "Owner",
   };
 }
 
@@ -524,7 +501,7 @@ async function api(req, url) {
   if (path === "/api/runs" && req.method === "GET") {
     const p = url.searchParams.get("project");
     if (p && !SLUG.test(p)) return json({ error: MSG.badProject }, 400);
-    const runs = runsOf(p, p ? 10 : 20);
+    const runs = runsOf(p, p ? 30 : 40);
     return versioned(req, `${stamp(RUNNING)}|${runs.map((r) => r.file).join(",")}`, () => runs);
   }
   m = path.match(/^\/api\/run\/([a-z0-9-]+)\/([^/]+)$/);
@@ -615,4 +592,4 @@ Bun.serve({
     });
   },
 });
-console.log(`Chatforce HQ on :${PORT} · data ${DATA} · outbox ${OUTBOX} · ${LANG}`);
+console.log(`Chatforce HQ on :${PORT} · data ${DATA} · outbox ${OUTBOX}`);
