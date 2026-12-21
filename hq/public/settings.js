@@ -1,0 +1,781 @@
+"use strict";
+// Settings: a popup over HQ laid out like Discord's settings (T3 Code's sections), at #/settings/<section>. The sidebar groups the
+// sections (Preferences, Agents, Code, Connections, System); each section is cards of rows: a label and a hint on the
+// left, a control on the right. The server describes its sections as data (GET /api/settings, see settings.mjs) and
+// this file draws them; Appearance, Chat, Notifications and Keybindings belong to this browser and are drawn from
+// PREF here. Changes to the agents go to the agent server and come back as a job; the page polls until it lands.
+// Runs after app.js and uses its helpers (el, fill, icon, ICONS, $, api, toast, store, PREF, S, member, avatar).
+
+Object.assign(ICONS, {
+  gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+  paint: '<circle cx="13.5" cy="6.5" r="1"/><circle cx="17.5" cy="10.5" r="1"/><circle cx="8.5" cy="7.5" r="1"/><circle cx="6.5" cy="12.5" r="1"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.13-.29-.29-.44-.65-.44-1.13a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.55-2.5 5.55-5.55C21.97 6.01 17.46 2 12 2z"/>',
+  chat: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
+  bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+  keyboard: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10"/>',
+  cpu: '<rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2"/>',
+  sparkle: '<path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.13-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.13a.5.5 0 0 1 .96 0l1.58 6.13a2 2 0 0 0 1.44 1.44l6.13 1.58a.5.5 0 0 1 0 .96l-6.13 1.58a2 2 0 0 0-1.44 1.44l-1.58 6.13a.5.5 0 0 1-.96 0z"/>',
+  play: '<path d="M6 3l14 9-14 9V3z"/>',
+  wrench: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+  branch: '<path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/>',
+  server: '<rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/><path d="M6 6h.01M6 18h.01"/>',
+  key: '<path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/>',
+  tool: '<path d="m15 12-8.37 8.37a1 1 0 1 1-3-3L12 9"/><path d="m18 15 4-4"/><path d="m21.5 11.5-1.91-1.91A2 2 0 0 1 19 8.17V7l-2.26-2.26a6 6 0 0 0-4.2-1.76L9 2.96l.92.82A6.18 6.18 0 0 1 12 8.4V10l2 2h1.17a2 2 0 0 1 1.41.59L18.5 14.5"/>',
+  info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
+  archive: '<rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"/>',
+  plug: '<path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
+  book: '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/>',
+  phone: '<rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/>',
+  monitor: '<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8M12 17v4"/>',
+  up: '<path d="m18 15-6-6-6 6"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  refresh: '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>',
+  eye: '<path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/>',
+  eyeOff: '<path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61M2 2l20 20M14.12 14.12A3 3 0 1 1 9.88 9.88"/>',
+  micOff: '<path d="M2 2l20 20M18.89 13.23A7.12 7.12 0 0 0 19 12v-2M5 10v2a7 7 0 0 0 12 5M15 9.34V5a3 3 0 0 0-5.68-1.33M9 9v3a3 3 0 0 0 5.12 2.12M12 19v3"/>',
+});
+
+// ---------- this browser's preferences ----------
+const ACCENTS = {
+  orange: { name: "Chatforce orange", c: "#ff7a2b", hover: "#ff8f4d", text: "#ffb58c", ink: "#1b1b1f" },
+  blue: { name: "Blue", c: "#5b9cf5", hover: "#78aff7", text: "#a9cbfa", ink: "#0f1a2b" },
+  green: { name: "Green", c: "#2fc46b", hover: "#4fd384", text: "#8ee3b0", ink: "#0d2016" },
+  pink: { name: "Pink", c: "#f25ca2", hover: "#f57bb5", text: "#f9a8cd", ink: "#2b0f1c" },
+  purple: { name: "Purple", c: "#9b7bf7", hover: "#ae93f8", text: "#cbbcfb", ink: "#1a1330" },
+  yellow: { name: "Yellow", c: "#f0b232", hover: "#f3c158", text: "#f7d58f", ink: "#2a1f06" },
+};
+const TEXT_SIZES = { small: ["Small", 12.5, 17, 11.5, 10.5], default: ["Default", 13.5, 18, 12.5, 11], large: ["Large", 15, 20, 13.5, 12], larger: ["Larger", 16.5, 22, 15, 13] };
+function applyPrefs() {
+  const r = document.documentElement.style;
+  const a = ACCENTS[PREF.accent] || ACCENTS.orange;
+  const rgb = [1, 3, 5].map((i) => parseInt(a.c.slice(i, i + 2), 16)).join(", ");
+  r.setProperty("--accent", a.c);
+  r.setProperty("--accent-hover", a.hover);
+  r.setProperty("--accent-text", a.text);
+  r.setProperty("--ink", a.ink);
+  r.setProperty("--mention", `rgba(${rgb}, 0.16)`);
+  r.setProperty("--mention-line", `rgba(${rgb}, 0.55)`);
+  const t = TEXT_SIZES[PREF.text] || TEXT_SIZES.default;
+  r.setProperty("--fs", `${t[1]}px`);
+  r.setProperty("--lh", `${t[2]}px`);
+  r.setProperty("--fs-sm", `${t[3]}px`);
+  r.setProperty("--fs-xs", `${t[4]}px`);
+  document.body.classList.toggle("compact", !!PREF.compact);
+  document.body.classList.toggle("calm", PREF.motion === false);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", "#27282c");
+}
+function setPref(k, v) {
+  PREF[k] = v;
+  store.set("cf.prefs.v1", PREF);
+  applyPrefs();
+  if (S.st) {
+    renderAll();
+    if (typeof paintChannel === "function" && S.ch) paintChannel();
+  }
+}
+applyPrefs();
+
+// ---------- the layer ----------
+const SET = { data: null, v: null, section: "general", q: "", from: null, timer: 0, waiting: new Map(), voices: null, voicesLoading: false, mobileNav: false, busy: new Set() };
+const SETTINGS_HASH = /^#\/settings(?:\/([a-z-]+))?\/?$/;
+const settingsOpen = () => !$("#settings").hidden && !$("#settings").classList.contains("closing");
+const MOD = /Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘" : "Ctrl";
+
+function openSettings(section) {
+  const box = $("#settings");
+  const first = box.hidden || box.classList.contains("closing");
+  if (first) {
+    if (box.hidden) SET.from = SET.lastPlace || "#/hq";
+    clearTimeout(SET.hideTimer);
+    box.classList.remove("closing");
+    box.hidden = false;
+    document.body.classList.add("set-on");
+    SET.opener = document.activeElement;
+    SET.mobileNav = !section && matchMedia("(max-width: 760px)").matches;
+  }
+  SET.section = section || SET.section || "general";
+  if (section) SET.mobileNav = false;
+  paintSettings();
+  if (first) box.querySelector(".set-shell")?.focus({ preventScroll: true });
+  loadSettings();
+}
+// The popup fades out before it's hidden; opening it again meanwhile cancels that.
+function hideSettings() {
+  const box = $("#settings");
+  clearTimeout(SET.timer);
+  document.body.classList.remove("set-on");
+  if (PREF.motion === false || matchMedia("(prefers-reduced-motion: reduce)").matches) box.hidden = true;
+  else {
+    box.classList.add("closing");
+    SET.hideTimer = setTimeout(() => ((box.hidden = true), box.classList.remove("closing")), 150);
+  }
+  SET.opener?.isConnected && SET.opener.focus?.({ preventScroll: true });
+  SET.opener = null;
+}
+// Closing goes back to where Settings was opened from, without reloading it; `elsewhere` goes to a new place instead.
+function closeSettings(elsewhere) {
+  if (!settingsOpen()) return;
+  hideSettings();
+  SET.q = "";
+  const to = elsewhere || SET.from || "#/hq";
+  S.backFromSettings = elsewhere ? null : to;
+  if (location.hash !== to) location.hash = to;
+  else S.backFromSettings = null;
+}
+function settingsRoute() {
+  const m = location.hash.match(SETTINGS_HASH);
+  if (m) openSettings(m[1]);
+  else if (settingsOpen()) hideSettings();
+}
+// Where you were before Settings opened (by the time it opens, the address already says #/settings).
+SET.lastPlace = SETTINGS_HASH.test(location.hash) ? null : location.hash || null;
+window.addEventListener("hashchange", () => !SETTINGS_HASH.test(location.hash) && (SET.lastPlace = location.hash));
+window.addEventListener("hashchange", settingsRoute);
+$("#settings").addEventListener("mousedown", (e) => e.target === e.currentTarget && closeSettings());
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === "," && !$("#app").hidden) {
+    e.preventDefault();
+    settingsOpen() ? closeSettings() : (location.hash = "#/settings");
+  } else if (e.key === "Escape" && settingsOpen() && !$(".set-dialog-back") && !e.defaultPrevented) {
+    if (document.activeElement?.matches(".set-search input") && SET.q) return;
+    e.preventDefault();
+    closeSettings();
+  }
+});
+
+async function loadSettings(soon) {
+  clearTimeout(SET.timer);
+  if (!settingsOpen()) return;
+  try {
+    const j = await api(`/api/settings?v=${encodeURIComponent(SET.v || "")}`);
+    if (!j.same) {
+      SET.v = j.v;
+      SET.data = j.data;
+      settleJobs();
+      if (settingsOpen()) paintSettings();
+    }
+  } catch (err) {
+    if (err.message !== "401" && !SET.data) fill($("#settings .set-body"), el("p", { class: "set-empty" }, `Settings didn't load: ${err.message}`));
+  }
+  const busy = SET.waiting.size || SET.data?.jobs?.pending?.length;
+  SET.timer = setTimeout(loadSettings, soon || busy ? 1200 : 5000);
+}
+// A change sent to the agent server is done once its id shows up in the server's answer.
+function settleJobs() {
+  for (const j of SET.data?.jobs?.done || []) {
+    const w = SET.waiting.get(j.id);
+    if (!w) continue;
+    SET.waiting.delete(j.id);
+    SET.busy.delete(w.rowId);
+    toast(j.ok ? j.message || "Saved." : j.error || "The agent server refused it.", j.ok ? "check" : "x");
+  }
+}
+
+// ---------- applying a change ----------
+async function applySetting(row, args, rowId) {
+  const body = { op: row.op, args: { ...(row.args || {}), ...args } };
+  SET.busy.add(rowId);
+  paintSettings();
+  try {
+    const j = await api("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (j.job) SET.waiting.set(j.job, { rowId });
+    else {
+      SET.busy.delete(rowId);
+      toast(j.message || "Saved.");
+    }
+    SET.v = null;
+    loadSettings(true);
+    if (body.op === "hq.set") loadState().catch(() => {});
+    return true;
+  } catch (err) {
+    SET.busy.delete(rowId);
+    paintSettings();
+    if (err.message !== "401") toast(err.message, "x");
+    return false;
+  }
+}
+async function runAction(a, rowId) {
+  let extra = {};
+  if (a.inputs?.length) {
+    extra = await askInputs(a);
+    if (!extra) return;
+  } else if (a.confirm && !(await confirmBox(a.confirm, a.danger ? a.label : "Continue", a.danger))) return;
+  if (a.client) return clientAction(a.client);
+  if (a.to) return goTo(a.to);
+  return applySetting(a, extra, rowId);
+}
+function goTo(to) {
+  if (/^[a-z-]+$/.test(to)) location.hash = `#/settings/${to}`;
+  else closeSettings(`#/${to}`);
+}
+function clientAction(what) {
+  if (what === "speak-sample") {
+    const text = "Hi, this is the CEO. The release is ready, and the team checked it twice.";
+    if ((S.st?.voice?.speak || "device") === "device") speak({ text, key: "ceo", sid: "sample" });
+    else speakCloud({ text, key: "ceo", sid: "sample" });
+  }
+}
+
+// ---------- dialogs ----------
+function dialog(build) {
+  return new Promise((resolve) => {
+    const back = el("div", { class: "set-dialog-back", onmousedown: (e) => e.target === back && done(null) });
+    const opener = document.activeElement;
+    function done(v) {
+      back.remove();
+      opener?.focus?.();
+      resolve(v);
+    }
+    back.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        done(null);
+      }
+    });
+    back.append(build(done));
+    $("#settings").append(back);
+    (back.querySelector("input, textarea, .btn") || back.querySelector("button"))?.focus();
+  });
+}
+function confirmBox(text, label = "Continue", danger = false) {
+  return dialog((done) =>
+    el(
+      "div",
+      { class: "set-dialog", role: "alertdialog", "aria-modal": "true" },
+      el("p", { class: "set-dialog-text" }, text),
+      el("div", { class: "set-dialog-foot" }, el("button", { class: "btn-plain", type: "button", onclick: () => done(false) }, "Cancel"), el("button", { class: `btn ${danger ? "danger" : ""}`, type: "button", onclick: () => done(true) }, label)),
+    ),
+  );
+}
+function askInputs(a) {
+  return dialog((done) => {
+    const fields = a.inputs.map((f) => {
+      const input = el(f.multiline ? "textarea" : "input", { type: f.secret ? "password" : "text", value: f.value ?? "", maxlength: f.max || null, autocomplete: "off", spellcheck: "false", "aria-label": f.label });
+      if (f.value != null) input.value = f.value;
+      const eye = f.secret ? el("button", { class: "icon-btn set-eye", type: "button", "aria-label": "Show", onclick: () => ((input.type = input.type === "password" ? "text" : "password"), fill(eye, icon(input.type === "password" ? "eye" : "eyeOff", "ico-16"))) }, icon("eye", "ico-16")) : null;
+      return { f, input, node: el("label", { class: "set-field" }, el("span", { class: "set-field-label" }, f.label), el("span", { class: "set-field-box" }, input, eye), f.hint ? el("span", { class: "set-field-hint" }, f.hint) : null) };
+    });
+    const err = el("p", { class: "set-field-err", role: "alert" });
+    const submit = (e) => {
+      e.preventDefault();
+      const out = {};
+      for (const { f, input } of fields) {
+        const v = input.value.trim();
+        if (!v && f.key !== "label") return (err.textContent = `${f.label} is empty.`), input.focus();
+        if (f.pattern && !new RegExp(f.pattern).test(v)) return (err.textContent = f.hint || `${f.label} doesn't fit.`), input.focus();
+        out[f.key] = f.secret ? input.value.replace(/[\r\n]+$/, "") : v;
+      }
+      done(out);
+    };
+    return el(
+      "form",
+      { class: "set-dialog", role: "dialog", "aria-modal": "true", onsubmit: submit },
+      el("h2", { class: "set-dialog-title" }, a.label),
+      fields.map((x) => x.node),
+      err,
+      el("div", { class: "set-dialog-foot" }, el("button", { class: "btn-plain", type: "button", onclick: () => done(null) }, "Cancel"), el("button", { class: `btn ${a.danger ? "danger" : ""}`, type: "submit" }, a.inputs.some((f) => f.secret) ? "Save" : "Done")),
+    );
+  });
+}
+
+// ---------- local sections ----------
+function localSection(id) {
+  if (id === "appearance")
+    return [
+      {
+        title: "Color",
+        rows: [{ kind: "swatches", id: "accent", label: "Accent", hint: "Buttons, mentions, your name and the mark.", value: PREF.accent || "orange", options: Object.entries(ACCENTS).map(([k, a]) => ({ value: k, label: a.name, color: a.c })), local: true }],
+      },
+      {
+        title: "Text and layout",
+        rows: [
+          { kind: "select", id: "text", label: "Text size", value: PREF.text || "default", options: Object.entries(TEXT_SIZES).map(([k, t]) => ({ value: k, label: t[0] })), local: true },
+          { kind: "toggle", id: "compact", label: "Compact messages", hint: "Less space between messages from different people.", value: !!PREF.compact, local: true },
+          { kind: "toggle", id: "h24", label: "24-hour clock", hint: PREF.h24 === false ? "Times read like 4:05 PM." : "Times read like 16:05.", value: PREF.h24 !== false, local: true },
+        ],
+      },
+      {
+        title: "Motion",
+        rows: [{ kind: "toggle", id: "motion", label: "Animations", hint: "Off keeps everything still. Your system's Reduce motion setting already calms the big ones.", value: PREF.motion !== false, local: true }],
+      },
+      { kind: "note", text: "These belong to this browser. The iPhone app has its own." },
+    ];
+  if (id === "chat")
+    return [
+      {
+        title: "Writing",
+        rows: [
+          { kind: "toggle", id: "enterSends", label: "Send with Enter", hint: PREF.enterSends === false ? `${MOD}+Enter sends. Enter starts a new line.` : "Shift+Enter starts a new line.", value: PREF.enterSends !== false, local: true },
+          { kind: "link", label: "Voice typing engine", hint: `Now: ${engineName(S.st?.voice?.dictation)}`, to: "voice" },
+          { kind: "link", label: "Speak Message engine", hint: `Now: ${engineName(S.st?.voice?.speak)}`, to: "voice" },
+        ],
+      },
+    ];
+  if (id === "notifications") {
+    const perm = "Notification" in window ? Notification.permission : "unsupported";
+    return [
+      {
+        title: "Desktop notifications",
+        note: "Shown while HQ is open in a tab that isn't in front. For your phone, the iPhone app has its own.",
+        rows: [
+          perm === "unsupported" ? { kind: "info", label: "This browser can't show notifications.", value: "" } : { kind: "toggle", id: "notify", label: "Notify me", hint: perm === "denied" ? "Blocked in the browser's site settings. Allow notifications there first." : "", value: !!PREF.notify && perm === "granted", local: true, off: perm === "denied" },
+          { kind: "toggle", id: "nCommands", label: "Replies in #commands", value: PREF.nCommands !== false, local: true, off: !PREF.notify },
+          { kind: "toggle", id: "nDms", label: "Direct messages", value: PREF.nDms !== false, local: true, off: !PREF.notify },
+          { kind: "toggle", id: "nChannels", label: "Every project channel", hint: "Busy: agents post often.", value: !!PREF.nChannels, local: true, off: !PREF.notify },
+        ],
+      },
+    ];
+  }
+  if (id === "keybindings") {
+    const send = PREF.enterSends === false ? [MOD, "Enter"] : ["Enter"];
+    return [
+      {
+        title: "Everywhere",
+        rows: [
+          { kind: "keys", label: "Jump to a channel or person", keys: [MOD, "K"] },
+          { kind: "keys", label: "Open or close Settings", keys: [MOD, ","] },
+          { kind: "keys", label: "Close a menu, popout or this page", keys: ["Esc"] },
+          { kind: "keys", label: "Move through a list or menu", keys: ["↑", "↓"] },
+          { kind: "keys", label: "Pick what's selected", keys: ["Enter"] },
+        ],
+      },
+      {
+        title: "Writing",
+        rows: [
+          { kind: "keys", label: "Send", keys: send },
+          { kind: "keys", label: "New line", keys: PREF.enterSends === false ? ["Enter"] : ["Shift", "Enter"] },
+          { kind: "keys", label: "Cancel a reply", keys: ["Esc"] },
+          { kind: "keys", label: "Pick a mention", keys: ["Tab"] },
+        ],
+      },
+      {
+        title: "Pictures",
+        rows: [
+          { kind: "keys", label: "Previous or next", keys: ["←", "→"] },
+          { kind: "keys", label: "Zoom in or out", keys: ["+", "−"] },
+          { kind: "keys", label: "Close", keys: ["Esc"] },
+        ],
+      },
+    ];
+  }
+  return [];
+}
+const engineName = (e) => ({ elevenlabs: "ElevenLabs", openai: "OpenAI" })[e] || "This device";
+async function setLocal(row, v) {
+  if (row.id === "notify" && v) {
+    const p = await Notification.requestPermission().catch(() => "denied");
+    if (p !== "granted") return toast("The browser didn't allow notifications.", "x"), paintSettings();
+  }
+  setPref(row.id, v);
+  paintSettings();
+}
+
+// ---------- drawing ----------
+function sectionsOf() {
+  const d = SET.data;
+  const nav = d?.nav || [];
+  return nav.flatMap((g) => g.items.map((it) => ({ ...it, group: g.heading })));
+}
+function cardsOf(id) {
+  const all = sectionsOf();
+  const meta = all.find((x) => x.id === id);
+  if (meta?.local) return localSection(id);
+  return SET.data?.sections?.[id] || [];
+}
+const rowText = (r) => [r.label, r.hint, r.value && typeof r.value === "string" ? r.value : "", r.sub].filter(Boolean).join(" ").toLowerCase();
+
+function paintSettings() {
+  const box = $("#settings");
+  if (!box || box.hidden) return;
+  const d = SET.data;
+  const focusSearch = document.activeElement?.matches(".set-search input");
+  const scroll = box.querySelector(".set-body")?.scrollTop ?? 0;
+  const same = box.dataset.shown === SET.section && !SET.q;
+  const q = SET.q.trim().toLowerCase();
+  const all = sectionsOf();
+  const hits = q ? all.filter((s) => s.title.toLowerCase().includes(q) || cardsOf(s.id).some((c) => (c.title || "").toLowerCase().includes(q) || (c.rows || []).some((r) => rowText(r).includes(q)))) : null;
+  const nav = el(
+    "nav",
+    { class: "set-nav", "aria-label": "Settings" },
+    el("div", { class: "set-nav-top" }, el("h2", { class: "set-nav-title" }, "Settings"), el("button", { class: "icon-btn", type: "button", "aria-label": "Close settings", onclick: () => closeSettings() }, icon("x", "ico-20"))),
+    el(
+      "label",
+      { class: "set-search" },
+      icon("search", "ico-16"),
+      el("input", {
+        type: "search",
+        placeholder: "Search settings",
+        value: SET.q,
+        "aria-label": "Search settings",
+        oninput: (e) => ((SET.q = e.target.value), paintSettings()),
+        onkeydown: (e) => e.key === "Escape" && SET.q && (e.preventDefault(), e.stopPropagation(), (SET.q = ""), paintSettings()),
+      }),
+    ),
+    el(
+      "div",
+      { class: "set-nav-scroll" },
+      (d?.nav || []).map((g) => {
+        const items = g.items.filter((it) => !hits || hits.some((h) => h.id === it.id));
+        if (!items.length) return null;
+        return el(
+          "div",
+          { class: "set-group" },
+          g.hidden ? null : el("p", { class: "set-group-h" }, g.heading),
+          items.map((it) =>
+            el(
+              "a",
+              { class: "set-nav-item", href: `#/settings/${it.id}`, "aria-current": it.id === SET.section && !q ? "page" : null, onclick: () => (SET.q = "") },
+              icon(it.icon, "ico-18"),
+              el("span", {}, it.title),
+              it.id === "maintenance" && (d.jobs?.pending?.length || 0) ? el("span", { class: "set-dot", "aria-label": "Changes in progress" }) : null,
+            ),
+          ),
+        );
+      }),
+      !d ? el("p", { class: "set-empty" }, "Loading…") : null,
+    ),
+    d && !d.agent.connected ? el("p", { class: "set-agent-off" }, el("span", { class: "dot" }), "Agent server isn't reporting") : null,
+  );
+  const meta = all.find((x) => x.id === SET.section);
+  let body;
+  if (q) {
+    body = [
+      el("h1", { class: "set-title" }, `Results for “${SET.q.trim()}”`),
+      hits.length
+        ? hits.map((s) => {
+            const cards = cardsOf(s.id)
+              .map((c) => ({ ...c, rows: (c.rows || []).filter((r) => rowText(r).includes(q) || (c.title || "").toLowerCase().includes(q) || s.title.toLowerCase().includes(q)) }))
+              .filter((c) => c.rows?.length);
+            return [el("a", { class: "set-hit-h", href: `#/settings/${s.id}`, onclick: () => (SET.q = "") }, icon(s.icon, "ico-16"), s.title, icon("chevR", "ico-14")), cards.map((c) => card(c, s.id))];
+          })
+        : el("p", { class: "set-empty" }, "Nothing matches. Try another word."),
+    ];
+  } else {
+    const cards = cardsOf(SET.section);
+    body = [el("h1", { class: "set-title" }, meta?.title || "Settings"), cards.map((c) => card(c, SET.section))];
+  }
+  fill(
+    box,
+    el(
+      "div",
+      { class: `set-shell ${SET.mobileNav ? "show-nav" : ""}`, tabindex: "-1" },
+      nav,
+      el(
+        "main",
+        { class: "set-main" },
+        el(
+          "header",
+          { class: "set-head" },
+          el("button", { class: "icon-btn set-menu", type: "button", "aria-label": "Sections", onclick: () => ((SET.mobileNav = true), paintSettings()) }, icon("chevL", "ico-20")),
+          el("span", { class: "set-head-title" }, meta?.title || "Settings"),
+          el("button", { class: "icon-btn set-x", type: "button", "aria-label": "Close settings", onclick: () => closeSettings() }, icon("x", "ico-18")),
+          el("span", { class: "set-esc", "aria-hidden": "true" }, "ESC"),
+        ),
+        el("div", { class: "set-body" }, el("div", { class: "set-page" }, body)),
+      ),
+    ),
+    box.querySelector(".set-dialog-back"),
+  );
+  box.dataset.shown = SET.section;
+  if (same) box.querySelector(".set-body").scrollTop = scroll;
+  if (focusSearch) {
+    const i = box.querySelector(".set-search input");
+    i.focus();
+    i.setSelectionRange(i.value.length, i.value.length);
+  }
+}
+
+function card(c, sid) {
+  if (c.kind === "note") return el("p", { class: `set-note ${c.tone || ""}` }, c.tone === "warn" ? icon("info", "ico-16") : null, c.text);
+  const searchable = c.search && c.rows?.length > 8;
+  const filterKey = `${sid}:${c.title}`;
+  const fq = (SET.cardQ ||= {})[filterKey] || "";
+  const rows = (c.rows || []).filter((r) => !fq || rowText(r).includes(fq.toLowerCase()));
+  return el(
+    "section",
+    { class: "set-card-wrap" },
+    c.title || c.button || searchable
+      ? el(
+          "header",
+          { class: "set-card-head" },
+          c.title ? el("h2", { class: "set-card-title" }, c.title, c.count ? el("span", { class: "set-count" }, c.count) : null) : el("span"),
+          searchable ? el("input", { class: "set-card-search", type: "search", placeholder: "Filter", value: fq, oninput: (e) => (((SET.cardQ ||= {})[filterKey] = e.target.value), paintSettings(), document.querySelector(`.set-card-search[data-k="${CSS.escape(filterKey)}"]`)?.focus()), "data-k": filterKey }) : null,
+          c.button ? actionButton(c.button, `${sid}:${c.title}:btn`, "grey") : null,
+        )
+      : null,
+    c.note ? el("p", { class: "set-card-note" }, c.note) : null,
+    rows.length ? el("div", { class: "set-card" }, rows.map((r, i) => row(r, `${sid}:${c.title}:${r.id || r.label}:${i}`))) : c.rows?.length && fq ? el("p", { class: "set-card-note" }, "No match.") : null,
+  );
+}
+
+function actionButton(a, id, kind = "") {
+  const busy = SET.busy.has(id);
+  return el("button", { class: `set-btn ${kind} ${a.danger ? "danger" : ""}`, type: "button", disabled: busy || a.off || null, onclick: () => runAction(a, id) }, busy ? icon("loader", "ico-14 spin") : null, a.label || a.button);
+}
+
+function lead(r) {
+  if (r.avatar) return el("span", { class: "set-lead" }, avatar(r.avatar, 24));
+  if (r.icon) return el("span", { class: `set-lead ico-wrap ${r.status ? `tone-${r.status}` : ""}` }, icon(r.icon, "ico-16"));
+  return null;
+}
+function texts(r) {
+  return el(
+    "div",
+    { class: "set-texts" },
+    el("p", { class: `set-label ${r.mono ? "mono" : ""}` }, r.label, r.badge ? el("span", { class: `set-badge ${r.badge === "In use" || r.badge === "This device" ? "on" : ""}` }, r.badge) : null),
+    r.hint ? el("p", { class: "set-hint" }, r.hint) : null,
+    r.meters ? el("div", { class: "set-meters" }, r.meters.map((m) => meterBar(m.label, m.value, m.resets ? `resets ${resetText(m.resets)}` : ""))) : null,
+  );
+}
+const resetText = (iso) => {
+  const d = new Date(iso);
+  const same = d.toDateString() === new Date().toDateString();
+  return same ? `at ${fmtTime(d)}` : new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: PREF.h24 === false ? "h12" : "h23" }).format(d);
+};
+function meterBar(label, v, text) {
+  const tone = v >= 95 ? "bad" : v >= 80 ? "warn" : "ok";
+  return el("div", { class: "set-meter" }, el("span", { class: "set-meter-l" }, label), el("span", { class: "set-meter-bar", role: "meter", "aria-valuenow": v, "aria-valuemin": 0, "aria-valuemax": 100, "aria-label": label }, el("i", { class: tone, style: `width:${Math.max(2, v)}%` })), el("span", { class: "set-meter-v" }, `${v}%`, text ? el("small", {}, ` · ${text}`) : null));
+}
+
+function row(r, id) {
+  const busy = SET.busy.has(id);
+  const change = (v) => (r.local ? setLocal(r, v) : applySetting(r, { [r.valueKey || "value"]: v }, id));
+  const base = (control, extra = "") => el("div", { class: `set-row ${extra} ${r.off ? "off" : ""}` }, lead(r), texts(r), control ? el("div", { class: "set-ctl" }, busy ? icon("loader", "ico-16 spin") : null, control) : null);
+  switch (r.kind) {
+    case "toggle":
+      return base(el("button", { class: "set-switch", type: "button", role: "switch", "aria-checked": r.value ? "true" : "false", "aria-label": r.label, disabled: busy || r.off || null, onclick: () => (r.local ? change(!r.value) : r.op ? applySetting(r, { value: !r.value }, id) : null) }, el("i")));
+    case "select": {
+      const sel = el(
+        "select",
+        { class: "set-select", "aria-label": r.label, disabled: busy || r.off || null, onchange: (e) => change(e.target.value === "" && "empty" in r ? r.empty : e.target.value) },
+        r.options.map((o) => el("option", { value: o.value, selected: o.value === (r.value ?? "") || null, disabled: o.off && o.value !== r.value ? true : null }, o.off ? `${o.label} (no key)` : o.label)),
+      );
+      const cur = r.options.find((o) => o.value === (r.value ?? ""));
+      return base(sel, cur?.hint ? "with-sub" : "");
+    }
+    case "number": {
+      const input = el("input", { class: "set-num", type: "number", min: r.min, max: r.max, step: r.step || 1, value: r.value, "aria-label": r.label, disabled: busy || null });
+      const commit = () => {
+        const v = Number(input.value);
+        if (!Number.isFinite(v) || v === r.value) return;
+        if (v < r.min || v > r.max) return toast(`Use ${r.min} to ${r.max}.`, "x"), (input.value = r.value);
+        change(v);
+      };
+      input.addEventListener("change", commit);
+      input.addEventListener("keydown", (e) => e.key === "Enter" && (e.preventDefault(), input.blur()));
+      return base([input, r.unit ? el("span", { class: "set-unit" }, r.unit) : null, r.def != null && r.value !== r.def ? el("button", { class: "set-reset", type: "button", "data-tip": `Back to ${r.def}${r.unit || ""}`, onclick: () => change(r.args?.field && r.op === "runtime.set" ? null : r.def) }, icon("undo", "ico-14")) : null]);
+    }
+    case "text": {
+      const input = el(r.multiline ? "textarea" : "input", { class: `set-text ${r.multiline ? "multi" : ""}`, type: "text", maxlength: r.max || null, placeholder: r.placeholder || "", "aria-label": r.label, rows: r.multiline ? 3 : null });
+      input.value = r.value ?? "";
+      const save = el("button", { class: "set-btn", type: "button", hidden: true, onclick: () => change(r.list ? input.value.split(/[,\n]/).map((x) => x.trim()).filter(Boolean) : input.value.trim()) }, "Save");
+      input.addEventListener("input", () => (save.hidden = input.value === (r.value ?? "")));
+      if (!r.multiline) input.addEventListener("keydown", (e) => e.key === "Enter" && !save.hidden && (e.preventDefault(), save.click()));
+      return el("div", { class: `set-row stack ${busy ? "busy" : ""}` }, texts(r), el("div", { class: "set-ctl wide" }, input, save));
+    }
+    case "info":
+      return base(r.value != null && r.value !== "" ? el("span", { class: `set-value ${r.mono ? "mono" : ""} ${r.tone ? `tone-${r.tone}` : ""}` }, r.tone === "ok" || r.tone === "bad" || r.tone === "warn" ? el("i", { class: "set-dot-s" }) : null, r.value) : null);
+    case "client":
+      return base(el("span", { class: "set-value" }, `Web · ${browserName()}`));
+    case "meter":
+      return el("div", { class: "set-row" }, el("div", { class: "set-texts" }, meterBar(r.label, r.value ?? 0, r.text)));
+    case "button":
+      return base(actionButton({ ...r, label: r.button }, id, r.danger ? "" : "grey"));
+    case "link":
+      return el("button", { class: "set-row link", type: "button", onclick: () => goTo(r.to) }, texts(r), el("span", { class: "set-ctl" }, icon("chevR", "ico-16")));
+    case "keys":
+      return base(el("span", { class: "set-keys" }, r.keys.map((k) => el("kbd", {}, k))));
+    case "swatches":
+      return base(
+        el(
+          "div",
+          { class: "set-swatches", role: "radiogroup", "aria-label": r.label },
+          r.options.map((o) => el("button", { class: "set-swatch", type: "button", role: "radio", "aria-checked": o.value === r.value ? "true" : "false", "aria-label": o.label, "data-tip": o.label, style: `--c:${o.color}`, onclick: () => change(o.value) }, o.value === r.value ? icon("check", "ico-14") : null)),
+        ),
+      );
+    case "order":
+      return orderRow(r, id, busy);
+    case "voice":
+      return voiceRow(r, id, busy);
+    case "item": {
+      const acts = (r.actions || []).map((a, k) => actionButton(a, `${id}:a${k}`, a.danger ? "" : "grey"));
+      const open = r.to ? el("button", { class: "set-btn grey", type: "button", onclick: () => goTo(r.to) }, "Open") : r.href ? el("a", { class: "set-btn grey", href: r.href, target: "_blank", rel: "noopener" }, "Open", icon("external", "ico-12")) : null;
+      return el("div", { class: `set-row item ${r.status ? `st-${r.status}` : ""}` }, lead(r) || el("span", { class: `set-lead dot-only tone-${r.status || "off"}` }, el("i")), texts(r), acts.length || open || busy ? el("div", { class: "set-ctl acts" }, busy ? icon("loader", "ico-16 spin") : null, acts, open) : null);
+    }
+    default:
+      return base(null);
+  }
+}
+const browserName = () => {
+  const ua = navigator.userAgent;
+  return /Edg\//.test(ua) ? "Edge" : /Chrome\//.test(ua) ? "Chrome" : /Firefox\//.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : "Browser";
+};
+
+// An ordered list with a switch per entry: accounts, transcribers.
+function orderRow(r, id, busy) {
+  const items = r.items.slice();
+  const send = (list) => applySetting(r, r.op === "account.order" ? { order: list } : { value: list }, id);
+  const onList = () => items.filter((x) => x.on).map((x) => x.value);
+  const move = (i, d) => {
+    const j = i + d;
+    if (j < 0 || j >= items.length) return;
+    [items[i], items[j]] = [items[j], items[i]];
+    send(onList());
+  };
+  const flip = (i) => {
+    items[i] = { ...items[i], on: !items[i].on };
+    const list = onList();
+    if (!list.length) return toast("Keep at least one on.", "x");
+    send(list);
+  };
+  return el(
+    "div",
+    { class: `set-row stack ${busy ? "busy" : ""}` },
+    texts({ label: r.label, hint: r.hint }),
+    el(
+      "ol",
+      { class: "set-order" },
+      items.map((x, i) =>
+        el(
+          "li",
+          { class: x.on ? "" : "off" },
+          el("span", { class: "set-order-n" }, x.on ? String(items.slice(0, i + 1).filter((y) => y.on).length) : "–"),
+          el("span", { class: "set-order-l" }, x.label, x.hint ? el("small", {}, x.hint) : null),
+          el("button", { class: "icon-btn", type: "button", "aria-label": `Move ${x.label} up`, disabled: busy || i === 0 || null, onclick: () => move(i, -1) }, icon("up", "ico-16")),
+          el("button", { class: "icon-btn", type: "button", "aria-label": `Move ${x.label} down`, disabled: busy || i === items.length - 1 || null, onclick: () => move(i, 1) }, icon("down", "ico-16")),
+          el("button", { class: "set-switch sm", type: "button", role: "switch", "aria-checked": x.on ? "true" : "false", "aria-label": `Use ${x.label}`, disabled: busy || null, onclick: () => flip(i) }, el("i")),
+        ),
+      ),
+    ),
+  );
+}
+
+// A voice per member: the ElevenLabs library (fetched once) or OpenAI's fixed voices.
+function voiceRow(r, id, busy) {
+  let options = r.options;
+  if (!options) {
+    if (!SET.voices && !SET.voicesLoading) {
+      SET.voicesLoading = true;
+      api("/api/settings/voices")
+        .then((j) => {
+          SET.voices = j.voices || [];
+          if (j.error && !SET.voices.length) SET.voicesError = j.error;
+        })
+        .catch(() => (SET.voices = []))
+        .finally(() => ((SET.voicesLoading = false), paintSettings()));
+    }
+    options = (SET.voices || []).map((v) => ({ value: v.id, label: v.about ? `${v.name} (${v.about})` : v.name }));
+  }
+  if (r.value && !options.some((o) => o.value === r.value)) options = [{ value: r.value, label: r.hint || r.value }, ...options];
+  const sel = el(
+    "select",
+    { class: "set-select", "aria-label": `${r.label}'s voice`, disabled: busy || (!r.options && SET.voicesLoading) || null, onchange: (e) => applySetting(r, { value: e.target.value || null }, id) },
+    el("option", { value: "" }, "None"),
+    options.map((o) => el("option", { value: o.value, selected: o.value === r.value || null }, o.label)),
+  );
+  const preview = SET.voices?.find((v) => v.id === r.value)?.preview;
+  return el("div", { class: "set-row" }, lead(r), texts({ ...r, hint: r.engine === "elevenlabs" ? (SET.voicesLoading ? "Loading voices…" : SET.voicesError || r.hint) : r.hint }), el("div", { class: "set-ctl" }, busy ? icon("loader", "ico-16 spin") : null, preview ? el("button", { class: "icon-btn", type: "button", "aria-label": "Hear this voice", onclick: () => new Audio(preview).play().catch(() => {}) }, icon("volume", "ico-16")) : null, sel));
+}
+
+// ---------- voice typing in the composer ----------
+// Device: the browser's speech recognition where it has one. ElevenLabs or OpenAI: record, send to /api/transcribe.
+const DICT = { rec: null, chunks: [], stream: null, btn: null, recog: null };
+function dictateButton(ta, after) {
+  const engine = () => S.st?.voice?.dictation || "device";
+  const Recog = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const btn = el("button", { class: "icon-btn mic-btn", type: "button", "aria-label": "Voice typing", "data-tip": "Voice typing" }, icon("mic", "ico-20"));
+  const insert = (text) => {
+    if (!text) return;
+    const s = ta.selectionStart ?? ta.value.length, e = ta.selectionEnd ?? ta.value.length;
+    const pre = ta.value.slice(0, s), post = ta.value.slice(e);
+    const add = (pre && !/\s$/.test(pre) ? " " : "") + text + (post && !/^\s/.test(post) ? " " : "");
+    ta.value = pre + add + post;
+    ta.selectionStart = ta.selectionEnd = (pre + add).length;
+    ta.dispatchEvent(new Event("input", { bubbles: true }));
+    after?.(ta);
+    ta.focus();
+  };
+  const setOn = (on, wait) => {
+    btn.classList.toggle("on", on);
+    btn.classList.toggle("wait", !!wait);
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+    fill(btn, icon(wait ? "loader" : on ? "stop" : "mic", `ico-20 ${wait ? "spin" : ""}`));
+    btn.dataset.tip = wait ? "Turning it into text…" : on ? "Stop" : "Voice typing";
+  };
+  btn.addEventListener("click", async () => {
+    if (btn.classList.contains("wait")) return;
+    if (btn.classList.contains("on")) {
+      if (DICT.recog) DICT.recog.stop();
+      else DICT.rec?.stop();
+      return;
+    }
+    if (engine() === "device") {
+      if (!Recog) return toast("This browser can't type by voice. Pick ElevenLabs or OpenAI in Settings → Voice.", "x");
+      const r = (DICT.recog = new Recog());
+      r.lang = navigator.language || "id-ID";
+      r.interimResults = false;
+      r.onresult = (e) => insert([...e.results].map((x) => x[0].transcript).join(" ").trim());
+      r.onerror = (e) => e.error !== "aborted" && toast(e.error === "not-allowed" ? "The microphone isn't allowed." : "Voice typing stopped.", "x");
+      r.onend = () => ((DICT.recog = null), setOn(false));
+      r.start();
+      return setOn(true);
+    }
+    try {
+      DICT.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+      return toast("The microphone isn't allowed.", "x");
+    }
+    const type = ["audio/webm;codecs=opus", "audio/mp4", "audio/webm"].find((t) => window.MediaRecorder?.isTypeSupported?.(t)) || "";
+    const rec = (DICT.rec = new MediaRecorder(DICT.stream, type ? { mimeType: type } : undefined));
+    DICT.chunks = [];
+    rec.ondataavailable = (e) => e.data.size && DICT.chunks.push(e.data);
+    rec.onstop = async () => {
+      DICT.stream.getTracks().forEach((t) => t.stop());
+      DICT.rec = null;
+      const blob = new Blob(DICT.chunks, { type: rec.mimeType || "audio/webm" });
+      if (blob.size < 1200) return setOn(false), toast("That was too short.", "x");
+      setOn(true, true);
+      const fd = new FormData();
+      fd.append("audio", blob, /mp4/.test(blob.type) ? "clip.m4a" : "clip.webm");
+      try {
+        const j = await api("/api/transcribe", { method: "POST", body: fd });
+        insert(j.text);
+        if (!j.text) toast("No words came through.", "x");
+      } catch (err) {
+        if (err.message !== "401") toast(err.message, "x");
+      }
+      setOn(false);
+    };
+    rec.start();
+    setOn(true);
+    setTimeout(() => DICT.rec === rec && rec.state === "recording" && rec.stop(), 120_000);
+  });
+  return btn;
+}
+
+// ---------- desktop notifications ----------
+function hqStateChanged(prev, next) {
+  if (!prev || !PREF.notify || !("Notification" in window) || Notification.permission !== "granted" || document.visibilityState === "visible") return;
+  const a = prev.activity || {}, b = next.activity || {};
+  const say = (title, body, to) => {
+    const n = new Notification(title, { body, icon: "/apple-touch-icon.png", tag: to });
+    n.onclick = () => (window.focus(), (location.hash = to), n.close());
+  };
+  if (PREF.nCommands !== false && b.commands && b.commands !== a.commands) say("#commands", "The Manager answered.", "#/commands");
+  if (PREF.nDms !== false) for (const [k, at] of Object.entries(b.dms || {})) if (at && at !== a.dms?.[k]) say(member(k).name, "Sent you a message.", `#/dm/${k}`);
+  if (PREF.nChannels) for (const [p, at] of Object.entries(b.projects || {})) if (at !== a.projects?.[p] && a.projects?.[p]) say(`#${p}`, "New activity.", `#/p/${p}`);
+}
+
+// ---------- entry points ----------
+{
+  const btn = $("#settings-btn");
+  if (btn) {
+    btn.append(icon("gear", "ico-18"));
+    btn.setAttribute("aria-label", "Settings");
+    btn.dataset.tip = `Settings (${MOD},)`;
+    btn.addEventListener("click", () => (location.hash = "#/settings"));
+  }
+}
+if (SETTINGS_HASH.test(location.hash)) queueMicrotask(() => !$("#app").hidden && settingsRoute());

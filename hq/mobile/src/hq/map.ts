@@ -24,6 +24,7 @@ export type ApiState = {
   activity: { all: string | null; projects: Record<string, string>; dms: Record<string, string | null>; commands: string | null };
   links: { from: string; to: string; n: number; last: string; kind: string }[];
   commands: { manager: { state: 'busy' | 'idle' | 'down'; since: string | null } } | null;
+  voice?: { speak: string; dictation: string };
 };
 export type ApiFile = { file?: string; name: string; type?: string; size?: number };
 export type FeedItem = { id?: string; at: string; from: string; to?: string | string[] | null; kind: 'wake' | 'msg' | 'post' | 'system'; project: string | null; text: string; files?: ApiFile[]; live?: boolean };
@@ -263,6 +264,7 @@ export function buildWorld(meta: ApiMeta, st: ApiState, server: string, prev: Wo
     lead,
     links: st.links.map((l) => ({ from: who(l.from), to: who(l.to), n: l.n })),
     bridge: st.bridge,
+    voice: st.voice ?? { speak: 'device', dictation: 'device' },
   };
 }
 

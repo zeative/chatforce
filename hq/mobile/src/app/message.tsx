@@ -5,7 +5,8 @@ import type { SFSymbol } from 'expo-symbols';
 import { Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 
 import { Icon, T, tap } from '@/components/ui';
-import { useStore } from '@/store';
+import { speakCloud } from '@/hq/settings';
+import { failed, useStore } from '@/store';
 import { C } from '@/theme';
 
 // The same message on the web: its conversation's address plus its id.
@@ -24,6 +25,14 @@ export default function MessageSheet() {
   const link = linkOf(world.server, thread, m.id);
   const closed = world.live && world.channels[thread]?.kind === 'project' && world.channels[thread].status !== 'active';
   const done = () => router.back();
+  // With ElevenLabs or OpenAI picked in HQ Settings → Voice, the author speaks in their own voice.
+  const speakIt = () => {
+    if (!world.live || world.voice.speak === 'device') return Speech.speak(m.text);
+    speakCloud(m.text, m.author, `${thread}:${m.id}`).catch((e) => {
+      failed(e);
+      Speech.speak(m.text);
+    });
+  };
 
   const items: { icon: SFSymbol; label: string; run: () => void; red?: boolean }[] = [
     ...(closed ? [] : [{ icon: 'arrowshape.turn.up.left' as const, label: 'Reply', run: () => { setReply(thread, m.id); done(); } }]),
@@ -32,7 +41,7 @@ export default function MessageSheet() {
     { icon: pinned ? 'pin.slash' : 'pin', label: pinned ? 'Unpin Message' : 'Pin Message', run: () => { if (pinned) unpin(thread, m.id); else pin(thread, m); done(); } },
     { icon: 'envelope.badge', label: 'Mark Unread', run: () => { markUnread(thread); done(); } },
     { icon: 'link', label: 'Copy Message Link', run: () => { Clipboard.setStringAsync(link); done(); } },
-    { icon: 'speaker.wave.2', label: 'Speak Message', run: () => { Speech.speak(m.text); done(); } },
+    { icon: 'speaker.wave.2', label: 'Speak Message', run: () => { speakIt(); done(); } },
     { icon: 'number', label: 'Copy Message ID', run: () => { Clipboard.setStringAsync(m.id); done(); } },
   ];
   return (

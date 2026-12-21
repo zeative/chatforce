@@ -33,7 +33,8 @@ It writes to two places only:
   - a message in `#commands` (see below)
 
   `files` is `[{ "file": "<uuid>.<ext>", "name": "Report.pdf" }, …]`; the files themselves are already in `outbox/att/` when the message is written, and `text` may be empty when there are files. An image's extension comes from its bytes, anything else keeps its own; HQ serves an attachment inline only if it is an image, sound or video, and otherwise as a download under the name it was sent with. The bridge moves the files where HQ serves them and gives the agent their paths.
-- `/state`: HQ's own small state, today only `avatars.json`. Compose gives it its own `hq_state` volume.
+  - a change made in Settings (see below): `outbox/settings/<id>.json`, `{ "id", "op", "args", "at" }`, mode 600
+- `/state`: HQ's own small state: `avatars.json`, `settings.json` (HQ's own settings) and `auth.json` (the password once it is changed in Settings, and one session per signed-in device). Compose gives it its own `hq_state` volume.
 
 ### Channel messages
 
@@ -105,18 +106,27 @@ For development:
 DATA_DIR=/path/to/agent/home OUTBOX_DIR=/tmp/outbox STATE_DIR=/tmp/hq-state HQ_PASSWORD=dev HQ_INSECURE_COOKIE=1 bun server.mjs
 ```
 
-## Settings
+## The Settings page
+
+The gear next to your name (or `Ctrl/⌘ ,`) opens Settings as a popup over HQ, laid out like Discord's: sections on the left, the page on the right, `Esc` or a click outside to close. On iPhone it is the gear on the You tab. The server describes every section as data (`GET /api/settings`, see `settings.mjs`) and the web page (`public/settings.js`) and the iPhone app (`mobile/src/components/settings.tsx`) each draw it.
+
+- **HQ's own settings** (company name, the Speak Message and voice typing engines, the password, signed-in devices) are saved in `STATE_DIR` and apply at once.
+- **The agents' settings** (secrets, Claude accounts and their order, models, run limits, the emergency brake, the meeting-room voice, background services) are written to `outbox/settings/`. The agent server's `tools/hq-settings.mjs` (pm2 `settings`) checks each against its own allowlist, applies it, and answers in `agents/_settings.json`: a summary with no secret value, which also feeds the status pages. HQ lists secret names only and never sends a value to a page.
+- **Speak Message and voice typing** can use ElevenLabs or OpenAI. HQ's server calls them with the agents' key (`ELEVENLABS_API_KEY`, `OPENAI_API_KEY`), so the key never reaches the browser or the phone. Each agent speaks in their meeting-room voice.
+- Appearance, Chat, Notifications and Keybindings belong to each browser and are kept in its local storage.
+
+## Configuration
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `HQ_PASSWORD` | (required) | The login password. While it is empty, every API call is refused. |
+| `HQ_PASSWORD` | (required) | The login password, until it is changed in Settings. While it is empty and never changed, every API call is refused. |
 | `HQ_BRAND` | `Chatforce` | Name on the login screen and the tab |
 | `HQ_COMPANY` | `config.json` company | Name at the top of the sidebar |
 | `HQ_OWNER` | `config.json` owner title | What the owner is called in the interface |
 | `HQ_INSECURE_COOKIE` | empty | Set to `1` only when HQ is served over plain http |
 | `DATA_DIR` | `/data` | The agents' home folder |
 | `OUTBOX_DIR` | `/outbox` | Where chat messages are written |
-| `STATE_DIR` | `/state` | HQ's own state (custom avatars). Must be writable by uid 1000 |
+| `STATE_DIR` | `/state` | HQ's own state (avatars, settings, sessions). Must be writable by uid 1000 |
 | `PORT` | `3000` | Port to listen on |
 | `AGENT_VOLUME` | (compose only) | Name of the agent container's home volume |
 | `OUTBOX_SUBPATH` | `hq-outbox` | (compose only) Outbox folder inside that volume |

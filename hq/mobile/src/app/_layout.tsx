@@ -50,6 +50,7 @@ export default function RootLayout() {
               <Stack.Screen name="pins/[id]" options={{ ...sheet, sheetAllowedDetents: [0.6, 0.92] }} />
               <Stack.Screen name="jump" options={{ presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: C.surface } }} />
               <Stack.Screen name="avatar" options={{ presentation: 'modal', headerTransparent: false, headerStyle: { backgroundColor: C.surface }, title: 'Edit avatar', contentStyle: { backgroundColor: C.surface } }} />
+              <Stack.Screen name="settings" options={{ presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: C.base } }} />
               <Stack.Screen name="viewer" options={{ presentation: 'fullScreenModal', headerShown: false, animation: 'fade', contentStyle: { backgroundColor: '#000' } }} />
             </Stack>
           </ThemeProvider>

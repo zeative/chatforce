@@ -23,8 +23,11 @@ export default function You() {
   return (
     <ScrollView style={{ flex: 1, backgroundColor: C.base }} contentInsetAdjustmentBehavior="never" contentContainerStyle={{ paddingBottom: insets.bottom + 90 }}>
       <View style={[st.banner, { height: insets.top + 74, backgroundColor: me.color }]}>
-        <Pressable style={[st.pencil, { top: insets.top + 12 }]} onPress={() => { tap(); router.push('/avatar'); }} accessibilityLabel="Edit avatar">
+        <Pressable style={[st.pencil, { top: insets.top + 12, right: 60 }]} onPress={() => { tap(); router.push('/avatar'); }} accessibilityLabel="Edit avatar">
           <Icon name="pencil" size={16} color="#fff" weight="semibold" />
+        </Pressable>
+        <Pressable style={[st.pencil, { top: insets.top + 12 }]} onPress={() => { tap(); router.push('/settings'); }} accessibilityLabel="Settings">
+          <Icon name="gearshape.fill" size={17} color="#fff" />
         </Pressable>
       </View>
       <View style={{ paddingHorizontal: 16, marginTop: -44 }}>
@@ -36,6 +39,17 @@ export default function You() {
           <Icon name="crown.fill" size={15} color="#f0b232" />
         </View>
         <T size={15} lh={20} color={C.muted}>{`Owner · ${company}`}</T>
+      </View>
+
+      <View style={[st.group, { marginTop: 24 }]}>
+        <Pressable style={({ pressed }) => [st.item, pressed && { backgroundColor: 'rgba(255,255,255,0.05)' }]} onPress={() => { tap(); router.push('/settings'); }}>
+          <Icon name="gearshape" size={18} color={C.icon} />
+          <View style={{ flex: 1 }}>
+            <T size={16} lh={21} color={C.text}>HQ Settings</T>
+            <T size={13} lh={17} color={C.muted}>{'Providers, models, secrets, voices, servers'}</T>
+          </View>
+          <Icon name="chevron.right" size={12} color={C.dim} weight="semibold" />
+        </Pressable>
       </View>
 
       <Head>Show me when</Head>

@@ -1,6 +1,6 @@
 FROM oven/bun:1-alpine
 WORKDIR /app
-COPY server.mjs ./
+COPY server.mjs settings.mjs ./
 COPY public ./public
 # /state keeps HQ's own small state (custom avatars). A new volume mounted there starts with this owner.
 RUN mkdir -p /state && chown 1000:1000 /state

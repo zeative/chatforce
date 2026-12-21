@@ -142,6 +142,8 @@ const store = {
     } catch {}
   },
 };
+// What this browser prefers (Settings → Appearance, Chat, Notifications), kept in localStorage. settings.js applies it.
+const PREF = { accent: "orange", text: "default", compact: false, motion: true, h24: true, enterSends: true, notify: false, ...store.get("cf.prefs.v1", {}) };
 const collapsed = new Set(store.get("cf.collapsed.v1", []));
 const isOwner = (key) => key === "owner" || key === "founder";
 // Avatar backgrounds: bright and evenly spread, so teammates are told apart at a glance.
@@ -195,7 +197,7 @@ function initSeen() {
 const projectUnread = (slug) => isUnread(feedKey(slug), act().projects?.[slug]);
 
 // ---------- formatting (the browser's own time zone) ----------
-const fmtTime = (d) => new Intl.DateTimeFormat(L.locale, { hour: "2-digit", minute: "2-digit" }).format(d);
+const fmtTime = (d) => new Intl.DateTimeFormat(L.locale, { hour: "2-digit", minute: "2-digit", hourCycle: PREF.h24 === false ? "h12" : "h23" }).format(d);
 const dayKey = (d) => new Intl.DateTimeFormat("en-CA").format(d);
 const isToday = (d) => dayKey(d) === dayKey(new Date());
 const isYesterday = (d) => dayKey(d) === dayKey(new Date(Date.now() - 86_400_000));
@@ -459,6 +461,7 @@ function parseRoute() {
     const view = p[2] === "tasks" ? "board" : p[2] || "chat";
     return { server: p[1], view, a: p[3], b: p[4], m: view === "chat" ? p[3] : undefined };
   }
+  if (p[0] === "settings") return S.route || { server: "hq", view: "activity" }; // settings.js draws it over the current view
   if (p[0] === "team") return { server: "dm", view: "team", mode: p[1] === "list" ? "list" : "graph" };
   if (p[0] === "commands") return { server: "hq", view: "commands", m: p[1] };
   if (p[0] === "dm") return { server: "dm", view: p[1] ? "dm" : "team", a: p[1], m: p[2] };
@@ -479,6 +482,10 @@ function href(server, view, a, b) {
 }
 const runHref = (server, x) => href(server === "dm" ? "hq" : server, "run", x.agent, x.file);
 window.addEventListener("hashchange", () => {
+  // Settings is a layer over the current view: opening it, or closing it back to where you were, changes nothing below.
+  if (/^#\/settings/.test(location.hash)) return;
+  if (S.backFromSettings && S.backFromSettings === location.hash) return void (S.backFromSettings = null);
+  S.backFromSettings = null;
   S.route = parseRoute();
   S.jumpTo = S.route.m || null;
   closePins();
@@ -991,7 +998,7 @@ $("#jump").addEventListener("mousedown", (e) => e.target === e.currentTarget && 
 $("#jump-btn").addEventListener("click", (e) => openJump("", e.currentTarget));
 $("#jump-mobile").addEventListener("click", (e) => openJump("", e.currentTarget));
 document.addEventListener("keydown", (e) => {
-  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k" && !$("#app").hidden) {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k" && !$("#app").hidden && !document.body.classList.contains("set-on")) {
     e.preventDefault();
     J.open ? closeJump() : openJump();
   }
@@ -2108,7 +2115,7 @@ function graphRoot() {
   );
   // Escape lets go of the selection wherever focus is, unless a menu, popout or dialog is open to close first.
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || !G.sel || !R.isConnected || document.querySelector("#ctx:not([hidden]), #popout:not([hidden]), #modal:not([hidden]), .viewer:not([hidden])")) return;
+    if (e.key !== "Escape" || !G.sel || !R.isConnected || document.querySelector("#ctx:not([hidden]), #popout:not([hidden]), #modal:not([hidden]), .viewer:not([hidden]), #settings:not([hidden])")) return;
     const back = G.nodes.get(G.sel);
     selectNode(null);
     back?.focus({ preventScroll: true });
@@ -2585,12 +2592,15 @@ function composer(opts) {
         delete S.reply[COMP.key];
         return paintReply();
       }
-      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      // Settings → Chat: Enter sends (Shift+Enter is a new line), or Ctrl/Cmd+Enter sends and Enter is a new line.
+      const sends = PREF.enterSends === false ? e.key === "Enter" && (e.ctrlKey || e.metaKey) : e.key === "Enter" && !e.shiftKey;
+      if (sends && !e.isComposing) {
         e.preventDefault();
         send();
       }
     });
-    const form = el("form", { class: "composer with-attach", onsubmit: (e) => (e.preventDefault(), send()) }, plus, ta, btn);
+    const mic = typeof dictateButton === "function" ? dictateButton(ta, autosize) : null;
+    const form = el("form", { class: "composer with-attach", onsubmit: (e) => (e.preventDefault(), send()) }, plus, ta, mic, btn);
     Object.assign(COMP, { key: opts.key, ta, btn, plus, rbar, tray, node: el("div", { class: "composer-wrap" }, picker?.box, rbar, tray, form, pick) });
     ta.value = COMP.drafts.get(opts.key) ?? "";
     paintTray();
@@ -3087,9 +3097,11 @@ async function loadState() {
   const before = runsCache.v;
   await loadRuns();
   if (!j.same) {
+    const prev = S.st;
     S.stV = j.v;
     S.st = j.data;
     initSeen();
+    if (typeof hqStateChanged === "function") hqStateChanged(prev, S.st);
   }
   if (!j.same || before !== runsCache.v) {
     renderAll();
@@ -3714,7 +3726,7 @@ function messageItems(d) {
     d.sid ? { label: pinned ? L.act.unpin : L.act.pin, icon: pinned ? "pinOff" : "pin", run: () => togglePin(d) } : null,
     !own && sk && d.at ? { label: L.act.markUnread, icon: "messageDot", run: () => markUnread(sk, d.at) } : null,
     d.sid ? { label: L.act.copyMessageLink, icon: "link", run: () => copyText(absUrl(msgHref(d.conv, d.sid)), L.act.copiedLink) } : null,
-    d.text && SPEAK.ok ? { label: speaking ? L.act.stopSpeaking : L.act.speak, icon: speaking ? "volumeX" : "volume", run: () => speak(d) } : null,
+    d.text && (SPEAK.ok || cloudVoice()) ? { label: speaking ? L.act.stopSpeaking : L.act.speak, icon: speaking ? "volumeX" : "volume", run: () => speak(d) } : null,
     SEP,
     d.sid ? { label: L.act.copyMessageId, icon: "idCard", run: () => copyText(d.sid, L.act.copiedId) } : null,
   ];
@@ -4040,9 +4052,37 @@ function draftTo(ck, text, h) {
 
 // Speak Message reads it aloud with the browser's own voice. Agents often write in the owner's language; a handful
 // of common words tells Indonesian from the browser's default.
-const SPEAK = { ok: "speechSynthesis" in window, key: null, on: (d) => SPEAK.ok && speechSynthesis.speaking && SPEAK.key === (d.sid ?? d.text) };
+// With ElevenLabs or OpenAI picked in Settings → Voice, HQ's server makes the sound in the author's own voice instead.
+const SPEAK = { ok: "speechSynthesis" in window, key: null, on: (d) => (CLOUD.key != null && CLOUD.key === (d.sid ?? d.text)) || (SPEAK.ok && speechSynthesis.speaking && SPEAK.key === (d.sid ?? d.text)) };
+const CLOUD = { audio: null, key: null };
+const cloudVoice = () => !!S.st?.voice?.speak && S.st.voice.speak !== "device";
+async function speakCloud(d) {
+  const key = d.sid ?? d.text;
+  const was = CLOUD.key === key;
+  CLOUD.audio?.pause();
+  if (SPEAK.ok) speechSynthesis.cancel();
+  CLOUD.key = null;
+  if (was) return;
+  CLOUD.key = key;
+  try {
+    const r = await fetch("/api/speak", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: d.text, who: isOwner(d.key) ? "owner" : d.key }) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || tr(L.serverReplied, { status: r.status }));
+    const url = URL.createObjectURL(await r.blob());
+    if (CLOUD.key !== key) return URL.revokeObjectURL(url);
+    const a = (CLOUD.audio = new Audio(url));
+    a.onended = a.onerror = () => {
+      URL.revokeObjectURL(url);
+      if (CLOUD.key === key) CLOUD.key = null;
+    };
+    await a.play();
+  } catch (err) {
+    if (CLOUD.key === key) CLOUD.key = null;
+    toast(err.message, "x");
+  }
+}
 const ID_WORDS = new Set("yang dan di ini itu saya sudah untuk tidak ada dengan kamu bisa akan ke dari juga lagi aja udah gak nggak belum karena sedang kami".split(" "));
 function speak(d) {
+  if (cloudVoice()) return speakCloud(d);
   const was = SPEAK.on(d);
   speechSynthesis.cancel();
   if (was) return (SPEAK.key = null);
@@ -4368,6 +4408,7 @@ async function start() {
   }
   renderAll();
   tick();
+  if (typeof settingsRoute === "function") settingsRoute();
 }
 fetch("/api/meta")
   .then((r) => r.json())

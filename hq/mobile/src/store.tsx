@@ -93,6 +93,7 @@ function blank(): World {
     lead: null,
     links: [],
     bridge: null,
+    voice: { speak: 'device', dictation: 'device' },
   };
 }
 

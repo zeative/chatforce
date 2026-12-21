@@ -287,6 +287,8 @@ export type World = {
   links: { from: PersonId; to: PersonId; n: number }[];
   // Messages still waiting for the chat bridge to pick them up.
   bridge: { ok: boolean; pending?: number; reason?: string | null } | null;
+  // Settings → Voice on HQ: who makes the sound for Speak Message ("device" is the phone's own voice).
+  voice: { speak: string; dictation: string };
 };
 
 const demoLinks: World['links'] = [
@@ -307,4 +309,5 @@ export const demo: World = {
   lead: 'ceo',
   links: demoLinks,
   bridge: { ok: true },
+  voice: { speak: 'device', dictation: 'device' },
 };

@@ -15,6 +15,7 @@
 import { readFileSync, statSync, readdirSync, openSync, readSync, closeSync, writeFileSync, renameSync, unlinkSync, existsSync, mkdirSync, chmodSync } from "node:fs";
 import { join, extname } from "node:path";
 import { createHmac, timingSafeEqual, randomUUID } from "node:crypto";
+import { settingsModule, authModule } from "./settings.mjs";
 
 const DATA = process.env.DATA_DIR || "/data";
 const OUTBOX = process.env.OUTBOX_DIR || "/outbox";
@@ -144,14 +145,15 @@ const RUNFILE = /^[0-9TZ-]+__[a-z0-9-]+\.jsonl$/;
 const teamFile = () => TEAM.find((f) => existsSync(f)) ?? TEAM[0];
 
 // ---------- data ----------
+let settings = null; // settings.mjs, set up once the helpers below exist
 function meta() {
   const c = readJSON(CONFIG) || {};
   const brand = process.env.HQ_BRAND || "Chatforce";
   return {
     brand,
     lang: "en",
-    company: process.env.HQ_COMPANY || c.company || brand,
-    owner: process.env.HQ_OWNER || c.owner?.title || "Owner",
+    company: settings?.overrides().company || process.env.HQ_COMPANY || c.company || brand,
+    owner: settings?.overrides().owner || process.env.HQ_OWNER || c.owner?.title || "Owner",
   };
 }
 
@@ -684,16 +686,10 @@ function bridgeStatus() {
 }
 
 // ---------- auth ----------
-const sessKey = () => createHmac("sha256", PASSWORD).update("chatforce-hq-session-v1").digest();
-const sign = (exp) => createHmac("sha256", sessKey()).update(`owner.${exp}`).digest("hex");
-function validSession(req) {
-  if (!PASSWORD) return false;
-  const m = (req.headers.get("cookie") || "").match(/(?:^|;\s*)hq_session=(\d+)\.([a-f0-9]{64})/);
-  if (!m || Number(m[1]) < Date.now()) return false;
-  const a = Buffer.from(m[2], "hex");
-  const b = Buffer.from(sign(m[1]), "hex");
-  return a.length === b.length && timingSafeEqual(a, b);
-}
+// Password and sessions live in settings.mjs: HQ_PASSWORD until the password is changed in Settings, one session per
+// signed-in device so each can be listed and signed out.
+const auth = authModule({ STATE, PASSWORD, SESSION_DAYS, SECURE, createHmac });
+const validSession = (req) => !!auth.valid(req);
 const fails = new Map();
 let globalFails = [];
 const WINDOW = 15 * 60_000;
@@ -704,7 +700,6 @@ function loginBlocked(ip) {
   fails.set(ip, f);
   return f.length >= 5 || globalFails.length >= 30;
 }
-const eqPass = (x) => timingSafeEqual(createHmac("sha256", "cmp").update(String(x)).digest(), createHmac("sha256", "cmp").update(PASSWORD).digest());
 
 // ---------- http ----------
 const HEADERS = {
@@ -713,7 +708,7 @@ const HEADERS = {
   "Referrer-Policy": "same-origin",
   "X-Frame-Options": "DENY",
   "Content-Security-Policy":
-    "default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self'; script-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
 };
 const json = (data, status = 200, extra = {}) =>
   new Response(JSON.stringify(data), { status, headers: { ...HEADERS, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...extra } });
@@ -875,20 +870,26 @@ async function api(req, url) {
 
   if (path === "/api/meta" && req.method === "GET") return json(meta());
   if (path === "/api/login" && req.method === "POST") {
-    if (!PASSWORD) return json({ error: MSG.noPassword }, 503);
+    if (!auth.enabled()) return json({ error: MSG.noPassword }, 503);
     if (loginBlocked(ip)) return json({ error: MSG.tooMany }, 429);
     const body = await req.json().catch(() => ({}));
-    if (!eqPass(body?.password ?? "")) {
+    if (!auth.check(body?.password ?? "")) {
       fails.get(ip).push(Date.now());
       globalFails.push(Date.now());
       return json({ error: MSG.wrong }, 401);
     }
     fails.delete(ip);
-    const exp = Date.now() + SESSION_DAYS * 86_400_000;
-    return json({ ok: true }, 200, { "Set-Cookie": `hq_session=${exp}.${sign(exp)}; HttpOnly;${SECURE} SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}` });
+    return json({ ok: true }, 200, { "Set-Cookie": auth.start(req, ip) });
   }
-  if (path === "/api/logout" && req.method === "POST") return json({ ok: true }, 200, { "Set-Cookie": `hq_session=; HttpOnly;${SECURE} SameSite=Lax; Path=/; Max-Age=0` });
-  if (!validSession(req)) return json({ error: PASSWORD ? MSG.login : MSG.noPassword, login: !!PASSWORD }, 401);
+  if (path === "/api/logout" && req.method === "POST") {
+    auth.end(req);
+    return json({ ok: true }, 200, { "Set-Cookie": `hq_session=; HttpOnly;${SECURE} SameSite=Lax; Path=/; Max-Age=0` });
+  }
+  if (!validSession(req)) return json({ error: auth.enabled() ? MSG.login : MSG.noPassword, login: auth.enabled() }, 401);
+  if (path.startsWith("/api/settings") || path === "/api/speak" || path === "/api/transcribe") {
+    const r = await settings.handle(req, url, sameOrigin);
+    if (r) return r;
+  }
 
   if (path === "/api/state" && req.method === "GET") {
     const chats = members()
@@ -896,10 +897,10 @@ async function api(req, url) {
       .map((x) => stamp(chatFile(x.key)));
     // Each running agent's log is part of the version, so the live step under their name follows the work.
     const logs = running().map((x) => (x.file && RUNFILE.test(x.file) && SLUG.test(x.agent) ? stamp(runPath(x.agent, x.file)) : ""));
-    const v = Bun.hash([stamp(teamFile()), stamp(CONFIG), stamp(AVATARS), stamp(MARKS), stamp(RUNNING), stamp(PROJECTS), stamp(OUTBOX), stamp(EDGES), stamp(CHANNEL), stamp(COMMANDS), ...chats, ...logs, ...listDir(PROJECTS).map((s) => stamp(join(PROJECTS, s, "project.json")))].join("|")).toString(36);
+    const v = Bun.hash([stamp(teamFile()), stamp(CONFIG), stamp(join(STATE, "settings.json")), stamp(AVATARS), stamp(MARKS), stamp(RUNNING), stamp(PROJECTS), stamp(OUTBOX), stamp(EDGES), stamp(CHANNEL), stamp(COMMANDS), ...chats, ...logs, ...listDir(PROJECTS).map((s) => stamp(join(PROJECTS, s, "project.json")))].join("|")).toString(36);
     return versioned(req, v, () => {
       const cmd = commands();
-      return { members: members(), lead: lead(), avatars: avatars(), marks: marks(), running: running(true), projects: projects(), bridge: bridgeStatus(), activity: activity(), links: links(), commands: cmd ? { manager: cmd.manager } : null };
+      return { members: members(), lead: lead(), avatars: avatars(), marks: marks(), running: running(true), projects: projects(), bridge: bridgeStatus(), activity: activity(), links: links(), commands: cmd ? { manager: cmd.manager } : null, voice: settings.engines() };
     });
   }
   if (path === "/api/feed" && req.method === "GET") {
@@ -1060,6 +1061,8 @@ async function api(req, url) {
   }
   return json({ error: MSG.notFound }, 404);
 }
+
+settings = settingsModule({ DATA, OUTBOX, STATE, json, members, projects, meta, auth, bridgeStatus });
 
 Bun.serve({
   port: PORT,
