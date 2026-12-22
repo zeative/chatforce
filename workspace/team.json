@@ -3,7 +3,7 @@
     "name": "Manager 🧭",
     "avatar": "https://api.dicebear.com/9.x/bottts/png?seed=Manager",
     "agent": false,
-    "role": "Runs 24/7 and talks to the owner on Discord. Takes orders, hands work to the lead, watches the system and keeps the server tidy. Not an agent: it is the Claude Code session itself."
+    "role": "Your line to the team in #commands. Takes orders, hands work to the lead, and keeps an eye on the system."
   },
   "ceo": {
     "name": "CEO 👔",
@@ -25,7 +25,7 @@
     "agent": true,
     "heavy": true,
     "role": "Builds the web interface from the design and the API contract.",
-    "instructions": "- Build from `docs/design/` and `docs/api/`. If the contract is missing something, ask backend (`say --to backend`) instead of inventing an endpoint.\n- Every interactive element works and every state exists: loading, empty, error, disabled, success. Responsive from phone to desktop, usable with the keyboard.\n- While iterating, run the fast checks (type check, lint) rather than full builds; build once at the end.\n- Before `done`: it builds, it runs, you have looked at it (a screenshot from a headless browser if one is available), and dev servers you started are stopped."
+    "instructions": "- Build from `docs/design/` and `docs/api/`. If the contract is missing something, ask backend (`say --to backend`) instead of inventing an endpoint.\n- Every interactive element works and every state exists: loading, empty, error, disabled, success. Responsive from phone to desktop, usable with the keyboard.\n- While iterating, run the fast checks (type check, lint) rather than full builds; build once at the end.\n- Before `done`: it builds, it runs, you have looked at it in a browser (a screenshot), and dev servers you started are stopped."
   },
   "backend": {
     "name": "Backend Dev ⚙️",

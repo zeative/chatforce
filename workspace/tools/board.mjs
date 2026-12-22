@@ -2,7 +2,7 @@
 // board.mjs — projects and task boards. One product = one project:
 //   ~/projects/<slug>/               git repo + project CLAUDE.md + docs/
 //   ~/projects/<slug>/project.json   metadata and tasks (the board's source of truth)
-//   a Discord channel #<slug> in the projects category, with one pinned board message that is kept up to date
+//   a channel #<slug> in HQ; with Discord connected also there, with one pinned board message that is kept up to date
 //
 // The daemon (tools/agent.mjs) reads project.json: a "todo" task whose dependencies are all "done" is handed
 // to its owner right away, in parallel, so nobody has to pass work along by chat.
@@ -18,32 +18,39 @@
 //   deps <slug> <id> <id1,id2>                          make a task wait for others (starts when they are done)
 //   unblock <slug> <id> "<answer or decision>"          the task runs again
 //   reopen <slug> <id> "<reason>"                       reopen a finished task (a bug found by QA, say)
+//   assign <slug> <id> <owner>                          give a task to someone else
 //   close <slug> "<summary>"                            the project is finished
 
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { TOOLS, PROJECTS, config, team, parseArgs, die } from "./lib.mjs";
+import { TOOLS, PROJECTS, config, team, parseArgs, die, usage, readJson, discord as discordOn } from "./lib.mjs";
 
 export { PROJECTS };
 const DISCORD = join(TOOLS, "discord.mjs");
 const projFile = (slug) => join(PROJECTS, slug, "project.json");
 
+// Agents can edit project.json by hand, so what comes back always has the shape the rest counts on: the folder is the
+// slug, a task is an object, and its title, note and lists are what they should be. Anything else in there is kept.
+const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+const text = (v) => (typeof v === "string" ? v : v === undefined || v === null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v));
+const items = (v) => (Array.isArray(v) ? v : []);
 export function loadProject(slug) {
-  if (!existsSync(projFile(slug))) return null;
-  try {
-    return JSON.parse(readFileSync(projFile(slug), "utf8"));
-  } catch {
-    return null;
-  }
+  if (typeof slug !== "string" || !/^[A-Za-z0-9][\w.-]*$/.test(slug)) return null;
+  const p = readJson(projFile(slug), null);
+  if (!isObj(p) || typeof p.slug !== "string") return null; // other tools have a file of this name too
+  const tasks = items(p.tasks).filter((t) => isObj(t) && ["string", "number"].includes(typeof t.id));
+  return {
+    ...p, slug, name: text(p.name) || slug, channel: text(p.channel) || null, boardMessage: text(p.boardMessage) || null,
+    tasks: tasks.map((t) => ({ ...t, owner: text(t.owner), title: text(t.title) || "(untitled)", desc: text(t.desc), note: text(t.note), deps: items(t.deps), files: items(t.files).map(text) })),
+  };
 }
 
 export function listProjects() {
   if (!existsSync(PROJECTS)) return [];
   return readdirSync(PROJECTS)
-    .filter((d) => existsSync(projFile(d)))
     .map(loadProject)
-    .filter((p) => p?.slug && Array.isArray(p.tasks));
+    .filter(Boolean);
 }
 
 // Change project.json atomically: several agents may update the same board at once.
@@ -75,7 +82,9 @@ export const depsDone = (p, t) => t.deps.every((d) => p.tasks.find((x) => x.id =
 
 // ---------- Discord ----------
 
+// Runs tools/discord.mjs. Without Discord, "say" there writes to HQ's channels instead, and the rest has nothing to do.
 function discord(args, asAgent) {
+  if (!discordOn() && args[0] !== "say") return "";
   const env = { ...process.env };
   if (asAgent) env.CF_AGENT = asAgent;
   else delete env.CF_AGENT;
@@ -94,7 +103,7 @@ function shortNote(note) {
 }
 
 function announce(p, who, text) {
-  if (p.channel) discord(["say", who, text, "--channel", p.channel], who);
+  discord(["say", who, text, "--channel", p.channel ?? p.slug], who);
 }
 
 export function renderBoard(p) {
@@ -143,7 +152,7 @@ function cmdNew(slug, name, brief) {
     join(dir, "CLAUDE.md"),
     `# ${name}
 
-${cfg.company} project \`${slug}\`. Discord channel: ${channel ?? "-"}.
+${cfg.company} project \`${slug}\`. Channel: ${channel ?? slug}.
 Task board: \`bun ${join(TOOLS, "board.mjs")} show ${slug}\`
 
 ## Layout
@@ -175,7 +184,7 @@ Task board: \`bun ${join(TOOLS, "board.mjs")} show ${slug}\`
       discord(["pin", channel, id]);
     }
   }
-  console.log(`OK: project ${slug} created · folder ${dir} · channel ${channel ?? "(not created)"}`);
+  console.log(`OK: project ${slug} created · folder ${dir} · channel ${channel ?? slug}`);
 }
 
 function addTasks(slug, items, by) {
@@ -186,7 +195,7 @@ function addTasks(slug, items, by) {
     const res = [];
     for (const it of items) {
       if (!members[it.owner]?.agent) throw new Error(`Owner "${it.owner}" is not an agent (see team.json).`);
-      const id = (p.tasks.at(-1)?.id ?? 0) + 1;
+      const id = Math.max(0, ...p.tasks.map((t) => Number(t.id) || 0)) + 1;
       const deps = (it.deps ?? []).map(Number);
       for (const d of deps) if (!p.tasks.find((t) => t.id === d)) throw new Error(`Dependency #${d} does not exist.`);
       p.tasks.push({ id, owner: it.owner, title: it.title, desc: it.desc ?? "", deps, status: "todo", note: "", files: [], by, updated: new Date().toISOString() });
@@ -267,7 +276,7 @@ if (import.meta.main) {
         kind: "agent",
         fromKey: t.owner,
         from: team()[t.owner]?.name ?? t.owner,
-        channel: p.channel,
+        channel: p.channel ?? slug,
         project: slug,
         content: `Task #${t.id} "${t.title}" (${t.owner}) is blocked: ${note}\nHelp resolve it, then run: bun ${join(TOOLS, "board.mjs")} unblock ${slug} ${t.id} "<answer or decision>"`,
       });
@@ -279,9 +288,9 @@ if (import.meta.main) {
       let t;
       updateProject(slug, (p) => {
         t = p.tasks.find((x) => x.id === Number(id));
-        if (!t) die(`Task #${id} does not exist.`);
+        if (!t) throw new Error(`Task #${id} does not exist.`);
         const missing = ids.filter((d) => !p.tasks.some((x) => x.id === d));
-        if (missing.length) die(`Unknown dependencies: ${missing.map((d) => `#${d}`).join(", ")}`);
+        if (missing.length) throw new Error(`Unknown dependencies: ${missing.map((d) => `#${d}`).join(", ")}`);
         t.deps = ids;
         if (t.status === "blocked") t.status = "todo";
       });
@@ -294,6 +303,20 @@ if (import.meta.main) {
       const t = setStatus(slug, id, "todo", `${cmd === "reopen" ? "Reopened" : "Answer"} from ${me}: ${note}`, { nudged: false });
       announce(p, me, `↩️ **#${t.id} ${t.title}** ${cmd === "reopen" ? "reopened" : "continues"}: ${note}`);
       console.log(`OK: #${id} is back in ${t.owner}'s queue.`);
+    } else if (cmd === "assign") {
+      need(loadProject(slug));
+      const [id, owner] = rest;
+      if (!id || !owner) die("Usage: assign <slug> <id> <owner>");
+      if (!team()[owner]?.agent) die(`"${owner}" is not an agent (see team.json).`);
+      let t;
+      updateProject(slug, (x) => {
+        t = x.tasks.find((y) => y.id === Number(id));
+        if (!t) throw new Error(`Task #${id} does not exist.`);
+        if (t.status === "doing" || t.status === "done") throw new Error(`Task #${id} is ${t.status}; it stays with ${t.owner}.`);
+        Object.assign(t, { owner, nudged: false, updated: new Date().toISOString() });
+      });
+      refreshBoard(slug);
+      console.log(`OK: #${id} now belongs to ${owner} (status ${t.status}).`);
     } else if (cmd === "close") {
       const p = need(loadProject(slug));
       updateProject(slug, (x) => (x.status = "closed"));
@@ -303,7 +326,7 @@ if (import.meta.main) {
         discord(["say", me, `🏁 **${p.name}** is finished: ${rest[0]}`, "--channel", config().channels.reports], me);
       }
       console.log(`OK: project ${slug} closed.`);
-    } else console.log(readFileSync(new URL(import.meta.url), "utf8").split("\n").slice(9, 21).join("\n"));
+    } else console.log(usage(import.meta.url));
   } catch (e) {
     die(`FAILED: ${e.message}`);
   }

@@ -4,30 +4,22 @@
 //
 // The bot token is read from ~/.claude/channels/discord/.env (the same file the official Discord plugin uses),
 // the server ID from workspace/.env (DISCORD_GUILD_ID). Channels can be given by ID or by name.
+//
+// Discord is optional. Without it, "say" and "read" work on HQ's channels instead, with the same arguments, so agents
+// and the other tools never have to know; the commands that arrange a server say that Discord is off.
 
 import { readFileSync, existsSync, writeFileSync, renameSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
-import { WORKSPACE, AGENTS, team, parseArgs, die } from "./lib.mjs";
+import { join, basename } from "node:path";
+import { AGENTS, CHANNEL_LOG, COMMAND_FILES, HQ_FILES, team, config, nameOf, readJson, parseArgs, die, discord, hqPlace, sayInHq, keepAttachment, channelPost } from "./lib.mjs";
 
-const API = "https://discord.com/api/v10";
+const API = process.env.CF_DISCORD_API || "https://discord.com/api/v10";
 const VIEW_CHANNEL = "1024";
 const TYPES = { text: 0, voice: 2, category: 4, announcement: 5, stage: 13, forum: 15 };
 const TYPE_NAME = Object.fromEntries(Object.entries(TYPES).map(([k, v]) => [v, k]));
 const WEBHOOK_NAME = "Chatforce";
 
-function loadEnv(path) {
-  if (!existsSync(path)) return;
-  for (const line of readFileSync(path, "utf8").split("\n")) {
-    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
-    if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/^["']|["']$/g, "");
-  }
-}
-loadEnv(join(homedir(), ".claude/channels/discord/.env"));
-loadEnv(join(WORKSPACE, ".env"));
-
-const TOKEN = process.env.DISCORD_BOT_TOKEN;
-const GUILD = process.env.DISCORD_GUILD_ID;
+const { token: TOKEN, guild: GUILD } = discord() ?? {};
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const USAGE = `Usage: bun tools/discord.mjs <command> [arguments]
@@ -46,7 +38,7 @@ const USAGE = `Usage: bun tools/discord.mjs <command> [arguments]
   remove-role <userId> <roleId>
   apply <layout.json> [--dry-run]         Apply a layout (only adds, never deletes)
   sync-access                             Open every channel to the paired owner accounts
-  say <member> <text> [--channel <channel>] [--file <path>] [--reply <msgId|channelId/msgId>] [--to <key,key>]
+  say <member> <text> [--channel <channel>] [--file <path>]... [--reply <msgId|channelId/msgId>] [--to <key,key>]
                                           Post as a team member (webhook), default channel: reports
   edit-say <member> <channel> <msgId> <text>   Edit a webhook message (project boards)
   read <channel> [--limit 20] [--after <msgId>]  Read messages, including other members' posts
@@ -105,7 +97,7 @@ async function resolveChannel(ref, { category = false } = {}) {
     c.types[ch.id] = ch.type;
   }
   saveCache(c);
-  if (!c.names[key]) die(`${category ? "Category" : "Channel"} "${ref}" not found. Run "list" to see what exists.`);
+  if (!c.names[key]) throw new Error(`${category ? "category" : "channel"} "${ref}" not found, "list" shows what exists`);
   return c.names[key];
 }
 async function channelType(id) {
@@ -308,19 +300,49 @@ async function channelWebhook(channelId) {
   return api("POST", `/channels/${channelId}/webhooks`, { name: WEBHOOK_NAME }, "webhook for team members");
 }
 
+const projects = async () => (await import("./board.mjs")).listProjects();
+const attach = (paths, dir) => paths.map((p) => keepAttachment(p, dir) ?? die(`File ${p} can't be attached (missing, empty, or over 25 MB).`));
+
 // HQ shows each project's channel as well: what is said in a project's Discord channel is copied to its HQ channel.
-async function mirrorToHq(key, channelId, content, file) {
+async function mirrorToHq(key, channelId, content, paths) {
   try {
     const { listProjects } = await import("./board.mjs");
     const project = listProjects().find((p) => p.channel === channelId)?.slug;
     if (!project) return;
-    const { channelPost, keepAttachment } = await import("./lib.mjs");
-    const att = typeof file === "string" ? keepAttachment(file) : null;
-    channelPost({ from: key, project, text: content.slice(0, 4000), ...(att ?? {}) });
+    const files = paths.map((p) => keepAttachment(p)).filter(Boolean);
+    channelPost({ from: key, project, text: content.slice(0, 4000), ...(files.length ? { files } : {}) });
   } catch {}
 }
 
-async function cmdSay(pos, flags) {
+// Without Discord (or when Discord doesn't take the message): the same message, in HQ.
+async function sayHq(key, channel, content, paths) {
+  const all = await projects();
+  const place = all.find((p) => p.channel === channel)?.slug ?? channel;
+  const list = all.map((p) => p.slug);
+  return sayInHq(key, place, content, list, attach(paths, hqPlace(place, list).commands ? COMMAND_FILES : HQ_FILES));
+}
+
+// --to <key,key>: queue the message so the daemon (tools/agent.mjs) wakes those agents.
+async function wake(flags, { key, content, channel, messageId }) {
+  if (typeof flags.to !== "string") return;
+  const all = team();
+  const { enqueue, newTask } = await import("./agent.mjs");
+  const { listProjects } = await import("./board.mjs");
+  // Without CF_PROJECT (the Manager, say), a message in a project channel still belongs to that project.
+  const project = process.env.CF_PROJECT || listProjects().find((p) => p.channel === channel || p.slug === channel)?.slug;
+  const task = project ? undefined : process.env.CF_TASK || newTask(`from ${all[key].name}: ${content}`);
+  const kind = process.env.CF_AGENT ? "agent" : "manager";
+  for (const target of flags.to.split(",").map((t) => t.trim()).filter(Boolean)) {
+    if (!all[target]?.agent || target === key) {
+      console.log(`(skipping --to ${target}: not another agent)`);
+      continue;
+    }
+    enqueue({ target, kind, fromKey: key, from: all[key].name, channel, messageId, content, task, project });
+    console.log(`→ ${all[target].name} will be woken (${project ? `project ${project}` : `task ${task}`})`);
+  }
+}
+
+async function cmdSay(pos, flags, many) {
   const [key, ...textParts] = pos;
   const content = textParts.join(" ");
   if (!key || !content) die(USAGE);
@@ -328,14 +350,34 @@ async function cmdSay(pos, flags) {
   const member = all[key];
   if (!member) die(`Member "${key}" does not exist. Run "members" to see the list.`);
   if (process.env.CF_AGENT && process.env.CF_AGENT !== key) die(`You are ${process.env.CF_AGENT}; you can't post as ${key}.`);
-  const { config } = await import("./lib.mjs");
-  const channelId = await resolveChannel(typeof flags.channel === "string" ? flags.channel : (member.channel ?? config().channels.reports));
+  const paths = (many.file ?? []).filter((f) => typeof f === "string").slice(0, 10);
+  for (const f of paths) if (!existsSync(f)) die(`File ${f} not found.`);
+  const channel = String(typeof flags.channel === "string" ? flags.channel : (member.channel ?? config().channels.reports)).replace(/^#/, "");
+  if (!TOKEN) {
+    console.log(`OK: ${member.name} posted in ${await sayHq(key, channel, content, paths)}`);
+    return wake(flags, { key, content, channel });
+  }
+  let channelId, sent;
+  try {
+    ({ channelId, sent } = await sayOnDiscord(member, channel, content, flags, paths));
+  } catch (e) {
+    // The message still reaches the owner and the team in HQ, and an agent isn't left retrying.
+    console.log(`OK: ${member.name} posted in ${await sayHq(key, channel, content, paths)} (Discord didn't take it: ${e.message})`);
+    return wake(flags, { key, content, channel });
+  }
+  console.log(`OK: ${member.name} posted in ${channelId} (message ${sent.id})${sent.channel_id && sent.channel_id !== channelId ? ` (thread ${sent.channel_id})` : ""}`);
+  if (!flags["no-hq"]) await mirrorToHq(key, channelId, content, paths);
+  await wake(flags, { key, content, channel: channelId, messageId: sent.id });
+}
+
+async function sayOnDiscord(member, channel, content, flags, paths) {
+  const channelId = await resolveChannel(channel);
 
   // Webhooks can't use Discord's native reply, so quote the original message and link to it.
   let header = "";
   if (typeof flags.reply === "string") {
     const [replyChannel, replyId] = flags.reply.includes("/") ? flags.reply.split("/") : [channelId, flags.reply];
-    const orig = await api("GET", `/channels/${replyChannel}/messages/${replyId}`);
+    const orig = await api("GET", `/channels/${replyChannel}/messages/${replyId}`).catch(() => ({})); // a wrong ID only loses the quote
     const who = orig.author?.global_name ?? orig.author?.username ?? "?";
     const body = (orig.content ?? "").split("\n").filter((l) => !l.startsWith("↪️") && !l.startsWith("> ")).join(" ").trim();
     const snippet = (body || "(attachment)").replace(/\s+/g, " ");
@@ -354,51 +396,59 @@ async function cmdSay(pos, flags) {
     payload.thread_name = (typeof flags["thread-name"] === "string" ? flags["thread-name"] : first.replace(/[*_`#>]/g, "").trim()).slice(0, 100);
   }
   let sent;
-  if (typeof flags.file === "string") {
-    if (!existsSync(flags.file)) die(`File ${flags.file} not found.`);
+  if (paths.length) {
     const form = new FormData();
     form.append("payload_json", JSON.stringify(payload));
-    form.append("files[0]", new Blob([readFileSync(flags.file)]), flags.file.split("/").pop());
+    paths.forEach((f, i) => form.append(`files[${i}]`, new Blob([readFileSync(f)]), basename(f)));
     const res = await fetch(`${API}/webhooks/${hook.id}/${hook.token}?wait=true${query}`, { method: "POST", body: form });
-    if (!res.ok) die(`FAILED to send the file: Discord API ${res.status}`);
+    if (!res.ok) throw new Error(`the file was refused, Discord API ${res.status}`);
     sent = await res.json();
   } else sent = await api("POST", `/webhooks/${hook.id}/${hook.token}?wait=true${query}`, payload);
-  console.log(`OK: ${member.name} posted in ${channelId} (message ${sent.id})${sent.channel_id && sent.channel_id !== channelId ? ` (thread ${sent.channel_id})` : ""}`);
-  if (!flags["no-hq"]) await mirrorToHq(key, channelId, content, flags.file);
+  return { channelId, sent };
+}
 
-  // --to <key,key>: queue the message so the daemon (tools/agent.mjs) wakes those agents.
-  if (typeof flags.to === "string") {
-    const { enqueue, newTask } = await import("./agent.mjs");
-    // Without CF_PROJECT (the Manager, say), a message in a project channel still belongs to that project.
-    let project = process.env.CF_PROJECT || undefined;
-    if (!project) {
-      const { listProjects } = await import("./board.mjs");
-      project = listProjects().find((p) => p.channel === channelId)?.slug;
-    }
-    const task = project ? undefined : process.env.CF_TASK || newTask(`from ${member.name}: ${content}`);
-    const kind = process.env.CF_AGENT ? "agent" : "manager";
-    for (const target of flags.to.split(",").map((t) => t.trim()).filter(Boolean)) {
-      if (!all[target]?.agent || target === key) {
-        console.log(`(skipping --to ${target}: not another agent)`);
-        continue;
+// The last messages of an HQ channel, for "read" without Discord.
+async function readHq(channel, limit) {
+  const at = hqPlace(channel, (await projects()).map((p) => p.slug));
+  let list;
+  if (at.commands) list = readJson(join(AGENTS, "_commands.json"), { messages: [] }).messages;
+  else {
+    const lines = existsSync(CHANNEL_LOG) ? readFileSync(CHANNEL_LOG, "utf8").trim().split("\n") : [];
+    list = lines.map((l) => {
+      try {
+        return JSON.parse(l);
+      } catch {
+        return {};
       }
-      enqueue({ target, kind, fromKey: key, from: member.name, channel: channelId, messageId: sent.id, content, task, project });
-      console.log(`→ ${all[target].name} will be woken (${project ? `project ${project}` : `task ${task}`})`);
-    }
+    });
+    list = list.filter((m) => (m.project ?? null) === at.project && typeof m.text === "string" && m.delta === undefined);
+  }
+  for (const m of list.slice(-limit)) {
+    const who = m.from === "owner" ? "[owner]" : "[not the owner]";
+    const att = m.files?.length ? ` [+${m.files.length} file(s): ${m.files.map((f) => join(at.commands ? COMMAND_FILES : HQ_FILES, f.file ?? "")).join(" ")}]` : "";
+    console.log(`[${String(m.at).slice(0, 16).replace("T", " ")}] ${who} ${nameOf(m.from)}: ${indent(m.text)}${att}`);
   }
 }
 
-// Read messages, including webhook and bot posts (the official plugin drops those).
+// A message can have any text and its writer any name, so who counts as the owner is said first on each line, and the
+// further lines of a message are indented: nothing in a message can look like a line of its own.
+const indent = (text) => String(text).replace(/\r?\n|[\u2028\u2029\u0085\u000b\u000c\r]/g, "\n    ");
+// Read messages, including webhook and bot posts (the official plugin drops those). The owner's are the ones from an
+// account the Manager is paired with, and what they wrote in HQ (known by its ID, never by its name).
 async function cmdRead(pos, flags) {
   const [ref] = pos;
   if (!ref) die("Usage: read <channel> [--limit 20] [--after <msgId>]");
   const limit = Math.min(Number(flags.limit) || 20, 100);
+  if (!TOKEN) return readHq(ref, limit);
   const after = typeof flags.after === "string" ? `&after=${flags.after}` : "";
   const msgs = await api("GET", `/channels/${await resolveChannel(ref)}/messages?limit=${limit}${after}`);
+  const paired = new Set(readJson(join(homedir(), ".claude/channels/discord/access.json"), {}).allowFrom ?? []);
+  const sent = readJson(join(AGENTS, "_commands-state.json"), {}).sent ?? {};
   for (const m of msgs.reverse()) {
+    const mark = (m.webhook_id ? Object.hasOwn(sent, m.id) : !m.author?.bot && paired.has(m.author?.id)) ? "[owner]" : "[not the owner]";
     const who = m.webhook_id || m.author?.bot ? (m.author?.username ?? "?") : `${m.author?.global_name ?? m.author?.username} (@${m.author?.username})`;
     const att = m.attachments?.length ? ` [+${m.attachments.length} attachment(s): ${m.attachments.map((a) => a.url).join(" ")}]` : "";
-    console.log(`[${m.timestamp.slice(0, 16).replace("T", " ")}] ${who} (id ${m.id}): ${m.content}${att}`);
+    console.log(`[${m.timestamp.slice(0, 16).replace("T", " ")}] ${mark} ${indent(who)} (id ${m.id}): ${indent(m.content)}${att}`);
   }
 }
 
@@ -434,7 +484,7 @@ if (!cmd || cmd === "help" || cmd === "--help") {
   console.log(USAGE);
   process.exit(0);
 }
-const { pos, flags } = parseArgs(rest);
+const { pos, flags, many } = parseArgs(rest);
 const commands = {
   check: () => cmdCheck(),
   list: () => cmdList(flags),
@@ -449,22 +499,19 @@ const commands = {
   "remove-role": () => cmdMemberRole(pos, flags, "DELETE"),
   apply: () => cmdApply(pos, flags),
   "sync-access": () => cmdSyncAccess(),
-  say: () => cmdSay(pos, flags),
+  say: () => cmdSay(pos, flags, many),
   "edit-say": () => cmdEditSay(pos, flags),
   read: () => cmdRead(pos, flags),
   pin: () => cmdPin(pos),
   members: async () => {
     for (const [key, m] of Object.entries(members())) console.log(`${key.padEnd(10)} ${m.name}${m.agent ? "" : "  (not an agent)"}`);
   },
-  "channel-id": async () => console.log(await resolveChannel(pos[0] ?? die("Usage: channel-id <name>"))),
+  "channel-id": async () => console.log(await (TOKEN ? resolveChannel : (x) => x)(pos[0] ?? die("Usage: channel-id <name>"))),
   "set-avatar": () => cmdSetAvatar(pos),
 };
 
 // Agents may only speak and read; arranging the server is the Manager's job.
 if (process.env.CF_AGENT && !["say", "read", "members", "channel-id"].includes(cmd)) die(`Agent ${process.env.CF_AGENT} may not run "${cmd}".`);
 if (!commands[cmd]) die(`Unknown command "${cmd}".\n\n${USAGE}`);
-if (cmd !== "members") {
-  if (!TOKEN) die("DISCORD_BOT_TOKEN not found. Set it as an environment variable or run /discord:configure in Claude Code.");
-  if (!GUILD) die("DISCORD_GUILD_ID is not set in workspace/.env.");
-}
+if (!TOKEN && !["say", "read", "members", "channel-id"].includes(cmd)) die("Discord is off. Connect it in HQ: Settings, Discord & GitHub.");
 commands[cmd]().catch((e) => die(`FAILED: ${e.message}`));

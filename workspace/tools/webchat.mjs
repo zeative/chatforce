@@ -2,9 +2,11 @@
 // webchat.mjs — the chat bridge between the HQ web app and the agents.
 //
 // The HQ app has no access to the agents. It only drops messages into an outbox, ~/hq-outbox/<anything>.json:
-//   { chatId, to, text, at }                        a direct message to one agent
-//   { type: "channel", project, to?, text, at }     a message in a channel: a project's (project = its slug) or
-//                                                   #team-activity (project = null); to = the agents it @mentions
+//   { chatId, to, text, files?, at }                       a direct message to one agent
+//   { type: "channel", project, to?, text, files?, at }    a message in a channel: a project's (project = its slug) or
+//                                                          #team-activity (project = null); to = the agents it @mentions
+//   { type: "commands", text, reply?, files?, at }         a message to the Manager in #commands (see commands.mjs)
+// files = [{ file, name }], already waiting in ~/hq-outbox/att/. (~/hq-outbox/settings/ belongs to settings.mjs.)
 // This bridge validates each message, records it where HQ reads it, and answers it:
 //   - a direct message goes to ~/agents/<to>/chat/<chatId>.jsonl
 //   - a channel message goes to ~/agents/_channel.jsonl (see channelPost in lib.mjs); it is for the agents it
@@ -14,15 +16,18 @@
 //      of seconds, streamed in chunk by chunk.
 //   2. When the message needs real work, the fast reply ends with a marker and the message is queued for the full
 //      agent. A direct message's run is mirrored into the chat. The agent answers with:
-//        bun tools/webchat.mjs reply <chatId> "text"            in a direct message
-//        bun tools/webchat.mjs post <slug|team> "text"          in a channel (--file <path> attaches a file)
-//      (the agent's key comes from CF_AGENT)
+//        bun tools/webchat.mjs reply <chatId> "text"                     in a direct message
+//        bun tools/webchat.mjs post <slug|team|commands> "text"          in a channel
+//      (--file <path> attaches a file, up to 10 times; the agent's key comes from CF_AGENT)
 //
-// Usage: bun tools/webchat.mjs loop | reply <chatId> "<text>" | post <slug|team> "<text>" [--file <path>]
+// Usage:
+//   bun tools/webchat.mjs loop
+//   bun tools/webchat.mjs reply <chatId> "<text>" [--file <path>]...
+//   bun tools/webchat.mjs post <slug|team|commands> "<text>" [--file <path>]...
 
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, unlinkSync, appendFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { HOME, TOOLS, AGENTS, OUTBOX, CHANNEL_LOG, config, team, readJson, parseArgs, die, channelPost, keepAttachment } from "./lib.mjs";
+import { HOME, TOOLS, AGENTS, OUTBOX, CHANNEL_LOG, HQ_FILES, COMMAND_FILES, CLAUDE, PATHS, config, team, nameOf, manager, readJson, parseArgs, die, usage, channelPost, commandPost, keepAttachment, takeUploads, filesNote, sayOnce, forgetNotices } from "./lib.mjs";
 
 const LOG = join(AGENTS, "webchat.log");
 const CHAT_ID = /^[a-z0-9][a-z0-9-]{7,63}$/;
@@ -33,7 +38,7 @@ const FAST_CWD = join(HOME, ".cache", "chatforce-fast"); // an empty folder, so 
 const MAX_TEXT = 3900;
 const MAX_MENTIONS = 5;
 
-const log = (...a) => appendFileSync(LOG, `${new Date().toISOString()} ${a.join(" ")}\n`);
+const log = (...a) => appendFileSync(LOG, `${new Date().toISOString()} ${manager().redact(a.join(" "))}\n`);
 const chatFile = (key, chatId) => join(AGENTS, key, "chat", `${chatId}.jsonl`);
 const cap = (t) => (t.length > MAX_TEXT ? `${t.slice(0, MAX_TEXT)}\n… (+${t.length - MAX_TEXT} chars)` : t);
 const channelName = (project) => (project ? `#${project}` : "#team-activity");
@@ -42,16 +47,24 @@ function record(key, chatId, entry) {
   appendFileSync(chatFile(key, chatId), JSON.stringify({ ...entry, at: new Date().toISOString() }) + "\n");
 }
 
-// Mirror the agent's run into a direct message as it happens: text chunks, tool calls and their raw output.
+// Mirror the agent's run into a direct message as it happens: text chunks, tool calls and their raw output. The run's
+// file has no secret values in it (see liveMask in manage.mjs); what is put together here is looked at once more, because
+// it stays in the conversation.
+// Messages sent while a run is still waiting to start are answered by that one run, so they share one mirror.
+const waitingFor = new Set();
 async function followRun(agent, project, chatId, after) {
   const rk = `${agent}@${project || "general"}`;
+  if (waitingFor.has(`${rk} ${chatId}`)) return;
+  waitingFor.add(`${rk} ${chatId}`);
   let live;
-  for (const end = Date.now() + 30 * 60_000; !live && Date.now() < end; await Bun.sleep(500)) {
+  // Long: without a model provider the message waits until one is connected.
+  for (const end = Date.now() + 12 * 3600_000; !live && Date.now() < end; await Bun.sleep(700)) {
     const r = readJson(join(AGENTS, "_running.json"), {})[rk];
     if (r && r.since >= after) live = join(AGENTS, r.live);
   }
-  if (!live) return log("FOLLOW", rk, chatId, "run did not start within 30 min");
-  const put = (e) => record(agent, chatId, { from: agent, ...e });
+  waitingFor.delete(`${rk} ${chatId}`);
+  if (!live) return log("FOLLOW", rk, chatId, "the run never started");
+  const put = (e) => record(agent, chatId, { from: agent, ...e, ...(e.text ? { text: manager().redact(e.text) } : {}) });
   let sid = null;
   let acc = "";
   let n = 0;
@@ -118,23 +131,32 @@ const linesOf = (file) => {
     return [];
   }
 };
-const speaker = (from) => (from === "owner" ? config().owner.title : team()[from]?.name ?? from);
+const said = (o) => typeof o.text === "string" && (o.text || o.files?.length) && o.delta === undefined;
+const spoken = (o) => `${nameOf(o.from)}: ${o.text.slice(0, 600)}${o.files?.length ? ` [${o.files.length} file(s): ${o.files.map((f) => f.name).join(", ")}]` : ""}`;
 function chatTail(key, chatId, n = 8) {
   return linesOf(chatFile(key, chatId))
-    .filter((o) => typeof o.text === "string" && o.text && !o.delta)
+    .filter(said)
     .slice(-n)
-    .map((o) => `${speaker(o.from)}: ${o.text.slice(0, 600)}`)
+    .map(spoken)
     .join("\n");
 }
 function channelTail(project, n = 10) {
   return linesOf(CHANNEL_LOG)
-    .filter((o) => (o.project ?? null) === project && typeof o.text === "string" && o.text && o.delta === undefined)
+    .filter((o) => (o.project ?? null) === project && said(o))
     .slice(-n)
-    .map((o) => `${speaker(o.from)}: ${o.text.slice(0, 600)}`)
+    .map(spoken)
     .join("\n");
 }
 
-function fastPrompt(member, projects, where) {
+// The owner's files: kept for the DM or channel line, named to the fast reply (which can't open them, so the message
+// always goes on to the full agent), and given to the agent with their paths.
+const uploads = (m) => takeUploads(m.files, HQ_FILES, (f, why) => log("FILE skipped", f, why));
+const saved = (files) => (files.length ? { files: files.map(({ file, name, size }) => ({ file, name, size })) } : {});
+const forFast = (text, files) =>
+  files.length ? `${text || "(no text)"}\n\n[${files.length} file(s) attached: ${files.map((f) => f.name).join(", ")}. You can't open them here: say in one sentence that you'll look at them, then end with ${MARK}.]` : text;
+const forAgent = (files, dir) => (files.length ? `\n\nAttached files (${files.length}, open them with Read; it reads images and PDFs too):\n${filesNote(files, dir)}` : "");
+
+function fastPrompt(member, projects, where, more = []) {
   const cfg = config();
   const list = projects
     .filter((x) => x.status === "active")
@@ -144,7 +166,8 @@ function fastPrompt(member, projects, where) {
     })
     .join("\n");
   return [
-    `You are ${member.name} (${member.role}) at ${cfg.company}, replying to the ${cfg.owner.title} ${where} of the HQ web app. It is ${new Date().toUTCString()}.`,
+    `You are ${member.name} (${member.role}) at ${cfg.company}, replying to ${cfg.owner.title} (the owner) ${where}. It is ${new Date().toUTCString()}.`,
+    ...more,
     `Write in ${cfg.language}: friendly, respectful, short (1-3 sentences), no filler.`,
     "Formatting (the chat renders markdown): when you list 3 or more things, write one opening sentence, a blank line, a '- ' list with one short item per line, a blank line, then one closing sentence. No headings, no tables.",
     `Active project boards:\n${list || "- (none)"}`,
@@ -153,20 +176,25 @@ function fastPrompt(member, projects, where) {
   ].join("\n\n");
 }
 
-// Run the light model and stream its chunks through put(). Returns { text, escalate, ok }.
-async function fastReply({ key, text, history, where, id, put }) {
+// Run the light model and stream its chunks through put(). Returns { text, escalate, ok }, or { blocked } with the
+// reason when no provider can answer; `place` is where that reason is shown, once.
+async function fastReply({ key, text, history, where, more, id, put, place }) {
   const { listProjects } = await import("./board.mjs");
   mkdirSync(FAST_CWD, { recursive: true });
-  const member = team()[key];
-  const input = `${history ? `The conversation so far (newest last):\n${history}\n\n` : ""}Newest message from the ${config().owner.title}:\n${text}`;
-  const env = { ...process.env };
-  delete env.CLAUDECODE;
+  const member = team()[key] ?? { name: "Manager", role: "Takes the owner's orders and hands them to the team" };
+  const route = manager().route(config().models.chat);
+  if (!route.ok) {
+    sayOnce(place, route.error);
+    return { text: "", escalate: true, ok: false, blocked: route.error, err: route.error };
+  }
+  const input = `${history ? `The conversation so far (newest last):\n${history}\n\n` : ""}Newest message from ${config().owner.title}:\n${text}`;
+  const env = manager().envFor(route, { ...process.env, PATH: `${process.env.PATH}:${PATHS}` });
   const sysFile = join(FAST_CWD, `${id}.md`);
-  writeFileSync(sysFile, fastPrompt(member, listProjects(), where));
-  const args = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--model", config().models.chat,
+  writeFileSync(sysFile, fastPrompt(member, listProjects(), where, more));
+  const args = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--model", route.model,
     "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--tools", "", "--setting-sources", "",
-    "--no-session-persistence", "--effort", "low", "--system-prompt-file", sysFile];
-  const proc = Bun.spawn(["claude", ...args], { cwd: FAST_CWD, env, stdin: new Blob([input]), stdout: "pipe", stderr: "ignore" });
+    "--no-session-persistence", ...(route.auto ? ["--effort", "low"] : []), "--system-prompt-file", sysFile];
+  const proc = Bun.spawn([CLAUDE, ...args], { cwd: FAST_CWD, env, stdin: new Blob([input]), stdout: "pipe", stderr: "ignore" });
   const timer = setTimeout(() => proc.kill(), FAST_TIMEOUT_MS);
   const stream = `f${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   let full = "";
@@ -219,6 +247,7 @@ async function fastReply({ key, text, history, where, id, put }) {
   flush(true);
   const shown = full.slice(0, sent).trim();
   if (sent) put({ from: key, stream, text: shown.slice(0, 4000) || "…" });
+  if (ok) forgetNotices();
   return { text: shown, escalate: full.includes(MARK) || !ok, ok };
 }
 
@@ -235,17 +264,21 @@ function recipients(m, text) {
 function handleDM(m, text, project) {
   const to = String(m.to ?? "");
   const chatId = String(m.chatId ?? "");
-  if (!team()[to]?.agent) throw new Error(`invalid recipient: ${to}`);
+  if (!Object.hasOwn(team(), to) || !team()[to].agent) throw new Error(`invalid recipient: ${to}`);
   if (!CHAT_ID.test(chatId)) throw new Error("invalid chatId");
-  record(to, chatId, { from: "owner", text });
+  const files = uploads(m);
+  if (!text && !files.length) throw new Error("empty message");
+  const history = chatTail(to, chatId);
+  record(to, chatId, { from: "owner", text, ...saved(files) });
   const t0 = Date.now();
   const owner = config().owner.title;
+  const place = { chat: { key: to, id: chatId } };
   // Not awaited: other messages are served while the model answers.
-  fastReply({ key: to, text, history: chatTail(to, chatId), where: "in a direct message", id: chatId, put: (e) => record(to, chatId, e) })
+  fastReply({ key: to, text: forFast(text, files), history, where: "in a direct message in HQ, the team's web app", id: chatId, put: (e) => record(to, chatId, e), place })
     .catch((e) => ({ text: "", escalate: true, ok: false, err: e.message }))
     .then((r) => {
-      log("FAST", to, chatId, `${Date.now() - t0}ms`, r.ok ? "ok" : `failed ${r.err ?? ""}`, r.escalate ? "→ agent" : "answered");
-      if (!r.escalate) return;
+      log("FAST", to, chatId, `${Date.now() - t0}ms`, r.ok ? "ok" : `failed ${r.err ?? ""}`, r.escalate || files.length ? "→ agent" : "answered");
+      if (!r.escalate && !files.length) return;
       followRun(to, project, chatId, Date.now()).catch((e) => log("FOLLOW failed", chatId, e.message));
       enqueue({
         target: to,
@@ -253,16 +286,17 @@ function handleDM(m, text, project) {
         from: `${owner} (HQ chat)`,
         edge: false, // the conversation is already in the DM; the team feed doesn't need a copy
         project,
+        hq: place,
         content:
-          `Direct message from the ${owner} in the HQ chat (chatId ${chatId}):\n"${text}"\n\n` +
+          `Direct message from ${owner} in HQ (chatId ${chatId}):\n"${text}"${forAgent(files)}\n\n` +
           (r.text
             ? `A quick reply was already shown: "${r.text}". Don't repeat that greeting or confirmation; do the work, then send the result with:\n`
             : "They are waiting for an answer in the chat. Reply briefly with:\n") +
-          `bun ${join(TOOLS, "webchat.mjs")} reply ${chatId} "<your reply>"\n` +
+          `bun ${join(TOOLS, "webchat.mjs")} reply ${chatId} "<your reply>"   (add --file <path> to attach a file)\n` +
           "If it is an order for work, confirm in the chat, then handle it as usual (board, lead).",
       });
     });
-  log("OK", to, chatId, project ?? "-", JSON.stringify(text.slice(0, 120)));
+  log("OK", to, chatId, project ?? "-", JSON.stringify(text.slice(0, 120)), files.length ? `+${files.length} files` : "");
 }
 
 function handleChannel(m, text, active) {
@@ -271,17 +305,19 @@ function handleChannel(m, text, active) {
   const to = recipients(m, text);
   if (!to.length) throw new Error("no agent to answer (set config.json lead)");
   const where = channelName(project);
+  const files = uploads(m);
+  if (!text && !files.length) throw new Error("empty message");
   const history = channelTail(project);
-  channelPost({ from: "owner", project, text, to });
+  channelPost({ from: "owner", project, text, to, ...saved(files) });
   const t0 = Date.now();
   const owner = config().owner.title;
   const id = `ch-${project ?? "team"}-${Date.now().toString(36)}`;
   // The first agent it is for answers quickly; when there is work, every agent it is for is woken.
-  fastReply({ key: to[0], text, history, where: `in the ${where} channel`, id, put: (e) => channelPost({ project, ...e }) })
+  fastReply({ key: to[0], text: forFast(text, files), history, where: `in the ${where} channel of HQ, the team's web app`, id, put: (e) => channelPost({ project, ...e }), place: { project } })
     .catch((e) => ({ text: "", escalate: true, ok: false, err: e.message }))
     .then((r) => {
-      log("FAST", to[0], where, `${Date.now() - t0}ms`, r.ok ? "ok" : `failed ${r.err ?? ""}`, r.escalate ? `→ ${to.join(",")}` : "answered");
-      if (!r.escalate) return;
+      log("FAST", to[0], where, `${Date.now() - t0}ms`, r.ok ? "ok" : `failed ${r.err ?? ""}`, r.escalate || files.length ? `→ ${to.join(",")}` : "answered");
+      if (!r.escalate && !files.length) return;
       for (const target of to) {
         const others = to.filter((k) => k !== target);
         enqueue({
@@ -290,35 +326,80 @@ function handleChannel(m, text, active) {
           from: `${owner} (HQ ${where})`,
           edge: false, // the message is already in the channel
           project: project ?? undefined,
+          hq: { project },
           content:
-            `Message from the ${owner} in the ${where} channel on HQ${others.length ? ` (also for ${others.map((k) => `@${k}`).join(", ")})` : ""}:\n"${text}"\n\n` +
+            `Message from ${owner} in the ${where} channel on HQ${others.length ? ` (also for ${others.map((k) => `@${k}`).join(", ")})` : ""}:\n"${text}"${forAgent(files)}\n\n` +
             (r.text && target === to[0]
               ? `A quick reply was already shown: "${r.text}". Don't repeat that greeting or confirmation; do the work, then post the result with:\n`
               : "They are waiting for an answer in the channel. Reply there with:\n") +
-            `bun ${join(TOOLS, "webchat.mjs")} post ${project ?? "team"} "<your reply>"   (add --file <path> to attach a screenshot)\n` +
-            "Answer in the channel, not on Discord. If it is an order for work, confirm there, then handle it as usual (board, lead).",
+            `bun ${join(TOOLS, "webchat.mjs")} post ${project ?? "team"} "<your reply>"   (add --file <path> to attach a file)\n` +
+            "If it is an order for work, confirm there, then handle it as usual (board, lead).",
         });
       }
     });
-  log("OK", where, to.join(","), JSON.stringify(text.slice(0, 120)));
+  log("OK", where, to.join(","), JSON.stringify(text.slice(0, 120)), files.length ? `+${files.length} files` : "");
+}
+
+// #commands without a Manager session (see commands.mjs): the Manager answers quickly, and hands work to the lead.
+async function answerCommands({ text, files, dir, quote, onText, onDone }) {
+  const cfg = config();
+  const lead = team()[cfg.lead]?.agent ? cfg.lead : null;
+  const place = { commands: true };
+  const t0 = Date.now();
+  const quoted = quote?.text ? `${text}\n\n(In reply to: "${quote.text}")` : text;
+  const r = await fastReply({
+    key: "manager", text: forFast(quoted, files), history: commandHistory(12), place, id: `cmd-${Date.now().toString(36)}`,
+    where: "in #commands, their line to you",
+    more: [`You are the owner's one line to the whole team. You don't do the work yourself: orders go to the lead, ${nameOf(cfg.lead)}, who plans them with the team and reports back here.`],
+    put: (e) => e.delta !== undefined && onText(e.delta),
+  }).catch((e) => ({ text: "", escalate: true, ok: false, err: e.message }));
+  await onDone(r.text);
+  log("FAST", "manager", "#commands", `${Date.now() - t0}ms`, r.ok ? "ok" : `failed ${r.err ?? ""}`, r.escalate || files.length ? `→ ${lead ?? "nobody"}` : "answered");
+  if ((!r.escalate && !files.length) || !lead) return;
+  enqueue({
+    target: lead,
+    kind: "owner",
+    from: `${cfg.owner.title} (owner, in #commands)`,
+    hq: place,
+    content:
+      `Message from ${cfg.owner.title} to the Manager in #commands:\n"${quoted}"${forAgent(files, dir)}\n\n` +
+      (r.text ? `The Manager already answered: "${r.text}". Don't repeat that.` : "Nobody has answered yet.") +
+      ` It may be about any project; if it needs a new one, create it. When you have a result, a question or a short plan, tell them in #commands with:\n` +
+      `bun ${join(TOOLS, "webchat.mjs")} post commands "<your message>"   (add --file <path> to attach a file)`,
+  });
 }
 
 let enqueue;
+let commandHistory = () => "";
 async function loop() {
   ({ enqueue } = await import("./agent.mjs"));
   const { listProjects } = await import("./board.mjs");
+  const { commandsLoop, fromHq, history } = await import("./commands.mjs");
+  commandHistory = history;
   mkdirSync(OUTBOX, { recursive: true });
   log("chat bridge running");
+  commandsLoop({ log, answer: answerCommands }).catch((e) => (log("COMMANDS stopped:", e.stack), process.exit(1))); // the service loop starts it again
+  let commands = Promise.resolve();
   const count = { day: "", n: 0 };
   for (;;) {
-    for (const f of readdirSync(OUTBOX)) {
-      if (!f.endsWith(".json")) continue;
+    // Oldest first: names are random, and messages sent one after another should arrive that way.
+    const ready = readdirSync(OUTBOX)
+      .filter((f) => f.endsWith(".json"))
+      .map((f) => ({ f, t: statSync(join(OUTBOX, f), { throwIfNoEntry: false })?.mtimeMs ?? 0 }))
+      .sort((a, b) => a.t - b.t || (a.f < b.f ? -1 : 1));
+    for (const { f } of ready) {
       const path = join(OUTBOX, f);
       try {
         if (statSync(path).size > 16_384) throw new Error("file too large");
         const m = JSON.parse(readFileSync(path, "utf8"));
         const text = String(m.text ?? "").trim();
-        if (!text || text.length > 2000) throw new Error("empty or too long");
+        if ((!text && !(Array.isArray(m.files) && m.files.length)) || text.length > 2000) throw new Error("empty or too long");
+        // To the Manager. One at a time and in order, without holding up the rest; it doesn't count for the daily limit.
+        if (m.type === "commands") {
+          commands = commands.then(() => fromHq(m)).catch((e) => log("REFUSED", f, e.message));
+          unlinkSync(path);
+          continue;
+        }
         const active = new Set(listProjects().filter((x) => x.status === "active").map((x) => x.slug));
         const day = new Date().toISOString().slice(0, 10);
         if (count.day !== day) Object.assign(count, { day, n: 0 });
@@ -342,35 +423,36 @@ async function loop() {
 }
 
 const [cmd, ...rest] = process.argv.slice(2);
-if (cmd === "reply") {
+if (cmd === "loop") await loop();
+else if (cmd === "reply" || cmd === "post") {
   const key = process.env.CF_AGENT;
-  const [chatId, ...words] = rest;
-  const text = words.join(" ").trim();
-  if (!key || !team()[key]) die("reply is for agents only (CF_AGENT is not set).");
-  if (!CHAT_ID.test(chatId ?? "") || !text) die('Usage: bun tools/webchat.mjs reply <chatId> "<reply>"');
-  if (!existsSync(chatFile(key, chatId))) die(`Chat ${chatId} not found for ${key}.`);
-  record(key, chatId, { from: key, text: text.slice(0, 4000) });
-  console.log(`OK: reply sent to the chat (${chatId}).`);
-} else if (cmd === "post") {
-  const key = process.env.CF_AGENT;
-  const { pos, flags } = parseArgs(rest);
+  if (!key || !team()[key]) die(`${cmd} is for agents only (CF_AGENT is not set).`);
+  const { pos, many } = parseArgs(rest);
   const [where, ...words] = pos;
-  const text = words.join(" ").trim();
-  if (!key || !team()[key]) die("post is for agents only (CF_AGENT is not set).");
-  if (!where || (!text && typeof flags.file !== "string")) die('Usage: bun tools/webchat.mjs post <slug|team> "<text>" [--file <path>]');
-  let project = null;
-  if (where !== "team") {
-    const { listProjects } = await import("./board.mjs");
-    if (!SLUG.test(where) || !listProjects().some((x) => x.slug === where)) die(`Project ${where} not found. Use a project slug, or "team" for #team-activity.`);
-    project = where;
+  const text = words.join(" ").trim().slice(0, 4000);
+  const paths = many.file ?? [];
+  if (!where || (!text && !paths.length) || paths.includes(true)) die(usage(import.meta.url));
+  if (paths.length > 10) die("10 files is the most for one message.");
+  const attach = (dir) => {
+    const files = paths.map((p) => keepAttachment(p, dir) ?? die(`File ${p} can't be attached (missing, empty, or over 25 MB).`));
+    return files.length ? { files } : {};
+  };
+  if (cmd === "reply") {
+    if (!CHAT_ID.test(where)) die(usage(import.meta.url));
+    if (!existsSync(chatFile(key, where))) die(`Chat ${where} not found for ${key}.`);
+    record(key, where, { from: key, text, ...attach(HQ_FILES) });
+    console.log(`OK: reply sent to the chat (${where}).`);
+  } else if (where === "commands") {
+    commandPost({ from: key, text, ...attach(COMMAND_FILES) });
+    console.log("OK: posted in #commands.");
+  } else {
+    let project = null;
+    if (where !== "team") {
+      const { listProjects } = await import("./board.mjs");
+      if (!SLUG.test(where) || !listProjects().some((x) => x.slug === where)) die(`Project ${where} not found. Use a project slug, "team" for #team-activity or "commands" for #commands.`);
+      project = where;
+    }
+    channelPost({ from: key, project, text, ...attach(HQ_FILES) });
+    console.log(`OK: posted in ${channelName(project)}.`);
   }
-  let file = null;
-  if (typeof flags.file === "string") {
-    if (!existsSync(flags.file)) die(`File ${flags.file} not found.`);
-    file = keepAttachment(flags.file);
-    if (!file) die(`File ${flags.file} can't be attached (empty, or over 10 MB).`);
-  }
-  channelPost({ from: key, project, text: text.slice(0, 4000), ...(file ?? {}) });
-  console.log(`OK: posted in ${channelName(project)}.`);
-} else if (cmd === "loop") await loop();
-else die('Usage: bun tools/webchat.mjs loop | reply <chatId> "<text>" | post <slug|team> "<text>" [--file <path>]');
+} else die(usage(import.meta.url));

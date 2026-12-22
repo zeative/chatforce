@@ -1,0 +1,18 @@
+# Added on top of docker-compose.yml by run.sh: a stand-in for a model provider, and limits for the test machine.
+services:
+  chatforce:
+    deploy:
+      resources:
+        limits:
+          cpus: "4"
+          memory: 4G
+  hq:
+    volumes:
+      - ./workspace/test/e2e:/e2e:ro
+      - ./hq/catalog.mjs:/e2e-catalog.mjs:ro
+  provider:
+    image: oven/bun:1-alpine
+    command: bun /e2e/provider.mjs
+    networks: [default, agents] # the agents use it, and drive.mjs asks it what it saw
+    volumes:
+      - ./workspace/test/e2e:/e2e:ro

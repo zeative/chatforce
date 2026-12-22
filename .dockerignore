@@ -2,6 +2,7 @@
 .github
 .env
 workspace/.env
+workspace/test
 hq
 docs
 *.md

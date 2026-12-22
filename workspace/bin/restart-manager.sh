@@ -6,7 +6,7 @@ mkdir -p "$HOME/agents"
 date -u +%Y-%m-%dT%H:%M:%SZ > "$HOME/agents/manager-restart.at"
 setsid nohup bash -c '
   sleep "$1"
-  tmux kill-session -t claude 2>/dev/null || true
-  tmux new-session -d -s claude "$HOME/workspace/bin/run-manager.sh"
+  tmux kill-session -t =claude 2>/dev/null || true
+  "$HOME/workspace/bin/services.sh" up
 ' _ "${1:-5}" > /dev/null 2>&1 &
 echo "The Manager restarts in ${1:-5} seconds."
