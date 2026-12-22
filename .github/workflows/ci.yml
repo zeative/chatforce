@@ -1,0 +1,65 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Syntax and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: JavaScript parses
+        run: |
+          fail=0
+          for f in workspace/tools/*.mjs workspace/test/*.mjs workspace/test/e2e/*.mjs hq/*.mjs hq/public/*.js; do
+            bun build --no-bundle "$f" > /dev/null || { echo "::error file=$f::does not parse"; fail=1; }
+          done
+          exit $fail
+      - name: Shell scripts
+        run: |
+          for f in workspace/bin/*.sh workspace/test/e2e/*.sh docker/*.sh; do bash -n "$f"; done
+          shellcheck -S warning workspace/bin/*.sh workspace/test/e2e/*.sh docker/*.sh
+      - name: Agent tools
+        run: cd workspace && bun test
+      - name: HQ
+        run: cd hq && bun test test
+      - name: Compose files
+        run: docker compose --env-file /dev/null config -q
+
+  mobile:
+    name: Phone app
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: hq/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: hq/mobile/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm run lint
+
+  stack:
+    name: The whole stack, from nothing
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build it, start it without a .env, and drive it
+        run: workspace/test/e2e/run.sh
+        env:
+          NO_REAL_TOOLS: "1"
