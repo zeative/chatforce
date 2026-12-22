@@ -15,13 +15,14 @@ import { join } from "node:path";
 import { randomUUID, scryptSync, randomBytes, timingSafeEqual, createHash } from "node:crypto";
 
 export function settingsModule(ctx) {
-  const { DATA, OUTBOX, STATE, json, members, projects, auth, bridgeStatus } = ctx;
+  const { DATA, OUTBOX, STATE, json, members, projects, meta, auth, bridgeStatus } = ctx;
   const SNAP = join(DATA, "agents", "_settings.json");
   const ACCOUNT = join(DATA, "agents", "claude-account.json");
   const SECRETS = join(DATA, ".config", "zlabs", "secrets.env");
   const VOICE = join(DATA, "workspace", "layouts", "voice.json");
   const PROJECT_MODELS = join(DATA, "agents", "project-models.json");
   const HQSET = join(STATE, "settings.json");
+  const SPACES = join(STATE, "workspaces.json");
   const INBOX = join(OUTBOX, "settings");
   const STARTED = new Date().toISOString();
 
@@ -35,11 +36,69 @@ export function settingsModule(ctx) {
   const snap = () => read(SNAP, null);
   const snapFresh = (s) => !!s && Date.now() - Date.parse(s.at) < 90_000;
   const hq = () => ({ speak: {}, dictation: {}, ...read(HQSET, {}) });
-  function saveHq(v) {
+  function save(file, v) {
     const tmp = join(STATE, `.${randomUUID()}.tmp`);
     writeFileSync(tmp, `${JSON.stringify(v, null, 2)}\n`, { mode: 0o600 });
-    renameSync(tmp, HQSET);
+    renameSync(tmp, file);
   }
+  const saveHq = (v) => save(HQSET, v);
+
+  // ---------- workspaces: named groups of projects ----------
+  // The first one ("main") is the company itself and holds every project that isn't filed elsewhere, so a new project
+  // always has a home. The agents don't know about workspaces; only HQ and the iPhone app show them.
+  const SPACE_COLORS = ["#5b9cf5", "#2fc46b", "#f25ca2", "#9b7bf7", "#f0b232", "#2bb8c4", "#e5534b"];
+  function spaces() {
+    const w = read(SPACES, {}) || {};
+    return { list: Array.isArray(w.list) ? w.list : [], of: w.of && typeof w.of === "object" ? w.of : {} };
+  }
+  const workspaces = () => [{ id: "main", name: meta().company, color: "#ff7a2b" }, ...spaces().list];
+  function workspaceOf() {
+    const { list, of } = spaces();
+    const ids = new Set(list.map((x) => x.id));
+    return (slug) => (ids.has(of[slug]) ? of[slug] : "main");
+  }
+  function saveSpace(a) {
+    const name = String(a.name ?? "").trim().replace(/\s+/g, " ");
+    if (!name || name.length > 40) throw new Error("Give it a name, up to 40 characters.");
+    if (workspaces().some((x) => x.id !== a.id && x.name.toLowerCase() === name.toLowerCase())) throw new Error(`There's already a workspace called ${name}.`);
+    if (a.id === "main") return setHq("company", name), "main";
+    const w = spaces();
+    let x = w.list.find((y) => y.id === a.id);
+    if (a.id && !x) throw new Error("That workspace is gone.");
+    if (!x) {
+      if (w.list.length >= 30) throw new Error("30 workspaces is the most.");
+      const used = new Set(w.list.map((y) => y.color));
+      x = { id: randomUUID().slice(0, 8), color: SPACE_COLORS.find((c) => !used.has(c)) ?? SPACE_COLORS[w.list.length % SPACE_COLORS.length] };
+      w.list.push(x);
+    }
+    x.name = name;
+    if (Array.isArray(a.projects)) {
+      const pick = new Set(a.projects.map(String));
+      for (const p of projects()) {
+        if (pick.has(p.slug)) w.of[p.slug] = x.id;
+        // Closed projects aren't offered in the list, so leaving one out doesn't move it.
+        else if (w.of[p.slug] === x.id && (p.status === "active" || p.status === "paused")) delete w.of[p.slug];
+      }
+    }
+    save(SPACES, w);
+    return x.id;
+  }
+  function deleteSpace(id) {
+    const w = spaces();
+    if (!w.list.some((x) => x.id === id)) throw new Error("That workspace is gone.");
+    save(SPACES, { list: w.list.filter((x) => x.id !== id), of: Object.fromEntries(Object.entries(w.of).filter(([, v]) => v !== id)) });
+  }
+
+  // ---------- real logos: what something is called → its file in public/logos ----------
+  const BRANDS = [
+    ["chatforce", /chatforce/i],
+    ["dokploy", /dokploy/i], ["elevenlabs", /eleven ?labs/i], ["codex", /codex/i], ["openai", /openai|whisper/i], ["claude", /claude/i], ["anthropic", /anthropic/i], ["qwen", /qwen/i],
+    ["alibaba", /alibaba/i], ["cohere", /cohere/i], ["context7", /context7/i], ["kimi", /kimi|moonshot/i], ["github", /github/i], ["vercel", /vercel/i], ["npm", /\bnpm\b/i], ["expo", /\bexpo\b/i],
+    ["cloudflare", /cloudflare/i], ["figma", /figma/i], ["browserless", /browserless/i], ["playwright", /playwright/i], ["penpot", /penpot/i], ["wakatime", /wakatime/i], ["whatsapp", /whatsapp|\bwa\b/i],
+    ["discord", /discord/i], ["revenuecat", /revenuecat/i], ["metabase", /metabase/i], ["hackerone", /hackerone/i], ["resend", /\bresend\b/i], ["qdrant", /qdrant/i], ["plane", /\bplane\b/i],
+    ["mailtrap", /mailtrap/i], ["rustdesk", /rustdesk/i], ["google", /google/i], ["meta", /\bmeta\b/i], ["bun", /^bun$/i], ["node", /^node/i], ["chrome", /chrome/i], ["edge", /\bedge\b/i], ["firefox", /firefox/i], ["safari", /safari/i],
+  ];
+  const brand = (t) => BRANDS.find(([, re]) => re.test(String(t ?? "").replaceAll("_", " ")))?.[0];
 
   // ---------- secrets: names only ----------
   const lineName = (l) => l.match(/^\s*(?:export\s+)?([A-Za-z0-9_]+)=/)?.[1];
@@ -138,9 +197,9 @@ export function settingsModule(ctx) {
             label: "Engine",
             value: speakEngine,
             options: [
-              { value: "device", label: "This device" },
-              { value: "elevenlabs", label: "ElevenLabs", hint: keyNote(hasEleven, "ELEVENLABS_API_KEY"), off: !hasEleven },
-              { value: "openai", label: "OpenAI", hint: keyNote(hasOpenai, "OPENAI_API_KEY"), off: !hasOpenai },
+              { value: "device", label: "This device", icon: "monitor" },
+              { value: "elevenlabs", logo: "elevenlabs", label: "ElevenLabs", hint: keyNote(hasEleven, "ELEVENLABS_API_KEY"), off: !hasEleven },
+              { value: "openai", logo: "openai", label: "OpenAI", hint: keyNote(hasOpenai, "OPENAI_API_KEY"), off: !hasOpenai },
             ],
             op: "hq.set",
             args: { field: "speak.engine" },
@@ -160,9 +219,9 @@ export function settingsModule(ctx) {
             label: "Engine",
             value: h.dictation.engine || "device",
             options: [
-              { value: "device", label: "This device" },
-              { value: "elevenlabs", label: "ElevenLabs Scribe", hint: keyNote(hasEleven, "ELEVENLABS_API_KEY"), off: !hasEleven },
-              { value: "openai", label: "OpenAI", hint: keyNote(hasOpenai, "OPENAI_API_KEY"), off: !hasOpenai },
+              { value: "device", label: "This device", icon: "monitor" },
+              { value: "elevenlabs", logo: "elevenlabs", label: "ElevenLabs Scribe", hint: keyNote(hasEleven, "ELEVENLABS_API_KEY"), off: !hasEleven },
+              { value: "openai", logo: "openai", label: "OpenAI", hint: keyNote(hasOpenai, "OPENAI_API_KEY"), off: !hasOpenai },
             ],
             op: "hq.set",
             args: { field: "dictation.engine" },
@@ -182,7 +241,7 @@ export function settingsModule(ctx) {
           kind: "order",
           id: "sttOrder",
           label: "Transcribe with",
-          items: [...order, ...Object.keys(STT).filter((k) => !order.includes(k))].map((k) => ({ value: k, label: STT[k], on: order.includes(k), hint: names.has(STT_KEY[k]) ? "" : `No ${STT_KEY[k]}` })),
+          items: [...order, ...Object.keys(STT).filter((k) => !order.includes(k))].map((k) => ({ value: k, label: STT[k], logo: k, on: order.includes(k), hint: names.has(STT_KEY[k]) ? "" : `No ${STT_KEY[k]}` })),
           op: "voice.set",
           args: { field: "sttOrder" },
           agents: true,
@@ -194,7 +253,7 @@ export function settingsModule(ctx) {
     cards.push({
       title: "Meeting room",
       rows: [
-        { kind: "select", id: "provider", label: "Voice engine", value: provider, options: [{ value: "elevenlabs", label: "ElevenLabs", hint: keyNote(hasEleven, "ELEVENLABS_API_KEY") }, { value: "openai", label: "OpenAI Realtime", hint: keyNote(hasOpenai, "OPENAI_API_KEY") }], op: "voice.set", args: { field: "provider" }, agents: true },
+        { kind: "select", id: "provider", label: "Voice engine", value: provider, options: [{ value: "elevenlabs", logo: "elevenlabs", label: "ElevenLabs", hint: keyNote(hasEleven, "ELEVENLABS_API_KEY") }, { value: "openai", logo: "openai", label: "OpenAI Realtime", hint: keyNote(hasOpenai, "OPENAI_API_KEY") }], op: "voice.set", args: { field: "provider" }, agents: true },
         provider === "elevenlabs" ? { kind: "select", id: "ttsModel", label: "Voice model", value: v.ttsModel || "eleven_v4", options: [...new Set([v.ttsModel, ...ELEVEN_MODELS].filter(Boolean))].map((x) => ({ value: x, label: x.replace(/^eleven_/, "").replaceAll("_", " ") })), op: "voice.set", args: { field: "ttsModel" }, agents: true } : null,
         provider === "elevenlabs" ? { kind: "number", id: "tempo", label: "Tempo", value: v.tempo ?? 1, min: 0.8, max: 1.6, step: 0.05, unit: "×", def: 1, op: "voice.set", args: { field: "tempo" }, agents: true } : null,
         provider === "openai" ? { kind: "select", id: "openai.ttsModel", label: "Voice model", value: v.openai?.ttsModel || "gpt-4o-mini-tts", options: [...new Set([v.openai?.ttsModel, ...OPENAI_TTS].filter(Boolean))].map((x) => ({ value: x, label: x })), op: "voice.set", args: { field: "openai.ttsModel" }, agents: true } : null,
@@ -245,6 +304,7 @@ export function settingsModule(ctx) {
               kind: "item",
               id: `account.${k}`,
               icon: "user",
+              logo: "claude",
               label: a.labels[k] || `Account ${k}`,
               badge: active ? "In use" : null,
               status: !a.ready[k] ? "off" : hot >= 98 ? "bad" : hot >= 80 ? "warn" : "ok",
@@ -277,6 +337,7 @@ export function settingsModule(ctx) {
         kind: "item",
         id: `key.${key}`,
         icon: "key",
+        logo: brand(name) ?? brand(key),
         label: name,
         status: names.has(key) ? "ok" : "off",
         badge: names.has(key) ? null : "Not set",
@@ -291,8 +352,8 @@ export function settingsModule(ctx) {
       cards.push({
         title: "Command-line tools",
         rows: [
-          { kind: "info", label: "Claude Code", value: s.versions.claude || "Not found", tone: s.versions.claude ? null : "bad", mono: true },
-          { kind: "info", label: "Codex", value: s.versions.codex || "Not installed", mono: !!s.versions.codex },
+          { kind: "info", logo: "claude", label: "Claude Code", value: s.versions.claude || "Not found", tone: s.versions.claude ? null : "bad", mono: true },
+          { kind: "info", logo: "codex", label: "Codex", value: s.versions.codex || "Not installed", mono: !!s.versions.codex },
         ],
       });
     return cards;
@@ -302,7 +363,7 @@ export function settingsModule(ctx) {
     if (!s) return [notConnected()];
     const allowed = s.models || [];
     const rt = { ...s.runtime.defaults, ...s.runtime.set };
-    const opts = (def) => [{ value: "", label: `Default (${modelName(def)})` }, ...allowed.map((m) => ({ value: m, label: modelName(m) }))];
+    const opts = (def) => [{ value: "", label: `Default (${modelName(def)})`, logo: brand(def) }, ...allowed.map((m) => ({ value: m, label: modelName(m), logo: brand(m) }))];
     const team = members().filter((m) => m.agent && !m.merged && !m.gone);
     return [
       {
@@ -355,7 +416,7 @@ export function settingsModule(ctx) {
     return [
       {
         title: "MCP servers",
-        rows: s.tools.mcp.length ? s.tools.mcp.map((m) => ({ kind: "item", icon: "plug", label: m.name, status: m.off ? "off" : "ok", badge: m.off ? "Off" : null })) : [{ kind: "info", label: "None", value: "" }],
+        rows: s.tools.mcp.length ? s.tools.mcp.map((m) => ({ kind: "item", icon: "plug", logo: brand(m.name) ?? "mcp", label: m.name, status: m.off ? "off" : "ok", badge: m.off ? "Off" : null })) : [{ kind: "info", label: "None", value: "" }],
       },
       {
         title: "Skills",
@@ -364,7 +425,7 @@ export function settingsModule(ctx) {
       },
       {
         title: "Browser",
-        rows: ["BROWSERLESS_WS", "BROWSERLESS_TOKEN", "WEBKIT_WS"].filter((k) => secretNames().includes(k)).map((k) => ({ kind: "info", label: k, value: "Set", tone: "ok", mono: true })),
+        rows: ["BROWSERLESS_WS", "BROWSERLESS_TOKEN", "WEBKIT_WS"].filter((k) => secretNames().includes(k)).map((k) => ({ kind: "info", logo: brand(k), label: k, value: "Set", tone: "ok", mono: true })),
       },
       svc.size ? null : null,
     ].filter((c) => c && c.rows.length);
@@ -381,6 +442,7 @@ export function settingsModule(ctx) {
           kind: "item",
           id: `svc.${x.name}`,
           icon: "clock",
+          logo: brand(x.about),
           label: x.name,
           mono: true,
           detail: x.status === "online" ? null : x.status,
@@ -409,7 +471,7 @@ export function settingsModule(ctx) {
         title: "Active projects",
         rows: list.map((p) =>
           allowed.length
-            ? { kind: "select", id: `project.${p.slug}`, icon: "hash", label: p.slug, value: pm[p.slug] || "", options: [{ value: "", label: "Default" }, ...allowed.map((m) => ({ value: m, label: modelName(m) }))], op: "model.project", args: { slug: p.slug }, valueKey: "model", empty: null, agents: true, to: `p/${p.slug}` }
+            ? { kind: "select", id: `project.${p.slug}`, icon: "hash", label: p.slug, value: pm[p.slug] || "", options: [{ value: "", label: "Default" }, ...allowed.map((m) => ({ value: m, label: modelName(m), logo: brand(m) }))], op: "model.project", args: { slug: p.slug }, valueKey: "model", empty: null, agents: true, to: `p/${p.slug}` }
             : { kind: "item", icon: "hash", label: p.slug, to: `p/${p.slug}` },
         ),
       },
@@ -424,7 +486,7 @@ export function settingsModule(ctx) {
       {
         title: "GitHub",
         rows: [
-          { kind: "info", label: "Account", value: s.github.account ? `@${s.github.account}` : "Not signed in", tone: s.github.ok ? "ok" : "bad" },
+          { kind: "info", logo: "github", label: "Account", value: s.github.account ? `@${s.github.account}` : "Not signed in", tone: s.github.ok ? "ok" : "bad" },
           s.github.scopes ? { kind: "info", label: "Access", value: s.github.scopes, mono: true } : null,
           { kind: "info", label: "Command-line tool", value: s.versions?.gh || "Not found", mono: true },
         ].filter(Boolean),
@@ -440,6 +502,7 @@ export function settingsModule(ctx) {
         ].map(([name, key]) => ({
           kind: "item",
           icon: "key",
+          logo: brand(name),
           label: name,
           status: names.has(key) ? "ok" : "off",
           badge: names.has(key) ? null : "Not set",
@@ -474,6 +537,7 @@ export function settingsModule(ctx) {
           return {
             kind: "item",
             icon: "server",
+            logo: "dokploy",
             label: x.name,
             detail: x.ok ? null : x.error || `HTTP ${x.code}`,
             status: x.ok ? (m && m.status !== "online" ? "warn" : "ok") : "bad",
@@ -508,6 +572,7 @@ export function settingsModule(ctx) {
         rows: list.map((x) => ({
           kind: "item",
           icon: /iPhone|iPad|app/i.test(x.device) ? "phone" : "monitor",
+          logo: brand(x.device),
           label: x.device,
           badge: x.id === me ? "This device" : null,
           detail: x.seen && Date.now() - Date.parse(x.seen) < 120_000 ? "Active now" : `Active ${since(x.seen)} ago`,
@@ -543,6 +608,7 @@ export function settingsModule(ctx) {
         rows: list.map((n) => ({
           kind: "item",
           icon: "key",
+          logo: brand(n),
           label: n,
           mono: true,
           actions: [
@@ -622,7 +688,7 @@ export function settingsModule(ctx) {
               ["GitHub CLI", s.versions.gh],
             ]
               .filter(([, v]) => v)
-              .map(([label, value]) => ({ kind: "info", label, value, mono: true })),
+              .map(([label, value]) => ({ kind: "info", logo: brand(label), label, value, mono: true })),
           }
         : null,
       {
@@ -844,6 +910,14 @@ export function settingsModule(ctx) {
         setHq(String(args.field), args.value === "" && args.field !== "company" && args.field !== "owner" ? null : args.value ?? null);
         return json({ ok: true, message: "Saved." });
       }
+      if (op === "workspace.save") {
+        const id = saveSpace(args);
+        return json({ ok: true, id, message: args.id ? "Saved." : "Workspace created." });
+      }
+      if (op === "workspace.delete") {
+        deleteSpace(String(args.id));
+        return json({ ok: true, message: "Workspace deleted." });
+      }
       if (op === "hq.password") {
         const r = auth.changePassword(req, String(args.current ?? ""), String(args.next ?? ""));
         if (r.error) return json({ error: r.error }, 400);
@@ -877,7 +951,7 @@ export function settingsModule(ctx) {
     const h = hq();
     return { speak: h.speak.engine || "device", dictation: h.dictation.engine || "device" };
   };
-  return { handle, overrides, engines };
+  return { handle, overrides, engines, workspaces, workspaceOf };
 }
 
 // ---------- password and sessions, kept in STATE_DIR/auth.json ----------

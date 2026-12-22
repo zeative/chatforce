@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
-import { Avatar, Icon, Row, Shimmer, T, Tag, tap } from '@/components/ui';
+import { Avatar, Icon, Logo, Row, Shimmer, T, Tag, tap } from '@/components/ui';
 import type { PersonId, World } from '@/data';
 import { personOf, useWorld } from '@/store';
 import { C } from '@/theme';
@@ -70,7 +70,7 @@ export default function Profile() {
         {p.owner ? null : (
           <>
             <View style={st.card}>
-              <Fact label="Model" value={p.model ?? '—'} />
+              <Fact label="Model" value={p.model ?? '—'} logo={/opus|sonnet|haiku|fable|claude/i.test(p.model ?? '') ? 'claude' : undefined} />
               <Fact label="Reports to" value={p.parent ? (people[p.parent]?.name ?? '—') : '—'} rule />
             </View>
             {mates.length ? <T w="bold" size={12} lh={16} color={C.muted} style={{ marginTop: 22, marginBottom: 8, letterSpacing: 0.3 }}>WORKS WITH</T> : null}
@@ -90,10 +90,11 @@ export default function Profile() {
   );
 }
 
-function Fact({ label, value, rule }: { label: string; value: string; rule?: boolean }) {
+function Fact({ label, value, rule, logo }: { label: string; value: string; rule?: boolean; logo?: string }) {
   return (
     <View style={[st.fact, rule && st.rule]}>
       <T size={16} lh={21} color={C.muted} style={{ flex: 1 }}>{label}</T>
+      {logo ? <Logo name={logo} size={17} /> : null}
       <T w="medium" size={16} lh={21} color={C.text}>{value}</T>
     </View>
   );

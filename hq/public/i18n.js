@@ -7,6 +7,7 @@ window.I18N = {
     locale: "en-GB",
     login: { title: ({ c }) => `Log in to ${c}`, password: "Password", submit: "Log in", checking: "Checking…", empty: "Enter your password first.", failed: "Couldn't log in." },
     logout: "Log out",
+    ws: { menu: "Switch workspace", add: "New workspace", edit: "Edit workspace", name: "Name", projects: "Projects", create: "Create", save: "Save", remove: "Delete", removeAsk: ({ name }) => `Delete ${name}? Its projects move to your first workspace.`, addProjects: "Add projects", exists: "Give it a name first.", unread: "Unread" },
     openNav: "Open navigation",
     nav: "Navigation",
     profile: "Profile",

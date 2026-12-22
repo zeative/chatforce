@@ -11,9 +11,9 @@ import { C } from '@/theme';
 
 // Every project as one line: how far along it is (the ring), its name, who is on it now, and how many tasks are stuck.
 export default function Overview() {
-  const { channels, projects } = useWorld();
+  const { channels, projects, workspace } = useWorld();
   const [showClosed, setShowClosed] = useState(false);
-  const all = Object.values(channels).filter((c) => c.kind === 'project');
+  const all = Object.values(channels).filter((c) => c.kind === 'project' && (c.ws ?? 'main') === workspace);
   const active = projects.map((id) => channels[id]).filter(Boolean);
   const paused = all.filter((c) => c.status === 'paused');
   const closed = all.filter((c) => c.status === 'closed');

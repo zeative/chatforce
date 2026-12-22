@@ -102,6 +102,7 @@ function openSettings(section) {
 }
 // The popup fades out before it's hidden; opening it again meanwhile cancels that.
 function hideSettings() {
+  closePick(false);
   const box = $("#settings");
   clearTimeout(SET.timer);
   document.body.classList.remove("set-on");
@@ -153,7 +154,7 @@ async function loadSettings(soon) {
       SET.data = j.data;
       settleJobs();
       // Redrawing would throw away what you're typing or close an open list; that update waits for the next poll.
-      const editing = document.activeElement?.closest("#settings .set-body :is(input, textarea, select)");
+      const editing = document.activeElement?.closest("#settings .set-body :is(input, textarea, select)") || PICK.node;
       SET.v = editing ? null : j.v;
       if (settingsOpen() && !editing) paintSettings();
     }
@@ -237,7 +238,8 @@ function dialog(build) {
       }
     });
     back.append(build(done));
-    $("#settings").append(back);
+    // Over Settings when it's open, else over the page (the workspace dialog).
+    (settingsOpen() ? $("#settings") : document.body).append(back);
     (back.querySelector("input, textarea, .btn") || back.querySelector("button"))?.focus();
   });
 }
@@ -515,6 +517,7 @@ function actionButton(a, id, kind = "") {
 
 function lead(r) {
   if (r.avatar) return el("span", { class: "set-lead" }, avatar(r.avatar, 24));
+  if (r.logo) return el("span", { class: `set-lead ico-wrap ${r.status === "off" ? "faint" : ""}` }, logo(r.logo, "ico-18"));
   if (r.icon) return el("span", { class: `set-lead ico-wrap ${r.status ? `tone-${r.status}` : ""}` }, icon(r.icon, "ico-16"));
   return null;
 }
@@ -544,14 +547,8 @@ function row(r, id) {
   switch (r.kind) {
     case "toggle":
       return base(el("button", { class: "set-switch", type: "button", role: "switch", "aria-checked": r.value ? "true" : "false", "aria-label": r.label, disabled: busy || r.off || null, onclick: () => (r.local ? change(!r.value) : r.op ? applySetting(r, { value: !r.value }, id) : null) }, el("i")));
-    case "select": {
-      const sel = el(
-        "select",
-        { class: "set-select", "aria-label": r.label, disabled: busy || r.off || null, onchange: (e) => change(e.target.value === "" && "empty" in r ? r.empty : e.target.value) },
-        r.options.map((o) => el("option", { value: o.value, selected: o.value === (r.value ?? "") || null, disabled: o.off && o.value !== r.value ? true : null }, o.off ? `${o.label} (no key)` : o.label)),
-      );
-      return base(sel);
-    }
+    case "select":
+      return base(pickButton(r.options, r.value ?? "", { label: r.label, id, off: busy || r.off, onPick: (v) => change(v === "" && "empty" in r ? r.empty : v) }));
     case "number": {
       const input = el("input", { class: "set-num", type: "number", min: r.min, max: r.max, step: r.step || 1, value: r.value, "aria-label": r.label, disabled: busy || null });
       const commit = () => {
@@ -575,7 +572,7 @@ function row(r, id) {
     case "info":
       return base(r.value != null && r.value !== "" ? el("span", { class: `set-value ${r.mono ? "mono" : ""} ${r.tone ? `tone-${r.tone}` : ""}` }, r.tone === "ok" || r.tone === "bad" || r.tone === "warn" ? el("i", { class: "set-dot-s" }) : null, r.value) : null);
     case "client":
-      return base(el("span", { class: "set-value" }, `Web · ${browserName()}`));
+      return base(el("span", { class: "set-value" }, browserName() !== "Browser" ? logo(browserName().toLowerCase(), "ico-16") : null, `Web · ${browserName()}`));
     case "meter":
       return el("div", { class: "set-row" }, el("div", { class: "set-texts" }, meterBar(r.label, r.value ?? 0, r.text)));
     case "button":
@@ -610,6 +607,88 @@ const browserName = () => {
   return /Edg\//.test(ua) ? "Edge" : /Chrome\//.test(ua) ? "Chrome" : /Firefox\//.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : "Browser";
 };
 
+// A dropdown that can show logos, which the browser's own <select> can't. The list floats over the popup, so it isn't cut
+// off by it. Arrows, Home, End and typing move through it; more than ten entries get a filter.
+function pickButton(options, value, { label, id, off, onPick }) {
+  const cur = options.find((o) => o.value === value);
+  const face = (o) => (o?.logo ? logo(o.logo, "ico-16") : o?.icon ? icon(o.icon, "ico-16") : null);
+  const btn = el("button", { class: "set-select set-pick", type: "button", "aria-haspopup": "listbox", "aria-expanded": "false", "aria-label": `${label}: ${cur?.label ?? value}`, "data-pick": id, disabled: off || null }, face(cur), el("span", {}, cur?.label ?? value));
+  btn.addEventListener("click", () => (PICK.btn === btn ? closePick() : openPick(btn)));
+  btn.addEventListener("keydown", (e) => ["ArrowDown", "ArrowUp"].includes(e.key) && (e.preventDefault(), openPick(btn)));
+  function openPick() {
+    closePick(false);
+    const list = el("div", { class: "set-pop-list", role: "listbox", "aria-label": label });
+    const draw = (q = "") => {
+      const rows = options.filter((o) => o.label.toLowerCase().includes(q.trim().toLowerCase()));
+      const logos = options.some((o) => o.logo || o.icon);
+      fill(
+        list,
+        rows.map((o) =>
+          el(
+            "button",
+            { class: "set-opt", type: "button", role: "option", tabindex: "-1", "aria-selected": o.value === value ? "true" : "false", disabled: (o.off && o.value !== value) || null, onclick: () => (closePick(), o.value !== value && onPick(o.value)) },
+            logos ? el("span", { class: "set-opt-i" }, face(o)) : null,
+            el("span", { class: "set-opt-l" }, o.label),
+            o.off && o.hint ? el("small", {}, o.hint) : null,
+            o.value === value ? icon("check", "ico-16") : null,
+          ),
+        ),
+        rows.length ? null : el("p", { class: "set-empty" }, "No match."),
+      );
+    };
+    draw();
+    const filter = options.length > 10 ? el("input", { class: "set-pop-q", type: "search", placeholder: "Search", "aria-label": "Search", oninput: (e) => draw(e.target.value) }) : null;
+    const pop = el("div", { class: "set-pop" }, filter, list);
+    PICK.btn = btn;
+    PICK.id = id;
+    PICK.node = pop;
+    btn.setAttribute("aria-expanded", "true");
+    $("#settings").append(pop);
+    const b = btn.getBoundingClientRect();
+    const width = Math.max(b.width, 220);
+    pop.style.minWidth = `${width}px`;
+    const h = pop.offsetHeight, w = pop.offsetWidth;
+    const below = innerHeight - b.bottom - 12;
+    pop.style.left = `${Math.max(8, Math.min(b.right - w, innerWidth - w - 8))}px`;
+    pop.style.top = `${below >= h || below >= b.top ? b.bottom + 4 : Math.max(8, b.top - h - 4)}px`;
+    if (below < h && below >= b.top) pop.style.maxHeight = `${below}px`;
+    const chosen = list.querySelector('[aria-selected="true"]');
+    chosen?.scrollIntoView({ block: "nearest" });
+    (filter || chosen || list.querySelector("button:not(:disabled)"))?.focus({ preventScroll: true });
+    let typed = "", at = 0;
+    pop.addEventListener("keydown", (e) => {
+      const rows = [...list.querySelectorAll("button:not(:disabled)")];
+      const i = rows.indexOf(document.activeElement);
+      const go = (n) => (e.preventDefault(), rows[(n + rows.length) % rows.length]?.focus());
+      if (e.key === "Escape" || e.key === "Tab") (e.preventDefault(), e.stopPropagation(), closePick());
+      else if (e.key === "ArrowDown") go(i + 1);
+      else if (e.key === "ArrowUp") go(i < 0 ? rows.length - 1 : i - 1);
+      else if (e.key === "Home" && i >= 0) go(0);
+      else if (e.key === "End" && i >= 0) go(rows.length - 1);
+      else if (e.key === "Enter" && i < 0) (e.preventDefault(), rows[0]?.click());
+      else if (i >= 0 && e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey) {
+        typed = (Date.now() - at < 700 ? typed : "") + e.key.toLowerCase();
+        at = Date.now();
+        rows.find((x) => x.textContent.toLowerCase().startsWith(typed))?.focus();
+      }
+    });
+  }
+  return btn;
+}
+const PICK = { btn: null, node: null, id: null };
+function closePick(refocus = true) {
+  if (!PICK.node) return;
+  PICK.node.remove();
+  const id = PICK.id;
+  PICK.btn = PICK.node = null;
+  document.querySelectorAll(".set-pick").forEach((b) => b.setAttribute("aria-expanded", "false"));
+  // The row may have been redrawn while the list was open; its button keeps the same id.
+  if (refocus) document.querySelector(`.set-pick[data-pick="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+}
+document.addEventListener("pointerdown", (e) => PICK.node && !e.target.closest(".set-pop, .set-pick") && closePick(false), true);
+document.addEventListener("scroll", (e) => PICK.node && !PICK.node.contains(e.target) && closePick(false), true);
+window.addEventListener("resize", () => closePick(false));
+
 // An ordered list with a switch per entry: accounts, transcribers.
 function orderRow(r, id, busy) {
   const items = r.items.slice();
@@ -639,7 +718,7 @@ function orderRow(r, id, busy) {
           "li",
           { class: x.on ? "" : "off" },
           el("span", { class: "set-order-n" }, x.on ? String(items.slice(0, i + 1).filter((y) => y.on).length) : "–"),
-          el("span", { class: "set-order-l" }, x.label, x.hint ? el("small", {}, x.hint) : null),
+          el("span", { class: "set-order-l" }, x.logo ? logo(x.logo, "ico-16") : null, x.label, x.hint ? el("small", {}, x.hint) : null),
           el("button", { class: "icon-btn", type: "button", "aria-label": `Move ${x.label} up`, disabled: busy || i === 0 || null, onclick: () => move(i, -1) }, icon("up", "ico-16")),
           el("button", { class: "icon-btn", type: "button", "aria-label": `Move ${x.label} down`, disabled: busy || i === items.length - 1 || null, onclick: () => move(i, 1) }, icon("down", "ico-16")),
           el("button", { class: "set-switch sm", type: "button", role: "switch", "aria-checked": x.on ? "true" : "false", "aria-label": `Use ${x.label}`, disabled: busy || null, onclick: () => flip(i) }, el("i")),
@@ -666,12 +745,7 @@ function voiceRow(r, id, busy) {
     options = (SET.voices || []).map((v) => ({ value: v.id, label: v.about ? `${v.name} (${v.about})` : v.name }));
   }
   if (r.value && !options.some((o) => o.value === r.value)) options = [{ value: r.value, label: r.hint || r.value }, ...options];
-  const sel = el(
-    "select",
-    { class: "set-select", "aria-label": `${r.label}'s voice`, disabled: busy || (!r.options && SET.voicesLoading) || null, onchange: (e) => applySetting(r, { value: e.target.value || null }, id) },
-    el("option", { value: "" }, "None"),
-    options.map((o) => el("option", { value: o.value, selected: o.value === r.value || null }, o.label)),
-  );
+  const sel = pickButton([{ value: "", label: "None" }, ...options], r.value || "", { label: `${r.label}'s voice`, id, off: busy || (!r.options && SET.voicesLoading), onPick: (v) => applySetting(r, { value: v || null }, id) });
   const preview = SET.voices?.find((v) => v.id === r.value)?.preview;
   return el("div", { class: "set-row" }, lead(r), texts({ ...r, detail: r.engine === "elevenlabs" ? (SET.voicesLoading ? "Loading voices…" : SET.voicesError) : null }), el("div", { class: "set-ctl" }, busy ? icon("loader", "ico-16 spin") : null, preview ? el("button", { class: "icon-btn", type: "button", "aria-label": "Hear this voice", onclick: () => new Audio(preview).play().catch(() => {}) }, icon("volume", "ico-16")) : null, sel));
 }

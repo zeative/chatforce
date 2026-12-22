@@ -897,10 +897,11 @@ async function api(req, url) {
       .map((x) => stamp(chatFile(x.key)));
     // Each running agent's log is part of the version, so the live step under their name follows the work.
     const logs = running().map((x) => (x.file && RUNFILE.test(x.file) && SLUG.test(x.agent) ? stamp(runPath(x.agent, x.file)) : ""));
-    const v = Bun.hash([stamp(teamFile()), stamp(CONFIG), stamp(join(STATE, "settings.json")), stamp(AVATARS), stamp(MARKS), stamp(RUNNING), stamp(PROJECTS), stamp(OUTBOX), stamp(EDGES), stamp(CHANNEL), stamp(COMMANDS), ...chats, ...logs, ...listDir(PROJECTS).map((s) => stamp(join(PROJECTS, s, "project.json")))].join("|")).toString(36);
+    const v = Bun.hash([stamp(teamFile()), stamp(CONFIG), stamp(join(STATE, "settings.json")), stamp(join(STATE, "workspaces.json")), stamp(AVATARS), stamp(MARKS), stamp(RUNNING), stamp(PROJECTS), stamp(OUTBOX), stamp(EDGES), stamp(CHANNEL), stamp(COMMANDS), ...chats, ...logs, ...listDir(PROJECTS).map((s) => stamp(join(PROJECTS, s, "project.json")))].join("|")).toString(36);
     return versioned(req, v, () => {
       const cmd = commands();
-      return { members: members(), lead: lead(), avatars: avatars(), marks: marks(), running: running(true), projects: projects(), bridge: bridgeStatus(), activity: activity(), links: links(), commands: cmd ? { manager: cmd.manager } : null, voice: settings.engines() };
+      const ws = settings.workspaceOf();
+      return { workspaces: settings.workspaces(), members: members(), lead: lead(), avatars: avatars(), marks: marks(), running: running(true), projects: projects().map((p) => ({ ...p, ws: ws(p.slug) })), bridge: bridgeStatus(), activity: activity(), links: links(), commands: cmd ? { manager: cmd.manager } : null, voice: settings.engines() };
     });
   }
   if (path === "/api/feed" && req.method === "GET") {

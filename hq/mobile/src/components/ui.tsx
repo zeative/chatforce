@@ -7,6 +7,7 @@ import Animated, { Easing, interpolateColor, useAnimatedStyle, useSharedValue, w
 import { SvgXml } from 'react-native-svg';
 
 import { hairStyles, type PersonId } from '@/data';
+import { LOGOS } from '@/logos';
 import { usePerson, useSel } from '@/store';
 import { C, F } from '@/theme';
 
@@ -17,6 +18,12 @@ export function T({ w = 'regular', size = 16, lh, color = C.sub, style, ...rest 
 
 export function Icon({ name, size = 20, color = C.icon, weight = 'medium', style }: { name: SFSymbol; size?: number; color?: string; weight?: SymbolWeight; style?: StyleProp<ViewStyle> }) {
   return <SymbolView name={name} size={size} tintColor={color} weight={weight} style={[{ width: size, height: size }, style]} />;
+}
+
+// A brand's own logo, in its own colours (hq/public/logos). False when we don't have it, so a plain icon can stand in.
+export const hasLogo = (name?: string | null): name is string => !!name && name in LOGOS;
+export function Logo({ name, size = 22, faint }: { name: string; size?: number; faint?: boolean }) {
+  return <SvgXml xml={LOGOS[name]} width={size} height={size} opacity={faint ? 0.4 : 1} />;
 }
 
 export const tap = () => Haptics.selectionAsync();

@@ -2,7 +2,7 @@
 // a reaction or a pin means the same thing on both.
 import type { SFSymbol } from 'expo-symbols';
 
-import type { Channel, ChannelId, Msg, Notif, Person, PersonId, Reaction, Src, Task, World, WorkLog } from '@/data';
+import type { Channel, ChannelId, Msg, Notif, Person, PersonId, Reaction, Src, Task, Workspace, World, WorkLog } from '@/data';
 import { fileSource } from '@/hq/client';
 import { hueOf, peep, type Look } from '@/hq/peeps';
 
@@ -11,7 +11,7 @@ export type ApiMeta = { brand: string; company: string; owner: string };
 export type ApiMember = { key: string; name: string; emoji: string; role: string; agent: boolean; model: string | null; workspace?: string; merged?: string; gone?: boolean };
 export type ApiStep = { kind: 'write' | 'tool' | 'think'; name?: string; sum?: string; desc?: string; n: number } | null;
 export type ApiRunning = { agent: string; project: string; since: string | number | null; file: string | null; step?: ApiStep };
-export type ApiProject = { slug: string; name: string; status: string; created: string | null; counts: Record<string, number> };
+export type ApiProject = { slug: string; name: string; status: string; created: string | null; counts: Record<string, number>; ws?: string };
 export type ApiPin = { sid: string; conv: string; from: string; at: string; text: string; pinnedAt: string };
 export type ApiState = {
   members: ApiMember[];
@@ -20,6 +20,7 @@ export type ApiState = {
   marks: { react: Record<string, string[]>; pins: ApiPin[] };
   running: ApiRunning[];
   projects: ApiProject[];
+  workspaces?: Workspace[];
   bridge: { ok: boolean; pending?: number; reason?: string | null };
   activity: { all: string | null; projects: Record<string, string>; dms: Record<string, string | null>; commands: string | null };
   links: { from: string; to: string; n: number; last: string; kind: string }[];
@@ -206,7 +207,7 @@ export function buildWorld(meta: ApiMeta, st: ApiState, server: string, prev: Wo
     const c = p.counts;
     const total = Object.values(c).reduce((a, b) => a + b, 0);
     const status = p.status === 'active' || p.status === 'paused' ? p.status : 'closed';
-    channels[p.slug] = { id: p.slug, name: p.slug, kind: 'project', title: p.name, status, stats: { done: c.done ?? 0, total, blocked: c.blocked ?? 0, queued: c.todo ?? 0 } };
+    channels[p.slug] = { id: p.slug, name: p.slug, kind: 'project', title: p.name, status, stats: { done: c.done ?? 0, total, blocked: c.blocked ?? 0, queued: c.todo ?? 0 }, ws: p.ws ?? 'main' };
   }
   const where = (project: string) => (project && project !== 'general' && channels[project] ? project : 'team-activity');
 
@@ -258,7 +259,10 @@ export function buildWorld(meta: ApiMeta, st: ApiState, server: string, prev: Wo
     people,
     agents,
     channels,
+    workspaces: st.workspaces ?? [{ id: 'main', name: meta.company, color: '#ff7a2b' }],
+    workspace: 'main',
     projects,
+    everyProject: projects,
     dmOrder,
     notifications: prev?.notifications ?? [],
     lead,

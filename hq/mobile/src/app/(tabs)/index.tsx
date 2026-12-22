@@ -3,6 +3,7 @@ import type { SFSymbol } from 'expo-symbols';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Tile } from '@/components/workspace';
 import { Avatar, Icon, Live, Row, Section, Shimmer, T, Tag, tap } from '@/components/ui';
 import type { ChannelId } from '@/data';
 import { useSel, useWorld } from '@/store';
@@ -11,7 +12,8 @@ import { C } from '@/theme';
 // The web's sidebar at full width, the way Discord's iPhone app lists channels.
 export default function Home() {
   const insets = useSafeAreaInsets();
-  const { company, channels, projects, dmOrder, people, agents, live, server } = useWorld();
+  const { company, channels, projects, dmOrder, people, agents, live, server, workspaces, workspace } = useWorld();
+  const ws = workspaces.find((w) => w.id === workspace);
   const unreadThreads = useSel((s) => s.unreadThreads);
   const messages = useSel((s) => s.messages);
   const offline = useSel((s) => s.offline);
@@ -22,7 +24,11 @@ export default function Home() {
   return (
     <View style={{ flex: 1, backgroundColor: C.surface }}>
       <View style={[st.head, { paddingTop: insets.top + 6 }]}>
-        <T w="heavy" size={23} lh={30} color="#fff" style={{ letterSpacing: -0.3, flexShrink: 1 }} numberOfLines={1}>{company}</T>
+        <Pressable disabled={!live} onPress={() => go('/workspaces')} accessibilityRole="button" accessibilityLabel={`${ws?.name ?? company}, switch workspace`} style={({ pressed }) => [st.ws, pressed && { opacity: 0.6 }]}>
+          {ws ? <Tile ws={ws} size={30} /> : null}
+          <T w="heavy" size={22} lh={28} color="#fff" style={{ letterSpacing: -0.3, flexShrink: 1 }} numberOfLines={1}>{ws?.name ?? company}</T>
+          {live ? <Icon name="chevron.down" size={13} color={C.muted} weight="bold" /> : null}
+        </Pressable>
         {live ? null : <Tag>DEMO</Tag>}
       </View>
       {offline ? (
@@ -45,7 +51,7 @@ export default function Home() {
         {projects.map((id) => (
           <Project key={id} id={id} unread={unreadThreads.has(id)} onPress={() => go(`/channel/${id}`)} />
         ))}
-        {projects.length ? null : <T size={14} lh={19} color={C.muted} style={st.empty}>No active projects</T>}
+        {projects.length ? null : <T size={14} lh={19} color={C.muted} style={st.empty}>No projects yet</T>}
 
         <View style={st.cat}>
           <T w="bold" size={12} lh={16} color={C.muted} style={{ letterSpacing: 0.3, flex: 1 }}>DIRECT MESSAGES</T>
@@ -123,6 +129,7 @@ function Project({ id, unread, onPress }: { id: ChannelId; unread: boolean; onPr
 
 const st = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20, paddingBottom: 12 },
+  ws: { flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1, minHeight: 40 },
   offline: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 20, paddingBottom: 8 },
   empty: { paddingHorizontal: 20, paddingVertical: 6 },
   jump: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 40, marginHorizontal: 16, marginBottom: 8, paddingHorizontal: 12, borderRadius: 12, backgroundColor: C.deep },

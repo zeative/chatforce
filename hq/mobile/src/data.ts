@@ -41,7 +41,11 @@ export type Channel = {
   title?: string;
   stats?: { done: number; total: number; blocked: number; queued: number };
   status?: 'active' | 'paused' | 'closed';
+  // The workspace it's filed in.
+  ws?: string;
 };
+// A named group of projects. The team, #commands and direct messages are the same in all of them.
+export type Workspace = { id: string; name: string; color: string };
 export const channels: Record<ChannelId, Channel> = {
   commands: { id: 'commands', name: 'commands', kind: 'commands' },
   'team-activity': { id: 'team-activity', name: 'team-activity', kind: 'activity' },
@@ -278,8 +282,12 @@ export type World = {
   // Members you can talk to and who can be at work, in the team's order.
   agents: PersonId[];
   channels: Record<ChannelId, Channel>;
-  // Active projects, most recently busy first.
+  workspaces: Workspace[];
+  // The one that's open on this phone.
+  workspace: string;
+  // Active projects in the open workspace, most recently busy first; `everyProject` is all of them.
   projects: ChannelId[];
+  everyProject: ChannelId[];
   dmOrder: PersonId[];
   notifications: Notif[];
   lead: PersonId | null;
@@ -303,7 +311,10 @@ export const demo: World = {
   people,
   agents,
   channels,
+  workspaces: [{ id: 'main', name: company, color: '#ff7a2b' }],
+  workspace: 'main',
   projects,
+  everyProject: projects,
   dmOrder,
   notifications,
   lead: 'ceo',

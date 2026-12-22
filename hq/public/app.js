@@ -87,6 +87,8 @@ function icon(name, cls = "") {
   s.innerHTML = ICONS[name];
   return s;
 }
+// A brand's own logo (public/logos); icon() is for things that have none.
+const logo = (name, cls = "ico-18") => el("img", { class: `logo ${cls}`, src: `/logos/${name}.svg`, alt: "", draggable: "false" });
 function mark(cls = "") {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   s.setAttribute("viewBox", "0 0 24 24");
@@ -144,6 +146,7 @@ const store = {
 };
 // What this browser prefers (Settings → Appearance, Chat, Notifications), kept in localStorage. settings.js applies it.
 const PREF = { accent: "orange", text: "default", compact: false, motion: true, h24: true, enterSends: true, notify: false, ...store.get("cf.prefs.v1", {}) };
+S.ws = store.get("cf.ws.v1", "main"); // the workspace open in this browser
 const collapsed = new Set(store.get("cf.collapsed.v1", []));
 const isOwner = (key) => key === "owner" || key === "founder";
 // Avatar backgrounds: bright and evenly spread, so teammates are told apart at a glance.
@@ -520,7 +523,30 @@ function renderTitlebar() {
 }
 
 // ---------- projects ----------
-const activeProjects = () => (S.st?.projects || []).filter((p) => p.status === "active").sort((a, b) => String(b.created).localeCompare(String(a.created)));
+const allActive = () => (S.st?.projects || []).filter((p) => p.status === "active").sort((a, b) => String(b.created).localeCompare(String(a.created)));
+// A workspace is a named group of projects; you look at one at a time. Everything else (the team, #commands, direct
+// messages) is shared. Which one is open is this browser's own choice.
+const spaces = () => S.st?.workspaces || [{ id: "main", name: META.company, color: "#ff7a2b" }];
+const curSpace = () => spaces().find((w) => w.id === S.ws) || spaces()[0];
+const spaceOf = (p) => p?.ws || "main";
+const activeProjects = () => allActive().filter((p) => spaceOf(p) === curSpace().id);
+function openSpace(id) {
+  S.ws = id;
+  store.set("cf.ws.v1", id);
+  const open = project(S.route.server);
+  if (open && spaceOf(open) !== id) location.hash = "#/hq";
+  else renderAll();
+}
+// Opening a project that lives in another workspace (a link, a search, a notification) takes you there.
+function followSpace() {
+  if (S.spaceFor === location.hash) return;
+  S.spaceFor = location.hash;
+  const p = project(S.route.server);
+  if (!p || spaceOf(p) === curSpace().id) return;
+  S.ws = spaceOf(p);
+  store.set("cf.ws.v1", S.ws);
+}
+const spaceTile = (w, cls = "") => el("span", { class: `ws-tile ${cls}`, style: `--c:${w.color}`, "aria-hidden": "true" }, [...w.name.trim()][0]?.toUpperCase() || "?");
 const project = (slug) => (S.st?.projects || []).find((x) => x.slug === slug);
 const liveIn = (slug) => (S.st?.running || []).filter((x) => x.project === slug);
 // A project's recent work logs, kept for its member list ("Involved").
@@ -625,10 +651,15 @@ function dmRows() {
 }
 function renderSidebar() {
   const r = S.route;
-  if (!$("#server-btn")) fill($("#side-head"), el("button", { type: "button", id: "server-btn", "aria-haspopup": "menu", onclick: (e) => openServerMenu(e.currentTarget) }, el("span", {}, META.company), icon("chevD", "ico-14")));
+  const ws = curSpace();
+  if (!$("#server-btn")) fill($("#side-head"), el("button", { type: "button", id: "server-btn", "aria-haspopup": "menu", onclick: (e) => openServerMenu(e.currentTarget) }));
+  if ($("#server-btn").dataset.ws !== `${ws.id} ${ws.name}`) {
+    $("#server-btn").dataset.ws = `${ws.id} ${ws.name}`;
+    fill($("#server-btn"), spaceTile(ws), el("span", {}, ws.name), icon("chevD", "ico-14"));
+  }
   const live = S.st.running || [];
   const ps = activeProjects();
-  const listed = new Set(ps.map((p) => p.slug));
+  const listed = new Set(allActive().map((p) => p.slug));
   const watching = (xs) => r.view === "run" && xs.some((x) => x.agent === r.a && x.file === r.b);
   // Work outside the listed projects (general chores, archived projects) sits under the company channel.
   const elsewhere = live.filter((x) => !listed.has(x.project));
@@ -659,7 +690,9 @@ function renderSidebar() {
             ];
           }),
         )
-      : null,
+      : ws.id !== "main"
+        ? category("projects", L.cat.projects, [el("button", { class: "ch ch-new", type: "button", onclick: () => editSpace(ws) }, icon("plus", "ico-18"), el("span", { class: "ch-label" }, el("span", { class: "ch-name" }, L.ws.addProjects)))])
+        : null,
     category("dms", L.cat.dms, dms, hasDMs ? el("button", { class: "cat-act", type: "button", "data-tip": L.newMessage, "aria-label": L.newMessage, onclick: (e) => openJump("@", e.currentTarget) }, icon("plus", "ico-16")) : null),
   ]);
 }
@@ -679,21 +712,15 @@ function markAllRead() {
 function openServerMenu(anchor) {
   const menu = $("#menu");
   if (!menu.hidden) return closeMenu();
+  const now = curSpace();
+  const item = (lead, text, run, extra) => el("button", { type: "button", role: extra?.radio ? "menuitemradio" : "menuitem", "aria-checked": extra?.radio ? (extra.on ? "true" : "false") : null, onclick: () => (closeMenu(), run()) }, lead, el("span", {}, text), extra?.on ? icon("check", "ico-16") : extra?.dot ? el("i", { class: "ws-dot", role: "img", "aria-label": L.ws.unread }) : null);
   fill(
     menu,
-    el(
-      "button",
-      {
-        type: "button",
-        role: "menuitem",
-        onclick: () => {
-          markAllRead();
-          closeMenu();
-        },
-      },
-      icon("checks", "ico-18"),
-      el("span", {}, L.markAllRead),
-    ),
+    spaces().map((w) => item(spaceTile(w), w.name, () => openSpace(w.id), { radio: true, on: w.id === now.id, dot: allActive().some((p) => spaceOf(p) === w.id && projectUnread(p.slug)) })),
+    el("div", { class: "menu-sep", role: "separator" }),
+    item(icon("plus", "ico-18"), L.ws.add, () => editSpace(null)),
+    item(icon("pencil", "ico-18"), L.ws.edit, () => editSpace(now)),
+    item(icon("checks", "ico-18"), L.markAllRead, markAllRead),
   );
   const b = anchor.getBoundingClientRect();
   menu.style.left = `${b.left + 8}px`;
@@ -778,7 +805,7 @@ function profileSections(key) {
         )
       : null,
     m.role ? el("div", { class: "prof-sec" }, el("h3", {}, L.aboutMe), el("p", {}, m.role)) : null,
-    m.model ? el("div", { class: "prof-sec" }, el("h3", {}, L.model), el("p", {}, m.model)) : null,
+    m.model ? el("div", { class: "prof-sec" }, el("h3", {}, L.model), el("p", { class: "with-logo" }, /claude/i.test(m.model) ? logo("claude", "ico-16") : null, modelName(m.model))) : null,
   ];
 }
 function renderProfilePanel(box, key) {
@@ -837,6 +864,7 @@ function renderTopbar() {
 }
 function renderAll() {
   if (!S.st) return;
+  followSpace();
   paintMe();
   renderTitlebar();
   renderSidebar();
@@ -858,7 +886,7 @@ function jumpItems() {
     return [
       S.st.commands ? { kind: "channel", to: CMD_HREF, draft: CMD, name: L.ch.commands, sub: L.commands.sub, lead: hashIco } : null,
       { kind: "channel", to: "#/hq", draft: chanKey(null), name: L.ch.activity, sub: META.company, lead: hashIco },
-      ...activeProjects().map((p) => ({ kind: "channel", to: href(p.slug, "chat"), draft: chanKey(p.slug), name: p.slug, sub: p.name, lead: hashIco })),
+      ...allActive().map((p) => ({ kind: "channel", to: href(p.slug, "chat"), draft: chanKey(p.slug), name: p.slug, sub: p.name, lead: hashIco })),
       ...dmMembers()
         .filter((m) => m.agent)
         .map((m) => ({ kind: "person", to: href("dm", "dm", m.key), draft: dmKey(m.key), name: m.name, lead: () => avatar(m.key, 20, true) })),
@@ -868,7 +896,7 @@ function jumpItems() {
     { kind: "place", to: href("dm", "team"), name: L.ch.team, lead: () => icon("users", "ico-18") },
     S.st.commands ? { kind: "channel", to: CMD_HREF, name: L.ch.commands, sub: L.commands.sub, lead: hashIco } : null,
     { kind: "channel", to: "#/hq", name: L.ch.activity, sub: META.company, lead: hashIco },
-    ...activeProjects().map((p) => ({ kind: "channel", to: href(p.slug, "chat"), name: p.slug, sub: p.name, lead: hashIco })),
+    ...allActive().map((p) => ({ kind: "channel", to: href(p.slug, "chat"), name: p.slug, sub: p.name, lead: hashIco })),
     ...(S.st.running || []).map((x) => ({ kind: "person", to: runHref(project(x.project) ? x.project : "hq", x), name: member(x.agent).name, sub: tr(L.jump.liveIn, { p: x.project }), live: true, lead: () => avatar(x.agent, 20) })),
     ...dmMembers().map((m) => ({ kind: "person", to: href("dm", "dm", m.key), name: m.name, lead: () => avatar(m.key, 20, true) })),
   ];
@@ -1634,7 +1662,7 @@ function renderCommands(list) {
     const t = new Date(e.at).getTime();
     const head = !!e.reply || !(prev && prev.from === e.from && prev.name === name && prev.via === e.via && t - prev.t < GROUP_MS);
     const fresh = arrived(id);
-    const via = own && VIA[e.via] ? el("span", { class: "via", "data-tip": tr(L.commands.viaTip, { where: VIA[e.via] }) }, VIA[e.via]) : null;
+    const via = own && VIA[e.via] ? el("span", { class: "via", "data-tip": tr(L.commands.viaTip, { where: VIA[e.via] }) }, logo(e.via === "wa" ? "whatsapp" : e.via, "ico-12"), VIA[e.via]) : null;
     const row = msgRow({
       key: sys ? "system" : e.from,
       name,

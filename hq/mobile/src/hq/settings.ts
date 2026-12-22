@@ -9,11 +9,11 @@ import { useEffect, useSyncExternalStore } from 'react';
 import * as hq from '@/hq/client';
 import { failed } from '@/store';
 
-export type Opt = { value: string; label: string; hint?: string; off?: boolean };
+export type Opt = { value: string; label: string; hint?: string; off?: boolean; logo?: string; icon?: string };
 export type Input = { key: string; label: string; secret?: boolean; hint?: string; value?: string; max?: number; pattern?: string };
 export type Action = { label?: string; button?: string; op?: string; args?: Record<string, unknown>; inputs?: Input[]; confirm?: string; danger?: boolean; to?: string; client?: string; off?: boolean };
 export type Meter = { label: string; value: number; resets?: string | null };
-export type OrderItem = { value: string; label: string; on: boolean; hint?: string };
+export type OrderItem = { value: string; label: string; on: boolean; hint?: string; logo?: string };
 export type SRow = Action & {
   kind: 'info' | 'text' | 'select' | 'number' | 'toggle' | 'button' | 'link' | 'item' | 'order' | 'voice' | 'meter' | 'client' | 'keys' | 'swatches';
   id?: string;
@@ -37,6 +37,8 @@ export type SRow = Action & {
   valueKey?: string;
   empty?: null;
   icon?: string;
+  // A brand (public/logos on HQ); `icon` stands in when this app doesn't have it yet.
+  logo?: string;
   avatar?: string;
   badge?: string | null;
   status?: 'ok' | 'warn' | 'bad' | 'off';

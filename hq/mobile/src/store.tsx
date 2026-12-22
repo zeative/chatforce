@@ -57,7 +57,7 @@ type State = {
 };
 
 const PREFS = 'chatforce.prefs.v1';
-type Prefs = { mode?: 'demo' | 'live'; seen?: Record<string, number>; read?: string[]; seenAt?: number; settings?: Settings; server?: string };
+type Prefs = { mode?: 'demo' | 'live'; seen?: Record<string, number>; read?: string[]; seenAt?: number; settings?: Settings; server?: string; ws?: string };
 
 const initial: State = {
   mode: 'loading',
@@ -87,7 +87,10 @@ function blank(): World {
     people: { owner: { id: 'owner', name: 'You', handle: 'owner', role: 'Owner', about: '', color: '#4e5058', avatar: '', owner: true } },
     agents: [],
     channels: { 'team-activity': { id: 'team-activity', name: 'team-activity', kind: 'activity' } },
+    workspaces: [{ id: 'main', name: server, color: '#ff7a2b' }],
+    workspace: 'main',
     projects: [],
+    everyProject: [],
     dmOrder: [],
     notifications: [],
     lead: null,
@@ -95,6 +98,12 @@ function blank(): World {
     bridge: null,
     voice: { speak: 'device', dictation: 'device' },
   };
+}
+
+// The same world, seen from one workspace. A workspace that was deleted elsewhere falls back to the first one.
+function seenFrom(world: World, id: string | undefined): World {
+  const ws = world.workspaces.find((w) => w.id === id) ?? world.workspaces[0];
+  return { ...world, workspace: ws.id, projects: world.everyProject.filter((p) => (world.channels[p]?.ws ?? 'main') === ws.id) };
 }
 
 // ---------- the store ----------
@@ -298,7 +307,7 @@ async function pullState() {
     raw.set('/api/feed', data);
   }
   if (!changed && S.st && S.meta && !due) return;
-  const world = buildWorld(meta, st, server, S.mode === 'live' ? S.world : null);
+  const world = seenFrom(buildWorld(meta, st, server, S.mode === 'live' ? S.world : null), prefs.ws);
   world.notifications = buildNotifs(st, cmdForNotifs?.messages ?? null, feedForNotifs, world.people);
   const pins: Record<string, Pin[]> = {};
   for (const p of [...st.marks.pins].reverse()) {
@@ -488,6 +497,24 @@ const actions = {
     set({ settings });
   },
   setHair: (i: number) => set({ hair: i }),
+  openWorkspace(id: string) {
+    if (S.world.workspace === id) return;
+    savePrefs({ ws: id });
+    set((s) => ({ world: seenFrom(s.world, id) }));
+  },
+  // Makes a workspace (no id) or changes one, then opens it. Throws with HQ's reason when it's refused.
+  async saveWorkspace(w: { id?: string; name: string; projects?: string[] }) {
+    const { id } = await hq.post<{ ok: boolean; id: string }>('/api/settings', { op: 'workspace.save', args: w });
+    savePrefs({ ws: id });
+    hq.forget('/api/state');
+    await pullState();
+  },
+  async deleteWorkspace(id: string) {
+    await hq.post('/api/settings', { op: 'workspace.delete', args: { id } });
+    savePrefs({ ws: 'main' });
+    hq.forget('/api/state');
+    await pullState();
+  },
   // Your face as HQ keeps it, for the web and the app alike.
   async saveLook(look: Look | null) {
     try {

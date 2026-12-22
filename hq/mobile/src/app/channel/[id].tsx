@@ -14,11 +14,15 @@ export default function ChannelScreen() {
   const world = useWorld();
   const { people, agents, channels, live } = world;
   const ch = channels[id] ?? channels.commands ?? channels['team-activity'];
-  const { send, openThread } = useActions();
+  const { send, openThread, openWorkspace } = useActions();
   const list = useThread(ch.id);
   const offline = useSel((s) => s.offline);
   const extra = useSel((s) => s.extra[ch.id]);
   useEffect(() => openThread(ch.id), [ch.id, openThread]);
+  // A project opened from a notification or a search may live in another workspace: go there with it.
+  useEffect(() => {
+    if (live && ch.kind === 'project' && ch.ws) openWorkspace(ch.ws);
+  }, [live, ch.id, ch.kind, ch.ws, openWorkspace]);
 
   // In the demo the clock starts a little before the screen opened, so it reads like the board.
   const working = useMemo(

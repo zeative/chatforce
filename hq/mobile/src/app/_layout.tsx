@@ -45,6 +45,7 @@ export default function RootLayout() {
               <Stack.Screen name="jump" options={{ presentation: 'modal', contentStyle: { backgroundColor: C.surface } }} />
               <Stack.Screen name="avatar" options={{ presentation: 'modal', contentStyle: { backgroundColor: C.surface } }} />
               <Stack.Screen name="settings" options={{ presentation: 'modal', contentStyle: { backgroundColor: S.sheet } }} />
+              <Stack.Screen name="workspaces" options={{ presentation: 'modal', contentStyle: { backgroundColor: S.sheet } }} />
               <Stack.Screen name="viewer" options={{ presentation: 'fullScreenModal', animation: 'fade', contentStyle: { backgroundColor: '#000' } }} />
             </Stack>
           </ThemeProvider>

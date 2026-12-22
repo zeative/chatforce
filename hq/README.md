@@ -34,7 +34,7 @@ It writes to two places only:
 
   `files` is `[{ "file": "<uuid>.<ext>", "name": "Report.pdf" }, …]`; the files themselves are already in `outbox/att/` when the message is written, and `text` may be empty when there are files. An image's extension comes from its bytes, anything else keeps its own; HQ serves an attachment inline only if it is an image, sound or video, and otherwise as a download under the name it was sent with. The bridge moves the files where HQ serves them and gives the agent their paths.
   - a change made in Settings (see below): `outbox/settings/<id>.json`, `{ "id", "op", "args", "at" }`, mode 600
-- `/state`: HQ's own small state: `avatars.json`, `settings.json` (HQ's own settings) and `auth.json` (the password once it is changed in Settings, and one session per signed-in device). Compose gives it its own `hq_state` volume.
+- `/state`: HQ's own small state: `avatars.json`, `settings.json`, `workspaces.json` (HQ's own settings) and `auth.json` (the password once it is changed in Settings, and one session per signed-in device). Compose gives it its own `hq_state` volume.
 
 ### Channel messages
 
@@ -105,6 +105,14 @@ For development:
 ```bash
 DATA_DIR=/path/to/agent/home OUTBOX_DIR=/tmp/outbox STATE_DIR=/tmp/hq-state HQ_PASSWORD=dev HQ_INSECURE_COOKIE=1 bun server.mjs
 ```
+
+## Workspaces
+
+The name at the top of the sidebar (and of Home on iPhone) switches between workspaces: named groups of projects. The first one is the company and holds every project that isn't filed elsewhere, so new projects land there. The team, `#commands` and direct messages are the same in all of them, and the agents don't know workspaces exist. They're kept in `STATE_DIR/workspaces.json`.
+
+## Logos
+
+`public/logos` holds the real logos of the services, tools and browsers HQ names; `settings.mjs` picks one by name (`BRANDS`). After adding a file, run `node scripts/logos.mjs` so the iPhone app gets it too. They come from @lobehub/icons (MIT), simple-icons (CC0), devicon (MIT), browser-logos (MIT) and the brands themselves, and stay the property of their owners.
 
 ## The Settings page
 

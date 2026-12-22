@@ -4,7 +4,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { Fragment, memo, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Avatar, Divider, Icon, Shimmer, T, tap, thud } from '@/components/ui';
+import { Avatar, Divider, Icon, Logo, Shimmer, T, tap, thud } from '@/components/ui';
 import type { Msg, Src, World } from '@/data';
 import { personOf, useActions, usePerson, useWorld } from '@/store';
 import { C, F } from '@/theme';
@@ -218,7 +218,12 @@ export const MessageRow = memo(function MessageRow({ m, thread, compact, replyOf
                 <Pressable onPress={profile} hitSlop={4}>
                   <T w="semibold" size={16} lh={21} color={p.owner ? C.accent : C.text}>{name}</T>
                 </Pressable>
-                <T size={12} lh={16} color={C.muted}>{m.pending ? 'Sending…' : m.via ? `${m.time} · via ${m.via}` : m.time}</T>
+                <T size={12} lh={16} color={C.muted}>{m.pending ? 'Sending…' : m.time}</T>
+                {m.via && !m.pending ? (
+                  <View accessible accessibilityLabel={`From ${m.via}`} style={{ alignSelf: 'center' }}>
+                    <Logo name={m.via.toLowerCase()} size={13} />
+                  </View>
+                ) : null}
                 {m.where ? (
                   <Pressable onPress={() => router.push(`/channel/${m.where}`)} hitSlop={4}>
                     <T w="medium" size={12} lh={16} color={C.link}>{`#${m.where}`}</T>

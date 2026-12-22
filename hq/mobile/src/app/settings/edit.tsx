@@ -4,9 +4,9 @@ import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { findRow, Header, Note, Rule, S, Search, st, Toast, TONE, withUnit } from '@/components/settings';
+import { findRow, Header, Note, Rule, S, Search, st, SYMBOL, Toast, TONE, withUnit } from '@/components/settings';
 import { Toggle } from '@/components/toggle';
-import { Icon, T, tap } from '@/components/ui';
+import { hasLogo, Icon, Logo, T, tap } from '@/components/ui';
 import { apply, say, useSettings, type Opt, type SRow } from '@/hq/settings';
 import { C, F } from '@/theme';
 
@@ -63,6 +63,7 @@ function ChoicePage({ r, id }: { r: SRow; id: string }) {
   const loading = r.kind === 'voice' && !r.options && voices == null;
   const query = q.trim().toLowerCase();
   const shown = query ? opts.filter((o) => `${o.label} ${o.hint || ''}`.toLowerCase().includes(query)) : opts;
+  const marks = opts.some((o) => o.logo || o.icon);
   const pick = (o: Opt) => {
     if (o.value === value) return router.back();
     if (o.off) return say(o.hint || 'Add its key in Secrets first.', 'bad');
@@ -78,7 +79,8 @@ function ChoicePage({ r, id }: { r: SRow; id: string }) {
         {shown.map((o, i) => {
           return (
             <Pressable key={o.value} onPress={() => pick(o)} accessibilityRole="radio" accessibilityState={{ checked: o.value === value, disabled: o.off }} style={({ pressed }) => [st.row, pressed && { backgroundColor: S.press }]}>
-              {i ? <Rule /> : null}
+              {i ? <Rule left={marks ? 54 : 16} /> : null}
+              {marks ? <View style={st.lead}>{hasLogo(o.logo) ? <Logo name={o.logo} size={22} faint={o.off} /> : o.icon ? <Icon name={o.value === 'device' ? 'iphone' : SYMBOL[o.icon] ?? 'circle.fill'} size={20} color="#fff" /> : null}</View> : null}
               <View style={{ flex: 1, gap: 2 }}>
                 <T w="medium" size={15} lh={20} color={o.off ? S.dim : '#fff'}>{o.label}</T>
                 {o.off && o.hint ? <T size={13} lh={18} color={TONE.warn}>{o.hint}</T> : null}
@@ -188,8 +190,9 @@ function OrderPage({ r, id }: { r: SRow; id: string }) {
       <View style={[st.group, busy && { opacity: 0.6 }]} pointerEvents={busy ? 'none' : 'auto'}>
         {items.map((x, i) => (
           <View key={x.value} style={[st.row, { gap: 12 }]}>
-            {i ? <Rule left={46} /> : null}
+            {i ? <Rule left={hasLogo(x.logo) ? 80 : 46} /> : null}
             <T w="semibold" size={15} lh={20} color={S.muted} style={{ width: 18, fontVariant: ['tabular-nums'] }}>{x.on ? String(on.indexOf(x) + 1) : '–'}</T>
+            {hasLogo(x.logo) ? <Logo name={x.logo} size={22} faint={!x.on} /> : null}
             <View style={{ flex: 1, minWidth: 0 }}>
               <T w="medium" size={15} lh={20} color={x.on ? '#fff' : S.muted}>{x.label}</T>
               {x.hint ? <T size={13} lh={18} color={TONE.warn}>{x.hint}</T> : null}

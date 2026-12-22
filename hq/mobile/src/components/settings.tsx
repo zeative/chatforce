@@ -11,7 +11,7 @@ import Animated, { FadeInDown, FadeOutDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Toggle } from '@/components/toggle';
-import { Avatar, Icon, T, tap } from '@/components/ui';
+import { Avatar, hasLogo, Icon, Logo, T, tap } from '@/components/ui';
 import { apply, loadVoices, say, speakCloud, useSettings, type Action, type Card, type Meter, type Settings, type SRow } from '@/hq/settings';
 import { failed } from '@/store';
 import { C, F } from '@/theme';
@@ -273,6 +273,11 @@ function ActionRow({ a, id, speak }: { a: Action; id: string; speak: string }) {
 // ---------- rows ----------
 function Lead({ r }: { r: SRow }) {
   if (r.avatar) return <Avatar id={r.avatar} size={28} />;
+  if (hasLogo(r.logo)) return (
+    <View style={st.lead}>
+      <Logo name={r.logo} size={22} faint={r.status === 'off'} />
+    </View>
+  );
   if (r.icon) return (
     <View style={st.lead}>
       <Icon name={SYMBOL[r.icon] ?? 'circle.fill'} size={20} color={r.status ? TONE[r.status] : '#fff'} />
@@ -283,7 +288,7 @@ function Lead({ r }: { r: SRow }) {
 }
 
 // Where a row's text starts, so its line can start there too.
-const inset = (r: SRow) => 16 + (r.avatar ? 28 + 14 : r.icon ? 24 + 14 : r.kind === 'item' ? 8 + 14 : 0);
+const inset = (r: SRow) => 16 + (r.avatar ? 28 + 14 : r.icon || hasLogo(r.logo) ? 24 + 14 : r.kind === 'item' ? 8 + 14 : 0);
 
 function Texts({ r, detail }: { r: SRow; detail?: string | null }) {
   return (
@@ -420,7 +425,8 @@ function RowView({ r, id, sid, first, speak }: { r: SRow; id: string; sid: strin
     case 'text':
     case 'order': {
       if (r.kind === 'voice' && !r.options) loadVoices();
-      return line(<View style={st.value}>{value(valueText(r, voices))}</View>, {
+      const mark = r.kind === 'select' ? r.options?.find((o) => o.value === ((r.value as string) ?? ''))?.logo : r.kind === 'order' ? r.items?.find((x) => x.on)?.logo : undefined;
+      return line(<View style={st.value}>{hasLogo(mark) ? <Logo name={mark} size={17} /> : null}{value(valueText(r, voices))}</View>, {
         chevron: true,
         press: r.off ? undefined : () => router.push({ pathname: '/settings/edit', params: { sid, rid: id } }),
       });
@@ -479,7 +485,7 @@ export const st = StyleSheet.create({
   track: { height: 6, borderRadius: 3, backgroundColor: S.lift, overflow: 'hidden' },
   note: { flexDirection: 'row', gap: 8, marginHorizontal: 16, padding: 14, borderRadius: 14, borderCurve: 'continuous', backgroundColor: S.field },
   tbtn: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  value: { flexShrink: 1, maxWidth: '55%' },
+  value: { flexDirection: 'row', alignItems: 'center', gap: 7, flexShrink: 1, maxWidth: '55%' },
   pill: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 32, paddingHorizontal: 14, borderRadius: 16, backgroundColor: S.lift },
   toast: { position: 'absolute', left: 24, right: 24, bottom: 34, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, alignSelf: 'center', paddingVertical: 11, paddingHorizontal: 16, borderRadius: 22, backgroundColor: '#202125', shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 16, shadowOffset: { width: 0, height: 6 } },
 });
