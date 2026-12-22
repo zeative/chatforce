@@ -6,6 +6,32 @@ window.I18N = {
   en: {
     locale: "en-GB",
     login: { title: ({ c }) => `Log in to ${c}`, password: "Password", submit: "Log in", checking: "Checking…", empty: "Enter your password first.", failed: "Couldn't log in." },
+    setup: {
+      title: ({ b }) => `Set up ${b}`,
+      code: "Setup code",
+      command: "docker compose logs hq",
+      copy: "Copy the command",
+      password: "New password",
+      company: "Company",
+      owner: "Your name",
+      submit: "Open HQ",
+      working: "Setting up…",
+      show: "Show password",
+      hide: "Hide password",
+      codeEmpty: "The setup code has 8 letters and digits. It's in HQ's log.",
+      short: "Use at least 12 characters.",
+    },
+    start: { title: "Get started", count: ({ n, all }) => `${n} of ${all}`, hide: "Hide", done: "Done", open: "To do", optional: "Optional" },
+    // what stops the team from working, above the composer and on the Overview page
+    need: {
+      notRunning: "The agent server isn't running.",
+      stopped: "The agent server has stopped. What you write waits until it's back.",
+      start: "Start it",
+      startTitle: "Start the agent server",
+      noProvider: "The team has no model to work with yet.",
+      addProvider: "Set up a provider",
+    },
+    giveOrder: "Give an order",
     logout: "Log out",
     ws: { menu: "Switch workspace", add: "New workspace", edit: "Edit workspace", name: "Name", projects: "Projects", create: "Create", save: "Save", remove: "Delete", removeAsk: ({ name }) => `Delete ${name}? Its projects move to your first workspace.`, addProjects: "Add projects", exists: "Give it a name first.", unread: "Unread" },
     openNav: "Open navigation",
@@ -23,6 +49,8 @@ window.I18N = {
     ago: { now: "just now", m: ({ n }) => `${n}m ago`, h: ({ n }) => `${n}h ago`, d: ({ n }) => `${n}d ago` },
     dur: { s: ({ s }) => `${s}s`, m: ({ m, s }) => `${m}m ${s}s`, h: ({ h, m }) => `${h}h ${m}m` },
     serverReplied: ({ status }) => `The server replied ${status}.`,
+    noAnswer: "HQ didn't answer. Try again.",
+    noAgentAnswer: "The agent server didn't answer. The change may still go through.",
     reconnecting: "Reconnecting…",
     loading: "Loading…",
 
@@ -44,7 +72,7 @@ window.I18N = {
       notSent: "Couldn't copy this to Discord. The Manager got it directly.",
       managerReacted: ({ e }) => `The Manager reacted with ${e}`,
       reactedThere: ({ e, n }) => `${n} reacted with ${e} on Discord`,
-      syncStale: "Sync with Discord has stopped, so newer messages may be missing.",
+      syncStale: "The chat bridge has stopped, so newer messages may be missing.",
       syncError: ({ msg }) => `Sync with Discord is failing (${msg}).`,
       managerDown: "The Manager's session isn't running. Your message waits until it's back.",
     },
@@ -92,6 +120,7 @@ window.I18N = {
     graph: {
       tab: "Graph",
       list: "List",
+      hire: "Hire",
       label: "Team graph",
       zoomIn: "Zoom in",
       zoomOut: "Zoom out",
@@ -129,6 +158,7 @@ window.I18N = {
 
     // channels
     noMessages: "No messages yet",
+    noActivity: "No team activity yet",
     noResults: ({ q }) => `No results for “${q}”`,
     messageChannel: ({ name }) => `Message #${name}`,
     mentionHeading: "Agents",
@@ -246,10 +276,19 @@ window.I18N = {
       copyMessageLink: "Copy Message Link",
       copyMessageId: "Copy Message ID",
       copiedId: "Message ID copied",
+      report: "Report Message",
       speak: "Speak Message",
       stopSpeaking: "Stop Speaking",
       saveFailed: ({ msg }) => `Couldn't save: ${msg}`,
       notFound: "That message is older than what this channel shows.",
+    },
+    report: {
+      title: "Report this message",
+      reason: "Reason",
+      reasons: ["Harmful or dangerous", "Hateful or harassing", "Sexual content", "False or misleading", "Private information", "Something else"],
+      note: "Note",
+      submit: "Report",
+      sent: "Reported",
     },
     pins: {
       button: "Pinned Messages",
@@ -274,7 +313,7 @@ window.I18N = {
     activeProjects: "Active projects",
     table: { done: "Done", blocked: "Blocked", queued: "Queued", working: "Working now", created: "Created" },
     nobody: "Nobody",
-    noProjects: "No active projects",
+    noProjects: "No projects yet",
 
     // direct messages
     noWebChat: ({ name }) => `${name} doesn't take messages from the web yet.`,

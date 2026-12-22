@@ -3,22 +3,36 @@
 The web app for a Chatforce team. It looks and feels like a chat app: one sidebar with the company, its projects and your conversations; the channel in the middle; the team on the right.
 
 - **The sidebar**: Overview, Team, `#commands` and `#team-activity` at the top, then one channel per active project, then your direct messages. Whoever is working shows up under the project they work in, like someone in a voice channel; click them to watch.
-- **`#commands`**: your line to the Manager, for any order about any project. It is the same conversation as the Manager's channel on Discord (`#commands` there too), so what you write on either side shows on both, voice messages and files included. You can reply to a message to quote it. While the Manager works, the line under the composer says so. The channel shows up once the bridge writes `agents/_commands.json` (see below).
+- **`#commands`**: your line to the Manager, for any order about any project. With Discord connected it is the same conversation as the Manager's channel there, so what you write on either side shows on both, voice messages and files included. You can reply to a message to quote it. While the Manager works, the line under the composer says so. The channel shows up once the bridge writes `agents/_commands.json` (see below).
 - **`#team-activity`**: every message and order between agents, across all projects. What you write here goes to the team lead.
 - **Project channels**: each has three tabs: **Chat** (the project's conversation), **Tasks** (owners and dependencies, blocked tasks first) and **Work logs** (every run in the project, newest first). What you write in Chat goes to the agents you @mention (type `@` to pick), or to the team lead if you mention no one. A quick reply comes back in seconds; real work is handed to the agents, who answer in the channel.
 - **Work log**: every step of an agent's run (its text, tool calls and results), live while it runs.
 - **Overview**: each project's progress, what is blocked and who is working right now.
-- **Team**: everyone, grouped by whether they are working, with what each one does.
+- **Team**: everyone, as a graph of who leads whom or as a list grouped by who is working.
 - **Direct messages**: chat with an agent. A quick answer comes back in seconds; real work is handed to the agent and shows up as a run.
 - **Jump to**: press `Ctrl K` (`⌘K` on a Mac) or click the search field in the title bar to go to any project, channel or person by typing. Start with `#` for channels or `@` for people.
 - **Files**: every composer takes up to 10 files of any kind with a message (25 MB each, 50 MB together): from the + button, pasted (a screenshot, a copied file, or text too long for one message, which comes along as `message.txt`) or dropped anywhere on the window. They wait in a tray above the composer, stay with their conversation's draft, and upload with a progress bar you can cancel. In messages, images show inline (several as a mosaic) and open in a viewer (arrow keys for the channel's other images, zoom, open the original, download); video and sound play in place; anything else is a card that downloads under its own name.
 - **Avatars**: every member has an illustrated face, and you can restyle anyone's from their profile (see below).
+- **Settings**: add a model provider, a tool, a skill or a team member, connect Discord, GitHub or a phone, without editing a file (see below).
 
-HQ is a single Bun file (`server.mjs`) and a vanilla JS client in `public/`. There is no build step and no dependency to install: the avatar renderer is vendored as one prebuilt file.
+HQ is a Bun server (`server.mjs`, `settings.mjs`, `files.mjs`, `catalog.mjs`) and a vanilla JS client in `public/`. There is no build step and no dependency to install: the avatar renderer and the QR code encoder are vendored as one file each.
+
+## The first visit
+
+Without `HQ_PASSWORD`, HQ starts with no password and prints a setup code in its log:
+
+```
+$ docker compose logs hq
+  HQ has no password yet. Open it in your browser and enter this setup code:
+
+      K7QF93XM
+```
+
+The first page asks for that code, a password (12 characters or more), and the names of your company and yourself. The code is new at every start and gone once a password is set. HQ then opens on Overview with **Get started**: sign in to Claude or add a provider, meet your team, connect your phone, give your first order, and (optionally) connect Discord. Each step ticks itself off; the × hides the card.
 
 ## How it reads data
 
-HQ mounts the agents' home volume **read-only** at `/data` and reads:
+HQ mounts the agents' home volume **read-only** at `/data`. Agents write these files, so anything can turn up in them: `files.mjs` reads ordinary files only, skips what isn't in the expected form and takes control characters out of text, and HQ shows the rest. It reads:
 
 - `workspace/team.json` and `workspace/config.json`
 - `agents/_running.json`, `agents/_state.json`, `agents/_edges.jsonl` and `agents/<member>/live/*.jsonl`
@@ -34,7 +48,7 @@ It writes to two places only:
 
   `files` is `[{ "file": "<uuid>.<ext>", "name": "Report.pdf" }, …]`; the files themselves are already in `outbox/att/` when the message is written, and `text` may be empty when there are files. An image's extension comes from its bytes, anything else keeps its own; HQ serves an attachment inline only if it is an image, sound or video, and otherwise as a download under the name it was sent with. The bridge moves the files where HQ serves them and gives the agent their paths.
   - a change made in Settings (see below): `outbox/settings/<id>.json`, `{ "id", "op", "args", "at" }`, mode 600
-- `/state`: HQ's own small state: `avatars.json`, `settings.json`, `workspaces.json` (HQ's own settings) and `auth.json` (the password once it is changed in Settings, and one session per signed-in device). Compose gives it its own `hq_state` volume.
+- `/state`: HQ's own small state: `avatars.json`, `marks.json` (reactions and pins), `settings.json`, `workspaces.json`, `auth.json` (the password as a scrypt hash, and one session per signed-in device), `voice-keys.json` (keys of your own voice servers) and `reports.jsonl` (reported answers). Compose gives it its own `hq_state` volume.
 
 ### Channel messages
 
@@ -48,7 +62,7 @@ An attached file is copied to `agents/_hq-files/<uuid>.<ext>` (25 MB at most; th
 
 ### #commands
 
-The bridge mirrors the Manager's Discord channel into `agents/_commands.json`, rewritten on every change and at least once a minute (HQ calls the mirror stale after three minutes without a write):
+The bridge keeps this conversation in `agents/_commands.json`, rewritten on every change and at least once a minute (HQ calls it stale after three minutes without a write). With Discord connected it is a mirror of the Manager's channel there; without, it lives in this file alone:
 
 ```json
 {
@@ -64,7 +78,7 @@ The bridge mirrors the Manager's Discord channel into `agents/_commands.json`, r
 }
 ```
 
-`from` is `owner`, a member key, or `system` with a `name` for anyone else. `via` says where the owner wrote it (`discord`, `hq`, or another source the bridge knows). `manager.state` is `busy`, `idle` or `down`. Files live in `agents/_commands-files/`, under the same `<uuid>.<ext>` names. A message written in HQ goes to the outbox as `{ "type": "commands", "text": "…", "reply": "<Discord message id>" or null, "files"? }`, with its files in `outbox/att/`; the bridge posts it to Discord (in more than one message when the files are over the server's upload limit; a file over the limit is named there and stays in HQ) and hands it to the Manager with the files' paths. In HQ it stays one message with every file.
+`from` is `owner`, a member key, or `system` with a `name` for anyone else. `via` says where the owner wrote it (`discord`, `hq`, or another source the bridge knows). `manager.state` is `busy`, `idle` or `down`. Files live in `agents/_commands-files/`, under the same `<uuid>.<ext>` names. A message written in HQ goes to the outbox as `{ "type": "commands", "text": "…", "reply": "<Discord message id>" or null, "files"? }`, with its files in `outbox/att/`; with Discord connected, the bridge posts it there (in more than one message when the files are over the server's upload limit; a file over the limit is named there and stays in HQ) and hands it to the Manager with the files' paths. In HQ it stays one message with every file.
 
 ## Avatars
 
@@ -89,13 +103,13 @@ one leaves the member out of the graph). Who works with whom comes from `agents/
 
 ## Running it
 
-With the full stack, `docker compose up -d --build` at the repository root starts HQ on `HQ_PORT` (3000).
+With the full stack, `docker compose up -d --build` at the repository root starts HQ on `HQ_PORT` (3000), and the setup code is in `docker compose logs hq`.
 
 On its own, next to an agent container that is already running (so redeploying HQ never restarts the agents):
 
 ```bash
 cd hq
-AGENT_VOLUME=chatforce_agent_home HQ_PASSWORD='a long password' docker compose up -d --build
+AGENT_VOLUME=chatforce_agent_home docker compose up -d --build
 ```
 
 `hq/docker-compose.yml` only `expose`s port 3000, for a reverse proxy (Traefik, Caddy, nginx) that terminates TLS.
@@ -112,26 +126,65 @@ The name at the top of the sidebar (and of Home on iPhone) switches between work
 
 ## Logos
 
-`public/logos` holds the real logos of the services, tools and browsers HQ names; `settings.mjs` picks one by name (`BRANDS`). After adding a file, run `node scripts/logos.mjs` so the iPhone app gets it too. They come from @lobehub/icons (MIT), simple-icons (CC0), devicon (MIT), browser-logos (MIT) and the brands themselves, and stay the property of their owners.
+`public/logos` holds the real logos of the services, tools and browsers HQ names; `brand()` in `catalog.mjs` picks one by name. After adding a file, run `node scripts/logos.mjs` so the phone app gets it too. They come from @lobehub/icons (MIT), simple-icons (CC0), devicon (MIT), browser-logos (MIT) and the brands themselves, and stay the property of their owners.
 
 ## The Settings page
 
-The gear next to your name (or `Ctrl/⌘ ,`) opens Settings as a popup over HQ, laid out like Discord's: sections on the left, the page on the right, `Esc` or a click outside to close. On iPhone it is the gear on the You tab. The server describes every section as data (`GET /api/settings`, see `settings.mjs`) and the web page (`public/settings.js`) and the iPhone app (`mobile/src/components/settings.tsx`) each draw it.
+The gear next to your name (or `Ctrl/⌘ ,`) opens Settings as a popup over HQ: sections on the left, the page on the right, `Esc` or a click outside to close. In the phone app it is the gear on the You tab. The server describes every section as data (`GET /api/settings`, see `settings.mjs`) and the web page (`public/settings.js`, `public/forms.js`) and the phone app each draw it.
 
-- **HQ's own settings** (company name, the Speak Message and voice typing engines, the password, signed-in devices) are saved in `STATE_DIR` and apply at once.
-- **The agents' settings** (secrets, Claude accounts and their order, models, run limits, the emergency brake, the meeting-room voice, background services) are written to `outbox/settings/`. The agent server's `tools/hq-settings.mjs` (pm2 `settings`) checks each against its own allowlist, applies it, and answers in `agents/_settings.json`: a summary with no secret value, which also feeds the status pages. HQ lists secret names only and never sends a value to a page.
-- **Speak Message and voice typing** can use ElevenLabs or OpenAI. HQ's server calls them with the agents' key (`ELEVENLABS_API_KEY`, `OPENAI_API_KEY`), so the key never reaches the browser or the phone. Each agent speaks in their meeting-room voice.
-- Appearance, Chat, Notifications and Keybindings belong to each browser and are kept in its local storage.
+- **HQ's own settings** (company name, the voice engines, the password, signed-in devices) are saved in `STATE_DIR` and apply at once.
+- **The agents' settings** are written to `outbox/settings/`. The agent server's `settings` service takes each one, checks it against its own allowlist, applies it, and answers in `agents/_settings.json` (the *snapshot*): a summary without any secret value. The dialog that sent a change stays open until that answer is there, and says why when it was refused. After two minutes without one it says so, with everything typed still in place.
+- What a server supports is in the snapshot: `can` lists its features, `ops` the changes it takes. HQ forwards nothing else, and leaves out sections that would be empty. A server from before those lists existed (v1) keeps the pages it had.
+
+| Section | What it does |
+| --- | --- |
+| Team | Hire from ready-made roles or from scratch, edit anyone's name, role, instructions, model and tools, remove them and bring them back, choose the lead and the language the team writes in |
+| Providers | Claude Code itself, any provider in the catalog or one of your own, and keys for voice services |
+| Models | The default model, the one for light runs, and one per member or project. Only models a provider really has are offered |
+| Tools | MCP servers from the catalog, or your own web address or command: who may use each, on or off, a test. Skills: write one, or import from a GitHub link |
+| Discord & GitHub | Connect and disconnect both |
+| Connect a phone | A QR code for the app, and the phones that are signed in |
+| Services, Runs, Environments, Secrets, Maintenance | The background services, run limits and the emergency brake, how busy the server is, secret names, recent changes |
+
+**Claude.** A Claude subscription is used only by signing in to Claude Code inside the agent container: `docker compose exec chatforce claude auth login`. HQ shows that command and never asks for the sign-in itself; it refuses one that is pasted into a key field. An Anthropic API key, a cloud provider's credentials or any Anthropic-compatible provider's key can be entered in HQ.
+
+**The catalog.** What the "Add" buttons offer is plain data in `catalog.mjs`: `PROVIDERS`, `TOOLS`, `ROLES` and `SERVICES`, described at the top of that file. An entry has a form (`inputs`) and a template of what is saved, with `{{input}}` for a typed value and `${NAME}` for a secret. HQ fills in the template on the server, so a client never builds a change, and `.mcp.json` and `providers.json` only ever hold a secret's name. "Custom" is always the last entry. A key belongs to the address it was typed for: change the address of a provider, a tool or a voice server (or a name that decides the address, like Foundry's resource) and HQ asks for the key again.
+
+**Extra cards.** An agent server can add its own cards to a section with `cards: { "<section>": [ … ] }` in the snapshot, in the same format. The snapshot is a file the agents can write, so HQ passes on only what can't be turned against you: changes that are both on the server's list and in HQ's own (`OPS` in `settings.mjs`), `http(s)` links and logo names. A command to run, and any form that asks for a key or a password, is left out.
+
+**Speak Message and voice typing** can use this device, ElevenLabs, OpenAI, or any server with OpenAI's audio API (Groq, Kokoro, a Whisper on your own network): pick OpenAI-compatible and give its address, model and key. HQ's server makes the calls, so a key never reaches the browser or the phone.
+
+Appearance, Chat, Notifications and Keybindings belong to each browser and are kept in its local storage.
+
+## Phones
+
+Settings, Connect a phone shows a QR code (`chatforce://pair?u=<address>&c=<code>`), and the same address and code for typing. A code signs in one phone, once, within five minutes. The phone gets a session of its own, which lasts 180 days and can be signed out on the same page. HQ must be open at an address the phone can reach: a code for `localhost` isn't shown.
+
+| Request | Who | Answer |
+| --- | --- | --- |
+| `GET /api/setup` | anyone | `{ needed, brand, company }` |
+| `POST /api/setup { code, password, company?, owner? }` | anyone with the code from the log | a session cookie |
+| `POST /api/pair` | signed in | `{ code, expires, seconds, link }`; `seconds` is what's left, for a clock that is off |
+| `POST /api/pair/claim { code, name? }` | anyone with a code | a session cookie |
+
+The three `POST`s need an `Origin` header with HQ's own address, as every write does. A client that isn't a browser sets it itself.
+
+## Reporting an answer
+
+Report Message in a message's menu, and in the phone app, keeps a copy of something an agent wrote, with a reason, on this server. `POST /api/report { reason, note?, text, from, at, app? }` (signed in, same origin; at most 30 an hour) adds a line to `STATE_DIR/reports.jsonl`, which holds the newest 500. While there are any, Settings, Maintenance lists who, why and when, and deletes them. HQ sends them nowhere else.
+
+An app whose publisher set a report address (`extra.reportUrl` in the phone app's `app.json`, empty by default) sends its reports there instead of to your HQ, and shows that address before you send one.
 
 ## Configuration
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `HQ_PASSWORD` | (required) | The login password, until it is changed in Settings. While it is empty and never changed, every API call is refused. |
+| `HQ_PASSWORD` | empty | The login password, until it is changed in Settings. Empty: the first visit sets one, with the setup code from the log |
 | `HQ_BRAND` | `Chatforce` | Name on the login screen and the tab |
 | `HQ_COMPANY` | `config.json` company | Name at the top of the sidebar |
 | `HQ_OWNER` | `config.json` owner title | What the owner is called in the interface |
-| `HQ_INSECURE_COOKIE` | empty | Set to `1` only when HQ is served over plain http |
+| `HQ_INSECURE_COOKIE` | empty | HQ marks its cookie `Secure` unless the browser says it opened HQ over plain http, so this is rarely needed. `1` = also leave the mark off for clients that send no `Origin` |
+| `HQ_TRUST_CLOUDFLARE` | empty | `1` = HQ can only be reached through Cloudflare (a proxied domain or a tunnel), so the visitor's address is Cloudflare's `CF-Connecting-IP`. Leave it empty otherwise: anyone can send that header. See Security |
 | `DATA_DIR` | `/data` | The agents' home folder |
 | `OUTBOX_DIR` | `/outbox` | Where chat messages are written |
 | `STATE_DIR` | `/state` | HQ's own state (avatars, settings, sessions). Must be writable by uid 1000 |
@@ -141,11 +194,31 @@ The gear next to your name (or `Ctrl/⌘ ,`) opens Settings as a popup over HQ, 
 
 ## Security
 
-- One password, compared in constant time. Five failed logins from an address lock it out for 15 minutes.
-- Sessions are HMAC-signed cookies (`HttpOnly`, `SameSite=Lax`, `Secure` unless `HQ_INSECURE_COOKIE` is set). Changing the password signs everyone out.
+- One password, compared in constant time and stored as a scrypt hash once it is set in HQ. Setup and pairing codes come from the system's random source, are compared in constant time, and work once.
+- Five wrong passwords or codes from one address close that way in for that address for 15 minutes. Signing in, setting up and pairing count separately. There is no count over all addresses, because a stranger could fill it and lock you out; against someone with many addresses the length of the password counts, so make it 12 characters or more.
+- The address is the peer's, or the last one in `X-Forwarded-For` when the request comes from a private address, where a proxy is. An IPv6 address counts as its whole /64.
+- Behind Cloudflare and another proxy, that last address is Cloudflare's, shared by many visitors, and a stranger could use up the five tries for everyone behind it. `HQ_TRUST_CLOUDFLARE=1` tells them apart; HQ's log suggests it. Without it you still aren't locked out of a browser you have signed in with before: it has a cookie of its own for that (`hq_browser`, which opens nothing) and its own five tries. Devices that are signed in are never affected.
+- Passwords are checked off the main thread, two at a time, with ten waiting at most; more than that get "try again in a moment".
+- Sessions are HMAC-signed cookies (`HttpOnly`, `SameSite=Lax`, and `Secure` over https). Changing the password signs everyone out and drops open pairing codes.
+- Every write needs a same-origin request. Requests from someone who isn't signed in are read up to 8 KB.
 - A strict Content Security Policy, no inline scripts, and no third-party requests from the client.
+- Secret values never appear in a page, an answer or a log: Settings shows names. Forms are checked on the server against the same description the client draws, and JSON keys that reach an object's prototype are dropped.
+- The address of your own voice server is checked before each call: link-local addresses, where cloud machines keep credentials, are refused, redirects aren't followed, and only sound comes back. Addresses on your own network are allowed on purpose.
+- Whoever is signed in to HQ can add a tool that runs a command in the agent container. Treat the password like one for a shell on that container.
 - Messages are limited to 10 an hour to one member, 20 an hour in one channel and 80 a day in all; the agent side applies its own daily limit.
 - Sending a message or saving an avatar requires a same-origin request. Avatars are accepted only for known members, and every value is checked against a strict pattern before it is stored.
+
+## Trying it out, and tests
+
+`test/demo.sh up` starts HQ in Docker on a made-up company, Kite Labs, with a small stand-in for the agent server that applies every change and answers messages. `--empty` is a fresh install, `--new` the first visit, `--v1` an older server; see `test/demo-home/`.
+
+```bash
+hq/test/demo.sh up 4010            # http://127.0.0.1:4010, password demo-password-1
+hq/test/demo.sh down 4010
+docker run --rm -v "$PWD:/repo:ro" -w /repo/hq oven/bun:1-alpine bun test
+```
+
+The tests run the real server on demo homes: the first visit, signing in, pairing, both kinds of snapshot, what each form becomes, that no secret is ever in an answer, and that HQ goes on answering whatever is in the agents' files (`HQ_ODD=all` tries every odd value in every place). With the whole repository mounted they also hand every catalog entry to the agent server's own code.
 
 ## Language
 
@@ -155,4 +228,5 @@ The interface is in English only for now. Every interface string lives in `publi
 
 - Avatars: [Open Peeps](https://www.openpeeps.com/) by Pablo Stanley, CC0 1.0, through the [DiceBear](https://github.com/dicebear/dicebear) Open Peeps style (DiceBear is MIT).
 - Icons: shapes from [Lucide](https://lucide.dev/), ISC.
+- QR codes: [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) 1.4.4 by Kazuhiko Arase, MIT, in `public/vendor/qrcode.js`. "QR Code" is a registered trademark of DENSO WAVE.
 - Font: [DM Sans](https://github.com/googlefonts/dm-fonts), SIL Open Font License 1.1.

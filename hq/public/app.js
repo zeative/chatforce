@@ -63,6 +63,7 @@ const ICONS = {
   messageDot: '<path d="M11.7 3H5a2 2 0 0 0-2 2v16l4-4h12a2 2 0 0 0 2-2v-2.7"/><circle cx="18" cy="6" r="3"/>',
   smilePlus: '<path d="M22 11v1a10 10 0 1 1-9-10"/><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01M16 5h6M19 2v6"/>',
   forward: '<path d="m15 17 5-5-5-5"/><path d="M4 18v-2a4 4 0 0 1 4-4h12"/>',
+  flag: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1zM4 22v-7"/>',
   pin: '<path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
   pinOff: '<path d="M12 17v5M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89M2 2l20 20M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11"/>',
   volumeX: '<path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6a1.4 1.4 0 0 1-1 .4H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5zM22 9l-6 6M16 9l6 6"/>',
@@ -88,7 +89,7 @@ function icon(name, cls = "") {
   return s;
 }
 // A brand's own logo (public/logos); icon() is for things that have none.
-const logo = (name, cls = "ico-18") => el("img", { class: `logo ${cls}`, src: `/logos/${name}.svg`, alt: "", draggable: "false" });
+const logo = (name, cls = "ico-18") => el("img", { class: `logo ${cls}`, src: `/logos/${name}.svg`, alt: "", draggable: "false", onerror: (e) => e.target.replaceWith(icon("plug", cls)) });
 function mark(cls = "") {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   s.setAttribute("viewBox", "0 0 24 24");
@@ -200,7 +201,7 @@ function initSeen() {
 const projectUnread = (slug) => isUnread(feedKey(slug), act().projects?.[slug]);
 
 // ---------- formatting (the browser's own time zone) ----------
-const fmtTime = (d) => new Intl.DateTimeFormat(L.locale, { hour: "2-digit", minute: "2-digit", hourCycle: PREF.h24 === false ? "h12" : "h23" }).format(d);
+const fmtTime = (d) => (isNaN(d) ? "" : new Intl.DateTimeFormat(L.locale, { hour: "2-digit", minute: "2-digit", hourCycle: PREF.h24 === false ? "h12" : "h23" }).format(d));
 const dayKey = (d) => new Intl.DateTimeFormat("en-CA").format(d);
 const isToday = (d) => dayKey(d) === dayKey(new Date());
 const isYesterday = (d) => dayKey(d) === dayKey(new Date(Date.now() - 86_400_000));
@@ -267,7 +268,8 @@ function monogram(name) {
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 function md(text) {
-  let s = esc(text);
+  // \u0000 and \u0001 mark where code goes back in below, so the text itself can't have them.
+  let s = esc(String(text ?? "").replace(/[\u0000\u0001]/g, ""));
   const blocks = [];
   s = s.replace(/```[\w-]*\n?([\s\S]*?)```/g, (_, c) => `\u0000${blocks.push(c) - 1}\u0000`);
   const inl = [];
@@ -401,14 +403,19 @@ const mention = (key, wake) =>
   el("span", { class: "mention", "data-key": key, role: "button", tabindex: "0", "data-tip": wake ? tr(L.wokeUp, { name: member(key).name }) : null }, wake ? icon("zap", "ico-12") : null, `@${member(key).name}`);
 
 // ---------- api ----------
+// Every request ends: with an answer, or with an error that says there was none.
 async function api(path, opts) {
-  const r = await fetch(path, { credentials: "same-origin", ...opts });
+  const lost = () => {
+    throw new Error(L.noAnswer);
+  };
+  const r = await fetch(path, { credentials: "same-origin", signal: AbortSignal.timeout(opts?.body instanceof FormData ? 120_000 : 30_000), ...opts }).catch(lost);
   if (r.status === 401) {
     const j = await r.json().catch(() => ({}));
-    showLogin(j.login ? "" : j.error);
+    if (j.login === false) showSetup();
+    else showLogin("");
     throw new Error("401");
   }
-  const j = await r.json().catch(() => ({}));
+  const j = await r.json().catch(r.ok ? lost : () => ({}));
   if (!r.ok) throw Object.assign(new Error(j.error || tr(L.serverReplied, { status: r.status })), { status: r.status });
   return j;
 }
@@ -418,7 +425,8 @@ function loginError(msg) {
   else $("#pw").removeAttribute("aria-invalid");
 }
 function showLogin(msg) {
-  $("#app").hidden = true;
+  if (settingsOpen()) (fmClose(true), hideSettings());
+  $("#app").hidden = $("#setup").hidden = true;
   $("#login").hidden = false;
   loginError(msg);
   $("#pw").focus();
@@ -453,6 +461,81 @@ $("#logout").addEventListener("click", async () => {
   location.hash = "";
   showLogin();
 });
+
+// ---------- the first visit: there is no password yet ----------
+// The setup code is printed in HQ's log at every start, so only whoever runs this server can finish this screen.
+function showSetup() {
+  $("#app").hidden = $("#login").hidden = true;
+  const box = $("#setup");
+  if (!box.hidden) return;
+  const T = L.setup;
+  const field = (key, props) => {
+    const input = el("input", { id: `su-${key}`, "aria-describedby": `su-${key}-err`, ...props, oninput: () => say(key, "") });
+    const err = el("p", { class: "login-err", id: `su-${key}-err`, role: "alert" });
+    return { input, err };
+  };
+  const F = {
+    code: field("code", { type: "text", class: "su-code", maxlength: 9, autocomplete: "one-time-code", autocapitalize: "characters", spellcheck: "false" }),
+    password: field("password", { type: "password", autocomplete: "new-password" }),
+    company: field("company", { type: "text", maxlength: 40, autocomplete: "organization" }),
+    owner: field("owner", { type: "text", maxlength: 40, autocomplete: "name" }),
+  };
+  function say(key, text) {
+    F[key].err.textContent = text;
+    if (text) F[key].input.setAttribute("aria-invalid", "true");
+    else F[key].input.removeAttribute("aria-invalid");
+  }
+  const eye = el("button", { class: "icon-btn su-eye", type: "button", "aria-label": T.show, onclick: () => {
+    const p = F.password.input;
+    p.type = p.type === "password" ? "text" : "password";
+    eye.setAttribute("aria-label", p.type === "password" ? T.show : T.hide);
+    fill(eye, icon(p.type === "password" ? "eye" : "eyeOff", "ico-16"));
+  } }, icon("eye", "ico-16"));
+  const go = el("button", { type: "submit" }, T.submit);
+  const form = el(
+    "form",
+    { class: "login-card", novalidate: true, "aria-labelledby": "su-title" },
+    el("p", { class: "login-mark" }, mark(), META.brand),
+    el("h1", { id: "su-title" }, tr(T.title, { b: META.brand })),
+    el("div", { class: "su-label" }, el("label", { for: "su-code" }, T.code), el("button", { class: "su-cmd", type: "button", "data-tip": T.copy, "aria-label": `${T.copy}: ${T.command}`, onclick: () => copyText(T.command) }, el("code", {}, T.command), icon("copy", "ico-14"))),
+    F.code.input,
+    F.code.err,
+    el("label", { for: "su-password" }, T.password),
+    el("div", { class: "su-pw" }, F.password.input, eye),
+    F.password.err,
+    el("div", { class: "su-two" }, el("div", {}, el("label", { for: "su-company" }, T.company), F.company.input), el("div", {}, el("label", { for: "su-owner" }, T.owner), F.owner.input)),
+    go,
+  );
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const v = Object.fromEntries(Object.entries(F).map(([k, x]) => [k, k === "password" ? x.input.value : x.input.value.trim()]));
+    const bad = v.code.replace(/[^a-z0-9]/gi, "").length !== 8 ? ["code", T.codeEmpty] : v.password.length < 12 ? ["password", T.short] : null;
+    if (bad) return say(...bad), F[bad[0]].input.focus();
+    go.disabled = true;
+    go.textContent = T.working;
+    try {
+      const r = await fetch("/api/setup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(v) });
+      const j = await r.json().catch(() => ({}));
+      if (r.status === 409) return (box.hidden = true), showLogin(j.error);
+      if (!r.ok) throw Object.assign(new Error(j.error || L.login.failed), { field: j.field });
+      box.hidden = true;
+      fill(box);
+      location.hash = "#/hq/overview";
+      applyMeta(await fetch("/api/meta").then((x) => x.json()).catch(() => ({})));
+      start();
+    } catch (err) {
+      const k = F[err.field] ? err.field : "code";
+      say(k, err.message);
+      F[k].input.focus();
+    } finally {
+      go.disabled = false;
+      go.textContent = T.submit;
+    }
+  });
+  fill(box, form);
+  box.hidden = false;
+  F.code.input.focus();
+}
 
 // ---------- routing ----------
 // #/hq, #/hq/logs, #/hq/overview, #/hq/run/<agent>/<file> · #/p/<slug>, #/p/<slug>/tasks, #/p/<slug>/logs,
@@ -632,7 +715,7 @@ function voiceUser(server, x) {
   );
 }
 // Who can be messaged from the web: the agents, in team.json order.
-const dmMembers = () => S.st.members.filter((m) => m.agent);
+const dmMembers = () => S.st.members.filter((m) => m.agent && !m.gone);
 // Direct messages list conversations, newest first, the way Discord does; the whole team lives in the member list.
 function dmRows() {
   const r = S.route;
@@ -762,7 +845,7 @@ function renderMembers() {
   if (dm) return renderProfilePanel(box, r.a);
   if (r.server === "hq") {
     // The owner isn't listed: the user panel already shows them.
-    const all = S.st.members.filter((m) => !isOwner(m.key));
+    const all = S.st.members.filter((m) => !isOwner(m.key) && !m.gone);
     const working = all.filter((m) => statusOf(m) === "working");
     const online = all.filter((m) => statusOf(m) === "online");
     const standby = all.filter((m) => statusOf(m) === "idle");
@@ -805,7 +888,7 @@ function profileSections(key) {
         )
       : null,
     m.role ? el("div", { class: "prof-sec" }, el("h3", {}, L.aboutMe), el("p", {}, m.role)) : null,
-    m.model ? el("div", { class: "prof-sec" }, el("h3", {}, L.model), el("p", { class: "with-logo" }, /claude/i.test(m.model) ? logo("claude", "ico-16") : null, modelName(m.model))) : null,
+    m.model ? el("div", { class: "prof-sec" }, el("h3", {}, L.model), el("p", { class: "with-logo" }, S.st.models?.[m.model]?.logo ? logo(S.st.models[m.model].logo, "ico-16") : /claude|^(opus|sonnet|haiku|fable)$/i.test(m.model) ? logo("claude", "ico-16") : null, modelName(m.model))) : null,
   ];
 }
 function renderProfilePanel(box, key) {
@@ -830,7 +913,7 @@ function renderTopbar() {
   let topic = "";
   if (r.server === "dm") {
     title = r.view === "team" ? [icon("users", "ico-20"), el("span", {}, L.ch.team)] : [avatar(r.a, 24, true), el("span", {}, member(r.a).name)];
-    if (r.view === "team") tabs = [tabLink("#/team", L.graph.tab, r.mode !== "list"), tabLink("#/team/list", L.graph.list, r.mode === "list")];
+    if (r.view === "team") tabs = [tabLink("#/team", L.graph.tab, r.mode !== "list"), tabLink("#/team/list", L.graph.list, r.mode === "list"), S.st.agent?.team ? el("a", { class: "tab hire", href: "#/settings/team", onclick: () => (SET.then = () => openCatalog("roles")) }, icon("plus", "ico-14"), L.graph.hire) : null];
   } else if (r.view === "overview") {
     title = [icon("grid", "ico-20"), el("span", {}, L.ch.overview)];
   } else if (r.view === "commands") {
@@ -1215,7 +1298,8 @@ function msgRow({ key, at, head, extra, body, cls = "", id, fresh, ref, data, na
 const sysRow = (ic, tone, at, ...content) => el("div", { class: "msg sys" }, el("span", { class: `sys-ico ${tone}` }, icon(ic, "ico-16")), el("span", {}, content), stamp(at));
 const newLine = () => el("div", { class: "new-line", role: "separator" }, el("span", {}, L.newTag));
 const noResults = () => el("p", { class: "empty" }, el("b", {}, tr(L.noResults, { q: S.q.trim() })));
-const emptyState = (title) => el("p", { class: "empty" }, el("b", {}, title));
+// Nothing here yet: what is true, and where to go next when there is somewhere to go.
+const emptyState = (title, next) => el("div", { class: "empty" }, el("b", {}, title), next ? el("a", { class: "btn", href: next[1] }, next[0]) : null);
 const GROUP_MS = 7 * 60_000;
 // The NEW line marks what arrived while you were away. What lands while you watch, or after you write, is already read.
 const isNew = (e) => !S.q && !!S.newSince && e.at > S.newSince && (!S.newUntil || e.at <= S.newUntil);
@@ -1296,7 +1380,15 @@ const AUDIO = /\.(ogg|oga|opus|mp3|m4a|wav)$/i;
 const VIDEO = /\.(mp4|webm|mov)$/i;
 const TEXTISH = /\.(txt|md|csv|json|log|ya?ml|xml|html?|css|js|ts|py|sh)$/i;
 const fileUrl = (f) => f.url ?? `/api/file/${encodeURIComponent(f.file)}`;
-const saveUrl = (f) => f.url ?? `${fileUrl(f)}?name=${encodeURIComponent(f.name || f.file)}`;
+// A name with half an emoji in it can't be part of an address; the file then keeps the name it is stored under.
+const saveUrl = (f) => {
+  if (f.url) return f.url;
+  try {
+    return `${fileUrl(f)}?name=${encodeURIComponent(f.name || f.file)}`;
+  } catch {
+    return fileUrl(f);
+  }
+};
 const kindOfFile = (f) => {
   if (f.kind) return f.kind;
   if (f.type && f.type !== "file") return f.type;
@@ -1584,12 +1676,12 @@ function viewFeed(data, slug) {
         "div",
         { class: "scroller" },
         S.q ? null : intro,
-        rows.length ? rows : S.q ? noResults() : emptyState(L.noMessages),
+        rows.length ? rows : S.q ? noResults() : slug ? emptyState(L.noMessages) : emptyState(L.noActivity, S.st?.agent?.down ? null : [L.giveOrder, orderHref()]),
       ),
       el(
         "div",
         { class: "foot" },
-        pend.length ? bridgeNote(S.st?.bridge) : null,
+        needNote() ?? (pend.length ? bridgeNote(S.st?.bridge) : null),
         sendError(),
         composer({
           key: ck,
@@ -1736,9 +1828,8 @@ function viewCommands(d) {
       el(
         "div",
         { class: "foot" },
-        d.sync && !d.sync.ok ? el("p", { class: "note err" }, d.sync.stale ? L.commands.syncStale : tr(L.commands.syncError, { msg: d.sync.error ?? "" })) : null,
-        mg?.state === "down" ? el("p", { class: "note" }, L.commands.managerDown) : null,
-        pend.length ? bridgeNote(d.bridge) : null,
+        d.sync && !d.sync.ok && !S.st?.agent?.down ? el("p", { class: "note err" }, d.sync.stale ? L.commands.syncStale : tr(L.commands.syncError, { msg: d.sync.error ?? "" })) : null,
+        needNote() ?? [mg?.state === "down" ? el("p", { class: "note" }, L.commands.managerDown) : null, pend.length ? bridgeNote(d.bridge) : null],
         sendError(),
         composer({
           key: CMD,
@@ -1831,15 +1922,60 @@ function viewBoard(d) {
   );
 }
 
+// ---------- what a new install still needs ----------
+// Where a new order goes: #commands, or the lead when this server has no such channel.
+const orderHref = () => (S.st.commands ? CMD_HREF : S.st.lead ? href("dm", "dm", S.st.lead) : "#/team");
+// One thing that stops the team from working, and the one button that fixes it.
+function needNote(quiet) {
+  const a = S.st?.agent;
+  if (!a) return null;
+  const N = L.need;
+  const note = (text, label, run) => el("div", { class: "note act" }, el("span", {}, text), el("button", { class: "set-btn grey", type: "button", onclick: run }, label));
+  if (a.down) return note(a.known ? N.stopped : N.notRunning, N.start, () => openCommand({ title: N.startTitle, command: a.start, done: () => S.st?.agent?.down === false }));
+  if (a.provider === false && !quiet) return note(N.noProvider, N.addProvider, () => (location.hash = "#/settings/providers"));
+  return null;
+}
+function startCard() {
+  const s = S.st.setup;
+  if (!s || S.q) return null;
+  const T = L.start;
+  const to = (x) => (x.to === "commands" ? orderHref() : x.to === "team" ? "#/team" : `#/settings/${x.to}`);
+  const hide = async () => {
+    S.st.setup = null;
+    paintChannel();
+    await api("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: "hq.setup.dismiss", args: {} }) }).catch(() => {});
+  };
+  return el(
+    "section",
+    { class: "start", "aria-label": T.title },
+    el("header", { class: "start-head" }, el("h2", {}, T.title), el("span", { class: "start-n num" }, tr(T.count, { n: s.items.filter((x) => x.done).length, all: s.items.length })), el("button", { class: "icon-btn", type: "button", "aria-label": T.hide, "data-tip": T.hide, onclick: hide }, icon("x", "ico-16"))),
+    el(
+      "ol",
+      {},
+      s.items.map((x) => el("li", {}, el("a", { class: `start-row ${x.done ? "done" : ""}`, href: to(x) }, el("span", { class: "start-box", role: "img", "aria-label": x.done ? T.done : T.open }, x.done ? icon("check", "ico-14") : null), el("span", { class: "start-l" }, x.label), x.optional && !x.done ? el("span", { class: "start-opt" }, T.optional) : null, icon("chevR", "ico-16")))),
+    ),
+  );
+}
+// Opening the Team page (or its settings) is all "Meet your team" asks for.
+function teamSeen() {
+  const it = S.st?.setup?.items.find((x) => x.id === "team");
+  if (!it || it.done || !/^#\/(team|settings\/team)/.test(location.hash)) return;
+  it.done = true;
+  api("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: "hq.setup.seen", args: { id: "team" } }) }).catch(() => {});
+}
+
 // ---------- overview ----------
 function viewOverview() {
   const ps = activeProjects().filter((p) => matches(p.name, p.slug));
   const T = L.table;
+  const down = S.st.agent?.down;
   keepScroll(() =>
     patchView(
       el(
         "div",
         { class: "page" },
+        needNote(!!S.st.setup),
+        startCard(),
         ps.length
           ? el(
               "table",
@@ -1867,13 +2003,15 @@ function viewOverview() {
             )
           : S.q
             ? noResults()
-            : emptyState(L.noProjects),
+            : S.st.setup // the steps above already say what comes next
+              ? null
+              : emptyState(L.noProjects, down ? null : [L.giveOrder, orderHref()]),
       ),
     ),
   );
 }
 
-// ---------- team: everyone, grouped like the member list, with what each one does ----------
+// ---------- team: everyone, grouped like the member list ----------
 function teamRow(m) {
   const run = runningOf(m.key)[0];
   const go = m.agent ? href("dm", "dm", m.key) : null;
@@ -1891,7 +2029,7 @@ function teamRow(m) {
       },
     },
     avatar(m.key, 32, true),
-    el("span", { class: "frow-text" }, el("span", { class: "frow-name" }, m.name), run ? el("span", { class: "frow-sub" }, shimmer(stepPhrase(run.step)), ` · #${run.project}`) : el("span", { class: "frow-sub", "data-tip": m.role || null }, m.role)),
+    el("span", { class: "frow-text" }, el("span", { class: "frow-name" }, m.name), run ? el("span", { class: "frow-sub" }, shimmer(stepPhrase(run.step)), ` · #${run.project}`) : null),
     el(
       "span",
       { class: "frow-actions" },
@@ -1902,7 +2040,7 @@ function teamRow(m) {
 }
 function viewTeam() {
   if (S.route.mode !== "list") return viewGraph();
-  const everyone = S.st.members.filter((m) => matches(m.name, m.key, m.role));
+  const everyone = S.st.members.filter((m) => !m.gone && matches(m.name, m.key, m.role));
   const by = (st) => everyone.filter((m) => statusOf(m) === st);
   const groups = [
     [L.mg.working, by("working")],
@@ -1935,6 +2073,9 @@ function shortRole(r) {
   return head.length >= 3 && head.length <= 40 ? head : s;
 }
 const modelName = (id) => {
+  const there = S.st?.models?.[id]; // on a provider that was added: "openrouter/z-ai/glm-5"
+  if (there) return there.label;
+  if (/^(opus|sonnet|haiku|fable)$/.test(id)) return id[0].toUpperCase() + id.slice(1);
   const m = String(id || "").match(/^claude-([a-z]+)-(\d+)(?:-(\d+))?/);
   return m ? `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ""}` : String(id || "");
 };
@@ -3114,7 +3255,8 @@ async function loadChannel() {
       jumpPending();
     }
   } catch (err) {
-    if (err.message !== "401" && S.chKey === location.hash && !S.ch) fill(chEl(), el("p", { class: "empty" }, el("b", {}, L.channelFailed), tr(L.channelFailedText, { msg: err.message })));
+    // Also when the answer came but couldn't be drawn: anything is better than a page that keeps loading.
+    if (err.message !== "401" && S.chKey === location.hash && (!S.ch || chEl().querySelector(".skel"))) fill(chEl(), el("p", { class: "empty" }, el("b", {}, L.channelFailed), tr(L.channelFailedText, { msg: err.message })));
   } finally {
     loadingCh = false;
   }
@@ -3135,6 +3277,8 @@ async function loadState() {
     if (localView()) paintChannel();
     else paintLive();
   }
+  teamSeen();
+  commandLanded();
 }
 
 // ---------- profile popout ----------
@@ -3315,7 +3459,7 @@ function summarize(steps) {
 }
 // How long someone has been at it, counting up every second.
 const sinceMs = (since) => (typeof since === "number" ? since : Number(since) || Date.parse(since));
-const fmtElapsed = (since) => dur(Math.max(0, Date.now() - sinceMs(since)));
+const fmtElapsed = (since) => (since == null || isNaN(sinceMs(since)) ? "" : dur(Math.max(0, Date.now() - sinceMs(since))));
 const elapsed = (since) => el("span", { class: "elapsed", "data-since": since, "aria-hidden": "true" }, fmtElapsed(since));
 setInterval(() => {
   if (document.hidden) return;
@@ -3756,7 +3900,24 @@ function messageItems(d) {
     d.text && (SPEAK.ok || cloudVoice()) ? { label: speaking ? L.act.stopSpeaking : L.act.speak, icon: speaking ? "volumeX" : "volume", run: () => speak(d) } : null,
     SEP,
     d.sid ? { label: L.act.copyMessageId, icon: "idCard", run: () => copyText(d.sid, L.act.copiedId) } : null,
+    !own && d.text && knownMember(d.key) ? { label: L.act.report, icon: "flag", danger: true, run: () => reportMessage(d) } : null,
   ];
+}
+// What an agent wrote can be reported, as in the phone app; reports stay on this server (Settings, Maintenance).
+function reportMessage(d) {
+  const T = L.report;
+  openForm(
+    {
+      title: T.title,
+      submit: T.submit,
+      inputs: [
+        { key: "reason", label: T.reason, type: "select", options: T.reasons.map((x) => ({ value: x, label: x })) },
+        { key: "note", label: T.note, type: "multiline", optional: true, max: 1000 },
+      ],
+      send: (v) => api("/api/report", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...v, text: String(d.text).slice(0, 6000), from: seedOf(d.key), at: d.at, app: "web" }) }).then(() => T.sent),
+    },
+    { face: { avatar: d.key } },
+  );
 }
 // Marking a message unread puts the NEW line above it and the channel back among the unread, until you leave it.
 function markUnread(sk, at) {
@@ -4428,6 +4589,11 @@ async function start() {
   } catch {
     return;
   }
+  // A new install opens on the page that says what's left to do.
+  if (!location.hash && S.st.setup) {
+    history.replaceState(null, "", "#/hq/overview");
+    S.route = parseRoute();
+  }
   $("#app").hidden = false;
   if (window.innerWidth <= 1180) {
     $("#members-toggle").classList.remove("on");
@@ -4437,10 +4603,9 @@ async function start() {
   tick();
   if (typeof settingsRoute === "function") settingsRoute();
 }
-fetch("/api/meta")
-  .then((r) => r.json())
-  .catch(() => ({}))
-  .then((m) => {
-    applyMeta(m);
-    start();
-  });
+const ask = (path) => fetch(path).then((r) => r.json()).catch(() => ({}));
+Promise.all([ask("/api/meta"), ask("/api/setup")]).then(([m, first]) => {
+  applyMeta(m);
+  if (first.needed) showSetup();
+  else start();
+});

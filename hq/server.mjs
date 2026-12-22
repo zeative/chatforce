@@ -6,23 +6,31 @@
 //   OUTBOX_DIR    the chat bridge outbox, writable (default /outbox), read by tools/webchat.mjs: direct messages,
 //                 channel messages and #commands messages from the owner (images for #commands go in att/)
 //   STATE_DIR     HQ's own small writable state, such as custom avatars (default /state)
-//   HQ_PASSWORD   login password (empty = every API call is refused)
+//   HQ_PASSWORD   login password (empty = the first visit sets one, with the setup code printed below)
 //   HQ_BRAND      product name shown in the title (default Chatforce)
 //   HQ_COMPANY    name of the home server (default: company in workspace/config.json)
 //   HQ_OWNER      how the owner is called (default: owner.title in workspace/config.json)
-//   HQ_INSECURE_COOKIE=1   drop the Secure cookie flag when HQ is served over plain http
+//   HQ_INSECURE_COOKIE=1   for a client that doesn't say how it reached HQ, assume plain http (a browser always says)
+//   HQ_TRUST_CLOUDFLARE=1  HQ can only be reached through Cloudflare, so its CF-Connecting-IP header says who is asking
 //   PORT          default 3000
-import { readFileSync, statSync, readdirSync, openSync, readSync, closeSync, writeFileSync, renameSync, unlinkSync, existsSync, mkdirSync, chmodSync } from "node:fs";
+import { readFileSync, statSync, readdirSync, writeFileSync, renameSync, unlinkSync, existsSync, mkdirSync, chmodSync } from "node:fs";
 import { join, extname } from "node:path";
-import { createHmac, timingSafeEqual, randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
+import { isIP } from "node:net";
 import { settingsModule, authModule } from "./settings.mjs";
+import { readBytes, readTail, readJson, parseJson, parseLines, plainText, cut, cutStart, clean, isObj, obj, objects, str, num, when } from "./files.mjs";
 
 const DATA = process.env.DATA_DIR || "/data";
 const OUTBOX = process.env.OUTBOX_DIR || "/outbox";
 const STATE = process.env.STATE_DIR || "/state";
 const PASSWORD = process.env.HQ_PASSWORD || "";
 const PORT = Number(process.env.PORT) || 3000;
-const SECURE = process.env.HQ_INSECURE_COOKIE ? "" : " Secure;";
+// The session cookie may only travel over https, unless the browser itself says it opened HQ over plain http (a first
+// run on localhost or a home network): a Secure cookie would be dropped there and signing in would seem to do nothing.
+const secure = (req) => {
+  const from = req.headers.get("origin") || "";
+  return /^https:/i.test(from) || (!/^http:/i.test(from) && !process.env.HQ_INSECURE_COOKIE);
+};
 const PUB = join(import.meta.dir, "public");
 const AGENTS = join(DATA, "agents");
 const PROJECTS = join(DATA, "projects");
@@ -53,9 +61,14 @@ const MAX_UPLOAD = 50 * 1024 * 1024; // all of one message's files together
 
 // Interface text is English only for now.
 const MSG = {
-  noPassword: "HQ_PASSWORD is not set on the server.",
+  noPassword: "HQ has no password yet. Open it in a browser to set one.",
   tooMany: "Too many attempts. Try again in 15 minutes.",
   wrong: "Wrong password.",
+  busy: "HQ is checking too many passwords right now. Try again in a moment.",
+  wrongCode: "That code isn't right. It's in HQ's log, and new each time HQ starts.",
+  badPair: "That code isn't right, or it has run out. Get a new one in HQ.",
+  setUp: "HQ already has a password. Log in instead.",
+  stateStore: "HQ can't save its settings: STATE_DIR isn't writable.",
   login: "Please log in.",
   badProject: "invalid project",
   noProject: "project not found",
@@ -94,40 +107,10 @@ function readJSON(p) {
   const st = stamp(p);
   const c = jsonCache.get(p);
   if (c && c.st === st) return c.v;
-  let v = null;
-  try {
-    v = JSON.parse(readFileSync(p, "utf8"));
-  } catch {}
+  const v = readJson(p);
   jsonCache.set(p, { st, v });
   return v;
 }
-function readTail(p, maxBytes) {
-  let fd;
-  try {
-    fd = openSync(p, "r");
-    const size = statSync(p).size;
-    const start = Math.max(0, size - maxBytes);
-    const buf = Buffer.alloc(size - start);
-    readSync(fd, buf, 0, buf.length, start);
-    let s = buf.toString("utf8");
-    if (start > 0) s = s.slice(s.indexOf("\n") + 1);
-    return s;
-  } catch {
-    return "";
-  } finally {
-    if (fd !== undefined) closeSync(fd);
-  }
-}
-const parseLines = (s) => {
-  const out = [];
-  for (const l of s.split("\n")) {
-    if (!l.trim()) continue;
-    try {
-      out.push(JSON.parse(l));
-    } catch {}
-  }
-  return out;
-};
 const dirCache = new Map();
 function listDir(p) {
   const st = stamp(p);
@@ -142,45 +125,49 @@ function listDir(p) {
 }
 const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const RUNFILE = /^[0-9TZ-]+__[a-z0-9-]+\.jsonl$/;
+// A work log is named after the moment it started; one that isn't has no place in a list by time.
+const isRun = (f) => RUNFILE.test(f) && !!when(f.slice(0, f.indexOf("__")).replace(/T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z$/, "T$1:$2:$3.$4Z"));
 const teamFile = () => TEAM.find((f) => existsSync(f)) ?? TEAM[0];
 
 // ---------- data ----------
 let settings = null; // settings.mjs, set up once the helpers below exist
 function meta() {
-  const c = readJSON(CONFIG) || {};
+  const c = obj(readJSON(CONFIG));
   const brand = process.env.HQ_BRAND || "Chatforce";
   return {
     brand,
     lang: "en",
-    company: settings?.overrides().company || process.env.HQ_COMPANY || c.company || brand,
-    owner: settings?.overrides().owner || process.env.HQ_OWNER || c.owner?.title || "Owner",
+    company: settings?.overrides().company || process.env.HQ_COMPANY || str(c.company, 60) || brand,
+    owner: settings?.overrides().owner || process.env.HQ_OWNER || str(c.owner?.title, 60) || "Owner",
   };
 }
+const metaFull = () => ({ ...meta(), lead: lead() });
 
 // Who a channel message goes to when it mentions no one: config.json's lead, if that member is an agent.
 function lead() {
-  const k = String((readJSON(CONFIG) || {}).lead || "ceo");
+  const k = str(obj(readJSON(CONFIG)).lead, 64) || "ceo";
   return members().some((m) => m.key === k && m.agent) ? k : null;
 }
 
+const MEMBER = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+const rawTeam = () => Object.fromEntries(Object.entries(obj(readJSON(teamFile()))).filter(([k, v]) => MEMBER.test(k) && isObj(v)));
 function members() {
-  const k = readJSON(teamFile()) || {};
-  return Object.entries(k).map(([key, v]) => {
-    const full = String(v?.name ?? key);
+  return Object.entries(rawTeam()).map(([key, v]) => {
+    const full = str(v.name, 120) || key;
     const m = full.match(/^(.+?)\s+([^\s\p{L}\p{N}]+)$/u);
-    const role = String(v?.role ?? "");
+    const role = str(v.role, 2000);
     return {
       key,
       name: m ? m[1] : full,
       emoji: m ? m[2] : "",
-      role: role.length > 220 ? `${role.slice(0, 217)}…` : role,
-      agent: v?.agent === true,
-      model: typeof v?.model === "string" ? v.model : null,
+      role: role.length > 220 ? `${cut(role, 217)}…` : role,
+      agent: v.agent === true,
+      model: str(v.model, 200) || null,
       // Where a member sits in the team graph: a workspace led by the member with that key, or folded into another
       // member, or let go. All three are optional in team.json.
-      ...(SLUG.test(String(v?.workspace ?? "")) ? { workspace: String(v.workspace) } : {}),
-      ...(SLUG.test(String(v?.mergedInto ?? "")) ? { merged: String(v.mergedInto) } : {}),
-      ...(v?.firedAt ? { gone: true } : {}),
+      ...(SLUG.test(str(v.workspace)) ? { workspace: v.workspace } : {}),
+      ...(SLUG.test(str(v.mergedInto)) ? { merged: v.mergedInto } : {}),
+      ...(v.firedAt ? { gone: true } : {}),
     };
   });
 }
@@ -200,14 +187,14 @@ function cleanAvatar(a) {
 }
 function avatars() {
   const out = {};
-  for (const [key, v] of Object.entries(readJSON(AVATARS) || {})) {
+  for (const [key, v] of Object.entries(obj(readJSON(AVATARS)))) {
     const a = cleanAvatar(v);
     if (a) out[key] = a;
   }
   return out;
 }
 function saveAvatar(key, a) {
-  const all = { ...(readJSON(AVATARS) || {}) };
+  const all = { ...obj(readJSON(AVATARS)) };
   if (a) all[key] = a;
   else delete all[key];
   return writeState(AVATARS, all);
@@ -237,17 +224,17 @@ const isEmoji = (e) => typeof e === "string" && EMOJI.test(e) && /\p{Extended_Pi
 const MAX_REACTED = 5000; // messages with reactions; the oldest drop off
 const MAX_PINS = 300;
 function marks() {
-  const m = readJSON(MARKS) || {};
+  const m = obj(readJSON(MARKS));
   const react = {};
-  for (const [sid, list] of Object.entries(m.react || {})) {
+  for (const [sid, list] of Object.entries(obj(m.react))) {
     const ok = Array.isArray(list) ? [...new Set(list.filter(isEmoji))].slice(0, 20) : [];
     if (SID.test(sid) && ok.length) react[sid] = ok;
   }
-  const pins = (Array.isArray(m.pins) ? m.pins : []).filter((p) => p && SID.test(p.sid) && CONV.test(p.conv));
+  const pins = objects(m.pins).filter((p) => SID.test(p.sid) && CONV.test(p.conv));
   return { react, pins };
 }
 function mark(body) {
-  const sid = String(body?.sid ?? "");
+  const sid = str(body?.sid, 20);
   if (!SID.test(sid)) return null;
   const m = marks();
   if (body.react != null) {
@@ -259,11 +246,11 @@ function mark(body) {
     const keys = Object.keys(m.react);
     for (const k of keys.slice(0, Math.max(0, keys.length - MAX_REACTED))) delete m.react[k];
   } else if (body.pin === true) {
-    const conv = String(body.conv ?? "");
-    const from = String(body.from ?? "");
+    const conv = str(body.conv, 80);
+    const from = str(body.from, 80);
     if (!CONV.test(conv) || !(from === "owner" || memberKeys().has(from))) return null;
     m.pins = m.pins.filter((p) => p.sid !== sid);
-    m.pins.push({ sid, conv, from, at: String(body.at ?? "").slice(0, 40), text: String(body.text ?? "").slice(0, 400), pinnedAt: new Date().toISOString() });
+    m.pins.push({ sid, conv, from, at: when(body.at) ?? "", text: cut(plainText(str(body.text, 8000)), 400), pinnedAt: new Date().toISOString() });
     m.pins = m.pins.slice(-MAX_PINS);
   } else if (body.pin === false) m.pins = m.pins.filter((p) => p.sid !== sid);
   else return null;
@@ -272,45 +259,54 @@ function mark(body) {
 
 // Who is running right now. With steps, each entry also says what the agent is doing this moment (see liveStep).
 function running(steps = false) {
-  const r = readJSON(RUNNING) || {};
-  return Object.entries(r).map(([k, v]) => {
+  return Object.entries(obj(readJSON(RUNNING))).map(([k, v]) => {
     const [agent, project] = k.split("@");
-    const live = String(v?.live ?? "");
-    const x = { agent, project: project || "general", since: v?.since ?? null, file: live.split("/").pop() || null };
-    if (steps && x.file && RUNFILE.test(x.file) && SLUG.test(agent)) x.step = liveStep(parseRun(runPath(agent, x.file)));
+    const x = { agent, project: project || "general", since: num(v?.since) ?? when(v?.since), file: str(v?.live).split("/").pop() || null };
+    if (steps && x.file && isRun(x.file) && SLUG.test(agent)) x.step = liveStep(parseRun(runPath(agent, x.file)));
     return x;
-  });
+  }).filter((x) => MEMBER.test(x.agent) && SLUG.test(x.project));
 }
 const runPath = (agent, file) => join(AGENTS, agent, "live", file);
 
+const STATUS = /^[a-z][a-z _-]{0,30}$/i;
+const statusOf = (v, other) => (STATUS.test(str(v)) && !(v in {}) ? v : other);
 function projects() {
   const out = [];
   for (const slug of listDir(PROJECTS)) {
     if (!SLUG.test(slug)) continue;
     const p = readJSON(join(PROJECTS, slug, "project.json"));
-    if (!p || !Array.isArray(p.tasks)) continue;
+    if (!Array.isArray(p?.tasks)) continue;
     const counts = {};
-    for (const t of p.tasks) counts[t.status] = (counts[t.status] || 0) + 1;
-    out.push({ slug, name: String(p.name ?? slug), status: String(p.status ?? "active"), created: p.created ?? null, counts });
+    for (const t of objects(p.tasks)) counts[statusOf(t.status, "todo")] = (counts[statusOf(t.status, "todo")] || 0) + 1;
+    out.push({ slug, name: str(p.name, 120) || slug, status: statusOf(p.status, "active"), created: when(p.created), counts });
   }
   return out;
 }
 
+// Whether the owner has written to anyone yet, for the last step of Get started. Once true it stays true.
+let spokenOnce = false;
+function spoken() {
+  const cmd = commands();
+  spokenOnce ||= !!cmd?.messages.some((m) => m.from === "owner") || posts().some((e) => e.from === "owner") || members().some((m) => m.agent && listDir(join(AGENTS, m.key, "chat")).includes(`${chatIdOf(m.key)}.jsonl`));
+  return { any: spokenOnce, commands: !!cmd };
+}
+
+const taskId = (v) => num(v) ?? (str(v, 40) || null);
 function tasksOf(slug) {
   const p = readJSON(join(PROJECTS, slug, "project.json"));
-  if (!p) return null;
+  if (!isObj(p)) return null;
   return {
     slug,
-    name: String(p.name ?? slug),
-    status: p.status,
-    tasks: (p.tasks || []).map((t) => ({
-      id: t.id,
-      owner: t.owner,
-      title: String(t.title ?? ""),
-      status: String(t.status ?? "todo"),
-      deps: Array.isArray(t.deps) ? t.deps : [],
-      note: t.note ? String(t.note).slice(0, 400) : null,
-      updated: t.updated ?? null,
+    name: str(p.name, 120) || slug,
+    status: statusOf(p.status, "active"),
+    tasks: objects(p.tasks).map((t) => ({
+      id: taskId(t.id) ?? "?",
+      owner: str(t.owner, 64) || "?",
+      title: str(t.title, 2000),
+      status: statusOf(t.status, "todo"),
+      deps: (Array.isArray(t.deps) ? t.deps : []).map(taskId).filter((x) => x != null),
+      note: str(t.note, 400) || null,
+      updated: when(t.updated),
     })),
   };
 }
@@ -322,14 +318,9 @@ function edges() {
   if (edgeCache.st === st) return edgeCache.list;
   const list = [];
   for (const e of parseLines(readTail(EDGES, 1_500_000))) {
-    list.push({
-      at: e.at,
-      from: String(e.from ?? "?"),
-      to: e.to ? String(e.to) : null,
-      kind: e.kind === "wake" ? "wake" : "msg",
-      project: e.project ?? null,
-      text: String(e.text ?? "").slice(0, 4000),
-    });
+    const at = when(e.at);
+    if (!at) continue;
+    list.push({ at, from: str(e.from, 64) || "?", to: str(e.to, 64) || null, kind: e.kind === "wake" ? "wake" : "msg", project: str(e.project, 64) || null, text: str(e.text, 4000) });
   }
   edgeCache = { st, list };
   return list;
@@ -341,7 +332,7 @@ function links() {
   if (linkCache.of === all) return linkCache.list;
   const by = new Map();
   for (const e of all) {
-    if (!e.to || !e.at || e.to === e.from) continue;
+    if (!e.to || e.to === e.from) continue;
     const k = `${e.from}>${e.to}`;
     let x = by.get(k);
     if (!x) by.set(k, (x = { from: e.from, to: e.to, n: 0, last: e.at, kind: e.kind }));
@@ -350,6 +341,12 @@ function links() {
   }
   linkCache = { list: [...by.values()], of: all };
   return linkCache.list;
+}
+// One more line of a streamed message: the whole text closes it, a piece is added to it.
+function grow(m, e, at) {
+  if (typeof e.text === "string") (m.text = cut(e.text, 6000)), (m.open = false);
+  else if (m.text.length < 6000) m.text += str(e.delta, 6000);
+  m.last = at;
 }
 // _channel.jsonl: whole messages, or a reply streamed as { stream, delta } chunks closed by { stream, text }.
 let postCache = { st: null, list: [] };
@@ -363,26 +360,26 @@ function posts() {
     return list.length ? { files: list } : {};
   };
   for (const e of parseLines(readTail(CHANNEL, 1_500_000))) {
-    if (!e.at) continue;
-    const from = e.from === "founder" ? "owner" : String(e.from ?? "?");
-    const project = typeof e.project === "string" && SLUG.test(e.project) ? e.project : null;
-    if (e.stream) {
-      let m = streams.get(e.stream);
+    const at = when(e.at);
+    if (!at) continue;
+    const from = e.from === "founder" ? "owner" : str(e.from, 64) || "?";
+    const project = SLUG.test(str(e.project)) ? e.project : null;
+    const stream = str(e.stream, 80);
+    if (stream) {
+      let m = streams.get(stream);
       if (!m) {
-        m = { id: `s:${e.stream}`, at: e.at, from, to: null, kind: "post", project, text: "", open: true, last: e.at };
-        streams.set(e.stream, m);
+        m = { id: `s:${stream}`, at, from, to: null, kind: "post", project, text: "", open: true, last: at };
+        streams.set(stream, m);
         list.push(m);
       }
-      if (typeof e.text === "string") (m.text = e.text.slice(0, 6000)), (m.open = false);
-      else if (m.text.length < 6000) m.text += String(e.delta ?? "");
-      m.last = e.at;
+      grow(m, e, at);
       continue;
     }
-    const text = typeof e.text === "string" ? e.text.slice(0, 6000) : "";
+    const text = typeof e.text === "string" ? cut(e.text, 6000) : "";
     const f = files(e);
     if (!text && !f.files) continue;
     const to = Array.isArray(e.to) ? e.to.filter((k) => typeof k === "string" && SLUG.test(k)).slice(0, MAX_MENTIONS) : null;
-    list.push({ at: e.at, from, to: to?.length ? to : null, kind: from === "system" ? "system" : "post", project, text, ...f });
+    list.push({ at, from, to: to?.length ? to : null, kind: from === "system" ? "system" : "post", project, text, ...f });
   }
   postCache = { st, list };
   return list;
@@ -394,7 +391,7 @@ function feed(project) {
   // A streamed reply says whether it is still coming in; the cache keeps what it was parsed as.
   const b = (project ? posts().filter((e) => e.project === project) : posts()).slice(-400).map(({ open, last, ...e }) => (e.id?.startsWith("s:") ? { ...e, live: streamLive({ open, last }, now) } : e));
   const out = [];
-  for (let i = 0, j = 0; i < a.length || j < b.length; ) out.push(j >= b.length || (i < a.length && String(a[i].at) <= String(b[j].at)) ? a[i++] : b[j++]);
+  for (let i = 0, j = 0; i < a.length || j < b.length; ) out.push(j >= b.length || (i < a.length && a[i].at <= b[j].at) ? a[i++] : b[j++]);
   return out.slice(-400);
 }
 
@@ -410,33 +407,34 @@ function commands() {
   if (cmdCache.st === st) return cmdCache.v;
   const raw = readJSON(COMMANDS);
   let v = null;
-  if (raw && Array.isArray(raw.messages)) {
+  if (Array.isArray(raw?.messages)) {
     const keys = memberKeys();
     const known = (f) => f === "owner" || keys.has(f);
     const messages = [];
-    for (const m of raw.messages.slice(-300)) {
-      if (!m || !SNOWFLAKE.test(String(m.id)) || typeof m.at !== "string") continue;
+    for (const m of objects(raw.messages).slice(-300)) {
+      const at = when(m.at);
+      if (!SNOWFLAKE.test(str(m.id)) || !at) continue;
       const from = known(m.from) ? m.from : "system";
       const files = (Array.isArray(m.files) ? m.files : []).slice(0, MAX_FILES).map((f) => ({
-        name: String(f?.name ?? "file").slice(0, 120),
+        name: str(f?.name, 120) || "file",
         type: KINDS.includes(f?.type) ? f.type : "file",
         ...(typeof f?.file === "string" && FILE_NAME.test(f.file) ? { file: f.file } : {}),
         ...(Number.isFinite(f?.size) && f.size > 0 ? { size: Math.round(f.size) } : {}),
         ...(Number.isFinite(f?.dur) ? { dur: Math.max(0, Math.round(f.dur)) } : {}),
         ...(f?.big ? { big: true } : {}),
       }));
-      const r = m.reply && typeof m.reply === "object" && SNOWFLAKE.test(String(m.reply.id)) ? m.reply : null;
-      const reacts = (Array.isArray(m.reacts) ? m.reacts : []).slice(0, 12).map((x) => ({ e: String(x?.e ?? "").slice(0, 40), n: Math.max(1, Math.min(999, Number(x?.n) || 1)), me: !!x?.me })).filter((x) => x.e);
+      const r = isObj(m.reply) && SNOWFLAKE.test(str(m.reply.id)) ? m.reply : null;
+      const reacts = objects(m.reacts).slice(0, 12).map((x) => ({ e: str(x.e, 40), n: Math.max(1, Math.min(999, Math.round(num(x.n, 1)))), me: !!x.me })).filter((x) => x.e);
       messages.push({
         id: String(m.id),
-        at: m.at,
+        at,
         from,
-        ...(from === "system" ? { name: String(m.name ?? m.from ?? "?").slice(0, 80) } : {}),
+        ...(from === "system" ? { name: str(m.name, 80) || str(m.from, 80) || "?" } : {}),
         ...(["discord", "wa", "hq"].includes(m.via) ? { via: m.via } : {}),
-        text: typeof m.text === "string" ? m.text.slice(0, 6000) : "",
+        text: str(m.text, 6000),
         ...(m.edited ? { edited: true } : {}),
         ...(files.length ? { files } : {}),
-        ...(r ? { reply: { id: String(r.id), from: known(r.from) ? r.from : null, ...(r.name ? { name: String(r.name).slice(0, 80) } : {}), text: String(r.text ?? "").slice(0, 200), ...(KINDS.includes(r.att) ? { att: r.att } : {}) } } : {}),
+        ...(r ? { reply: { id: String(r.id), from: known(r.from) ? r.from : null, ...(str(r.name, 80) ? { name: str(r.name, 80) } : {}), text: str(r.text, 200), ...(KINDS.includes(r.att) ? { att: r.att } : {}) } } : {}),
         ...(reacts.length ? { reacts } : {}),
         ...(m.local ? { local: true } : {}),
       });
@@ -444,9 +442,9 @@ function commands() {
     const mg = raw.manager;
     v = {
       messages,
-      manager: mg && ["busy", "idle", "down"].includes(mg.state) ? { state: mg.state, since: typeof mg.since === "string" ? mg.since : null } : { state: "idle", since: null },
-      at: Date.parse(raw.at) || 0,
-      error: raw.sync?.ok === false ? String(raw.sync.error ?? "").slice(0, 200) : null,
+      manager: mg && ["busy", "idle", "down"].includes(mg.state) ? { state: mg.state, since: when(mg.since) } : { state: "idle", since: null },
+      at: Date.parse(when(raw.at)) || 0,
+      error: raw.sync?.ok === false ? str(raw.sync.error, 200) : null,
     };
   }
   cmdCache = { st, v };
@@ -464,7 +462,7 @@ function dmLast(key) {
   const c = dmLastCache.get(key);
   if (c && c.st === st) return c.at;
   let at = null;
-  for (const e of parseLines(readTail(f, 64_000))) if (e.from !== "founder" && e.from !== "owner" && e.at) at = e.at;
+  for (const e of parseLines(readTail(f, 64_000))) if (e.from !== "founder" && e.from !== "owner") at = when(e.at) ?? at;
   dmLastCache.set(key, { st, at });
   return at;
 }
@@ -472,7 +470,6 @@ function activity() {
   const projects = {};
   let all = null;
   for (const e of edges()) {
-    if (!e.at) continue;
     if (!all || e.at > all) all = e.at;
     if (e.project && (!projects[e.project] || e.at > projects[e.project])) projects[e.project] = e.at;
   }
@@ -494,7 +491,7 @@ function runsOf(project, limit = 12) {
   const act = running();
   for (const agent of memberKeys()) {
     for (const f of listDir(join(AGENTS, agent, "live"))) {
-      if (!RUNFILE.test(f)) continue;
+      if (!isRun(f)) continue;
       const proj = f.slice(f.indexOf("__") + 2, -6);
       if (project && proj !== project) continue;
       all.push({ agent, project: proj, file: f, startedAt: f.slice(0, f.indexOf("__")) });
@@ -509,13 +506,14 @@ function runsOf(project, limit = 12) {
 
 // A run's stream-json log becomes a list of compact items, parsed incrementally (a log can be several MB).
 const runCache = new Map();
-const clip = (s, n) => (s.length > n ? `${s.slice(0, n)}\n… (+${s.length - n})` : s);
+const clip = (s, n) => (s.length > n ? `${cut(s, n)}\n… (+${s.length - n})` : s);
+const asText = (v) => (typeof v === "string" ? v : (JSON.stringify(v, null, 2) ?? ""));
 function toolSummary(input) {
-  if (!input || typeof input !== "object") return "";
+  if (!isObj(input)) return "";
   const pick = input.command ?? input.file_path ?? input.path ?? input.pattern ?? input.url ?? input.query ?? input.description ?? input.prompt;
-  return typeof pick === "string" ? pick.slice(0, 300) : JSON.stringify(input).slice(0, 300);
+  return cut(typeof pick === "string" ? pick : JSON.stringify(input), 300);
 }
-const toolDesc = (input) => (typeof input?.description === "string" ? input.description.slice(0, 120) : "");
+const toolDesc = (input) => (typeof input?.description === "string" ? cut(input.description, 120) : "");
 // What a running agent is doing this moment: writing text, waiting on a tool call, or thinking between steps.
 // `n` counts the tool calls so far.
 function liveStep(c) {
@@ -525,11 +523,12 @@ function liveStep(c) {
   if (c.partial) return { kind: "write", n };
   for (let i = c.items.length - 1; i >= 0; i--) {
     const it = c.items[i];
-    if (it.t === "tool") return it.out == null ? { kind: "tool", name: it.name, sum: it.sum.slice(0, 160), desc: it.desc, n } : { kind: "think", n };
+    if (it.t === "tool") return it.out == null ? { kind: "tool", name: it.name, sum: cut(it.sum, 160), desc: it.desc, n } : { kind: "think", n };
     if (it.t === "text" || it.t === "start") break;
   }
   return { kind: "think", n };
 }
+const MAX_NEW = 32 * 1024 * 1024; // read at once of a log; of a longer one only the end counts
 function parseRun(path) {
   let c = runCache.get(path);
   let size;
@@ -538,62 +537,49 @@ function parseRun(path) {
   } catch {
     return null;
   }
-  if (!c || size < c.offset) c = { offset: 0, rest: "", items: [], tools: new Map(), partial: "", meta: {} };
+  if (!c || size < c.offset) c = { offset: 0, items: [], tools: new Map(), partial: "", meta: {} };
   if (size > c.offset) {
-    const fd = openSync(path, "r");
-    const buf = Buffer.alloc(size - c.offset);
-    readSync(fd, buf, 0, buf.length, c.offset);
-    closeSync(fd);
-    c.offset = size;
-    const parts = (c.rest + buf.toString("utf8")).split("\n");
-    c.rest = parts.pop() ?? "";
-    for (const l of parts) {
-      if (!l) continue;
-      let ev;
-      try {
-        ev = JSON.parse(l);
-      } catch {
-        continue;
-      }
-      if (ev.type === "cf_start" || ev.type === "zl_start") {
-        c.meta = { agent: ev.agent, project: ev.project, at: ev.at };
-        c.items.push({ t: "start", at: ev.at, tasks: (ev.tasks || []).map((x) => (typeof x === "object" ? { id: x.id, title: x.title } : x)) });
-      } else if (ev.type === "stream_event") {
-        const d = ev.event?.delta;
-        if (ev.event?.type === "content_block_delta" && d?.type === "text_delta") c.partial += d.text;
-      } else if (ev.type === "assistant") {
-        c.partial = "";
-        for (const b of ev.message?.content ?? []) {
-          if (b.type === "text" && b.text?.trim()) c.items.push({ t: "text", text: clip(b.text, 6000) });
-          else if (b.type === "tool_use") {
-            const item = { t: "tool", name: String(b.name), sum: toolSummary(b.input), desc: toolDesc(b.input), input: clip(JSON.stringify(b.input, null, 2), 3000), out: null, err: false };
-            c.tools.set(b.id, item);
-            c.items.push(item);
-          }
-        }
-      } else if (ev.type === "user") {
-        const content = ev.message?.content;
-        if (!Array.isArray(content)) continue;
-        for (const b of content) {
-          if (b.type !== "tool_result") continue;
-          const item = c.tools.get(b.tool_use_id);
-          if (!item) continue;
-          const raw = typeof b.content === "string" ? b.content : (b.content || []).map((x) => (x.type === "text" ? x.text : `[${x.type}]`)).join("\n");
-          item.out = clip(raw, 2500);
-          item.err = !!b.is_error;
-          c.tools.delete(b.tool_use_id);
-        }
-      } else if (ev.type === "result") {
-        c.items.push({ t: "result", ok: ev.subtype === "success", ms: ev.duration_ms ?? null, turns: ev.num_turns ?? null, cost: ev.total_cost_usd ?? null });
-      } else if (ev.type === "cf_end" || ev.type === "zl_end") {
-        c.items.push({ t: "end", code: ev.code ?? null, at: ev.at });
-      }
-    }
+    const from = Math.max(c.offset, size - MAX_NEW);
+    const buf = readBytes(path, from, size);
+    if (!buf) return null;
+    // Only whole lines: the one still being written is read again next time.
+    const end = buf.lastIndexOf(10) + 1;
+    c.offset = end || from > c.offset ? from + end : c.offset;
+    for (const ev of parseLines(buf.toString("utf8", 0, end))) runEvent(c, ev);
     if (c.items.length > 1500) c.items = c.items.slice(-1000);
   }
   runCache.set(path, c);
   if (runCache.size > 60) runCache.delete(runCache.keys().next().value);
   return c;
+}
+function runEvent(c, ev) {
+  if (ev.type === "cf_start" || ev.type === "zl_start") {
+    c.meta = { agent: str(ev.agent, 64), project: str(ev.project, 64), at: when(ev.at) };
+    const tasks = (Array.isArray(ev.tasks) ? ev.tasks : []).slice(0, 50).map((x) => (isObj(x) ? { id: taskId(x.id) ?? "?", title: str(x.title, 300) } : str(x, 300)));
+    c.items.push({ t: "start", at: when(ev.at), tasks: tasks.filter(Boolean) });
+  } else if (ev.type === "stream_event") {
+    const d = ev.event?.delta;
+    if (ev.event?.type === "content_block_delta" && d?.type === "text_delta") c.partial = cutStart(c.partial + str(d.text, 20_000), 20_000);
+  } else if (ev.type === "assistant") {
+    c.partial = "";
+    for (const b of objects(ev.message?.content)) {
+      if (b.type === "text" && str(b.text, 1e6).trim()) c.items.push({ t: "text", text: clip(str(b.text, 1e6), 6000) });
+      else if (b.type === "tool_use") {
+        const item = { t: "tool", name: str(b.name, 80) || "tool", sum: toolSummary(b.input), desc: toolDesc(b.input), input: clip(asText(b.input), 3000), out: null, err: false };
+        c.tools.set(b.id, item);
+        c.items.push(item);
+      }
+    }
+  } else if (ev.type === "user") {
+    for (const b of objects(ev.message?.content)) {
+      const item = b.type === "tool_result" && c.tools.get(b.tool_use_id);
+      if (!item) continue;
+      item.out = clip(typeof b.content === "string" ? b.content : objects(b.content).map((x) => (x.type === "text" ? str(x.text, 1e6) : `[${str(x.type, 40)}]`)).join("\n"), 2500);
+      item.err = !!b.is_error;
+      c.tools.delete(b.tool_use_id);
+    }
+  } else if (ev.type === "result") c.items.push({ t: "result", ok: ev.subtype === "success", ms: num(ev.duration_ms), turns: num(ev.num_turns), cost: num(ev.total_cost_usd) });
+  else if (ev.type === "cf_end" || ev.type === "zl_end") c.items.push({ t: "end", code: num(ev.code) ?? (str(ev.code, 40) || null), at: when(ev.at) });
 }
 
 // Owner ⇄ agent chat, written by the chat bridge: whole messages; replies streamed as { stream, delta } chunks closed by
@@ -618,17 +604,18 @@ function chatOf(key) {
     return i > 1 ? `${k}|${i}` : k;
   };
   for (const e of lines) {
-    const from = e.from === "founder" ? "owner" : String(e.from ?? "");
-    if (e.stream) {
-      let m = streams.get(e.stream);
+    const at = when(e.at);
+    if (!at) continue;
+    const from = e.from === "founder" ? "owner" : str(e.from, 64);
+    const stream = str(e.stream, 80);
+    if (stream) {
+      let m = streams.get(stream);
       if (!m) {
-        m = { id: `s:${e.stream}`, from, text: "", at: e.at, open: true, last: e.at };
-        streams.set(e.stream, m);
+        m = { id: `s:${stream}`, from, text: "", at, open: true, last: at };
+        streams.set(stream, m);
         out.push(m);
       }
-      if (typeof e.text === "string") (m.text = e.text.slice(0, 6000)), (m.open = false);
-      else if (m.text.length < 6000) m.text += String(e.delta ?? "");
-      m.last = e.at;
+      grow(m, e, at);
       continue;
     }
     if (typeof e.text !== "string") continue;
@@ -637,11 +624,8 @@ function chatOf(key) {
     let x;
     if (from !== "owner" && from !== "system") {
       if ((x = t.match(/^▶ (\S+) ?([\s\S]*)$/))) {
-        let input = null;
-        try {
-          input = JSON.parse(x[2]);
-        } catch {}
-        const step = { id: idOf(e.at, from), from, at: e.at, kind: "tool", name: x[1].slice(0, 80), sum: input ? toolSummary(input) : x[2].slice(0, 300), desc: toolDesc(input), input: clip(input ? JSON.stringify(input, null, 2) : x[2], 3000), out: null, err: false };
+        const input = parseJson(x[2]);
+        const step = { id: idOf(at, from), from, at, kind: "tool", name: cut(x[1], 80), sum: isObj(input) ? toolSummary(input) : cut(x[2], 300), desc: toolDesc(input), input: clip(input ? asText(input) : x[2], 3000), out: null, err: false };
         if (!waiting.has(from)) waiting.set(from, []);
         waiting.get(from).push(step);
         out.push(step);
@@ -653,13 +637,13 @@ function chatOf(key) {
         continue;
       }
       if ((x = t.match(/^■ \S+ \(([^,]*), (\d+) [^,]+, (\d+) [^)]+\)/))) {
-        out.push({ id: idOf(e.at, from), from, at: e.at, kind: "done", ok: x[1] === "success", turns: Number(x[2]), ms: Number(x[3]) * 1000 });
+        out.push({ id: idOf(at, from), from, at, kind: "done", ok: x[1] === "success", turns: Number(x[2]), ms: Number(x[3]) * 1000 });
         waiting.delete(from);
         continue;
       }
     }
     if (!t && !att.length) continue;
-    out.push({ id: idOf(e.at, from), from, text: t.slice(0, 6000), at: e.at, ...(att.length ? { files: att } : {}) });
+    out.push({ id: idOf(at, from), from, text: cut(t, 6000), at, ...(att.length ? { files: att } : {}) });
   }
   const now = Date.now();
   for (const m of streams.values()) {
@@ -676,8 +660,10 @@ function bridgeStatus() {
   try {
     for (const f of readdirSync(OUTBOX)) {
       if (!f.endsWith(".json")) continue;
-      pending++;
-      if (Date.now() - statSync(join(OUTBOX, f)).mtimeMs > 20_000) stale = true;
+      // The bridge may take it away between the two looks.
+      const s = statSync(join(OUTBOX, f), { throwIfNoEntry: false });
+      if (s) pending++;
+      if (s && Date.now() - s.mtimeMs > 20_000) stale = true;
     }
   } catch {
     return { ok: false, reason: "outbox" };
@@ -688,17 +674,61 @@ function bridgeStatus() {
 // ---------- auth ----------
 // Password and sessions live in settings.mjs: HQ_PASSWORD until the password is changed in Settings, one session per
 // signed-in device so each can be listed and signed out.
-const auth = authModule({ STATE, PASSWORD, SESSION_DAYS, SECURE, createHmac });
+const auth = authModule({ STATE, PASSWORD, SESSION_DAYS, secure, createHmac });
 const validSession = (req) => !!auth.valid(req);
-const fails = new Map();
-let globalFails = [];
+// Wrong passwords and codes: five from one address, and that way in is closed to it for 15 minutes. Each way in counts its
+// own, so guessing pairing codes can't lock the owner out of the login page. There is no count over all addresses: anyone
+// could fill it and lock everybody out. What stops a guesser with many addresses is a password of 12 characters or more,
+// and codes with 31^8 possible values.
 const WINDOW = 15 * 60_000;
-function loginBlocked(ip) {
-  const now = Date.now();
-  globalFails = globalFails.filter((t) => now - t < WINDOW);
-  const f = (fails.get(ip) || []).filter((t) => now - t < WINDOW);
-  fails.set(ip, f);
-  return f.length >= 5 || globalFails.length >= 30;
+const TRIES = 5;
+const tries = new Map(); // "way:address" → times
+const recent = (k) => (tries.get(k) ?? []).filter((t) => Date.now() - t < WINDOW);
+const limiter = {
+  blocked: (k) => recent(k).length >= TRIES,
+  // A try counts before anything is checked, so a burst can't get past while the first checks are still running.
+  take(k) {
+    const f = recent(k);
+    if (f.length >= TRIES) return false;
+    tries.delete(k); // the most recent last, so the oldest go first when there are too many
+    tries.set(k, [...f, Date.now()]);
+    if (tries.size > 10_000) tries.delete(tries.keys().next().value);
+    return true;
+  },
+  undo: (k) => tries.set(k, recent(k).slice(0, -1)),
+  clear: (k) => tries.delete(k),
+};
+// Who is asking. A proxy's X-Forwarded-For counts only when the request comes from a private address, where a proxy would
+// be, and then only its last hop: that one the proxy saw itself, anything before it is what the caller claims.
+// CF-Connecting-IP is a header like any other unless the owner says nobody gets here except through Cloudflare. Without
+// that, visitors who come through Cloudflare and a second proxy share Cloudflare's addresses, and one of them can use up
+// the tries of all: that is why a browser that has signed in before counts by itself (see `remembered` in settings.mjs).
+const PRIVATE = /^(::1$|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|f[cd]|fe80:)/i;
+const CLOUDFLARE = process.env.HQ_TRUST_CLOUDFLARE === "1";
+function ipOf(v) {
+  const ip = String(v ?? "").trim().replace(/^\[(.+)\](:\d+)?$/, "$1").replace(/^(\d+\.\d+\.\d+\.\d+):\d+$/, "$1").replace(/^::ffff:(?=\d+\.)/i, "").replace(/%.*$/, "");
+  return isIP(ip) ? ip.toLowerCase() : "";
+}
+let shared = false;
+function addressOf(req, server) {
+  const cf = ipOf(req.headers.get("cf-connecting-ip"));
+  if (CLOUDFLARE && cf) return cf;
+  const peer = ipOf(server?.requestIP(req)?.address);
+  if (peer && !PRIVATE.test(peer)) return peer;
+  const hop = ipOf(req.headers.get("x-forwarded-for")?.split(",").pop());
+  if (cf && cf !== hop && !shared) {
+    shared = true;
+    console.log("Visitors seem to come through Cloudflare and share its addresses here. If that is the only way to reach HQ, set HQ_TRUST_CLOUDFLARE=1.");
+  }
+  return hop || peer || "local";
+}
+// Whoever has an IPv6 address has a whole /64 of them, so those count as one.
+function network(ip) {
+  if (!ip.includes(":")) return ip;
+  const [a, b] = ip.split("::");
+  const head = a ? a.split(":") : [], tail = b ? b.split(":") : [];
+  const all = b === undefined ? head : [...head, ...Array(Math.max(0, 8 - head.length - tail.length)).fill("0"), ...tail];
+  return `${all.slice(0, 4).map((x) => parseInt(x, 16).toString(16)).join(":")}::/64`;
 }
 
 // ---------- http ----------
@@ -710,8 +740,11 @@ const HEADERS = {
   "Content-Security-Policy":
     "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self'; script-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
 };
-const json = (data, status = 200, extra = {}) =>
-  new Response(JSON.stringify(data), { status, headers: { ...HEADERS, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...extra } });
+const json = (data, status = 200, { "Set-Cookie": cookies = [], ...extra } = {}) => {
+  const headers = new Headers({ ...HEADERS, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...extra });
+  for (const c of [cookies].flat()) headers.append("Set-Cookie", c);
+  return new Response(JSON.stringify(data), { status, headers });
+};
 // Versioned replies: the client sends ?v=<last version>; when nothing changed the answer is just {same:true}.
 function versioned(req, v, make) {
   if (new URL(req.url).searchParams.get("v") === v) return json({ v, same: true });
@@ -797,17 +830,16 @@ function fileExt(name, buf) {
   return ext && !IMAGE_EXT.test(ext) ? ext : "bin";
 }
 function cleanName(name, ext) {
-  const s = String(name ?? "").normalize("NFC").replace(/[\u0000-\u001f\u007f-\u009f/\\]/g, "").replace(/\s+/g, " ").trim();
+  const s = String(name ?? "").toWellFormed().normalize("NFC").replace(/[\u0000-\u001f\u007f-\u009f/\\]/g, "").replace(/\s+/g, " ").trim();
   if (!s) return `${IMAGE_EXT.test(ext) ? "image" : "file"}.${ext}`;
-  return s.length > 120 ? `${s.slice(0, 100)}…${s.slice(-19)}` : s;
+  return s.length > 120 ? `${cut(s, 100)}…${cutStart(s, 19)}` : s;
 }
 // The files of a DM or channel line: { files: [{ file, name, size? }] }, or one { file, name } in older lines.
 function filesOf(e) {
-  const list = Array.isArray(e.files) ? e.files : e.file ? [{ file: e.file, name: e.name }] : [];
-  return list
-    .filter((f) => typeof f?.file === "string" && FILE_NAME.test(f.file))
+  return objects(Array.isArray(e.files) ? e.files : [{ file: e.file, name: e.name }])
+    .filter((f) => typeof f.file === "string" && FILE_NAME.test(f.file))
     .slice(0, MAX_FILES)
-    .map((f) => ({ file: f.file, name: String(f.name ?? f.file).slice(0, 120), ...(Number.isFinite(f.size) && f.size > 0 ? { size: Math.round(f.size) } : {}) }));
+    .map((f) => ({ file: f.file, name: str(f.name, 120) || f.file, ...(Number.isFinite(f.size) && f.size > 0 ? { size: Math.round(f.size) } : {}) }));
 }
 // A message from the client: JSON, or multipart (a "json" field and up to MAX_FILES "file" fields) when files come
 // along. Returns { body, files: [{ buf, ext, name }] } or { error }.
@@ -864,30 +896,97 @@ function keepFiles(files) {
   }
 }
 
-async function api(req, url) {
+// A small JSON body: read no further than it may be, whoever sends it.
+async function smallJson(req, max = 8192) {
+  if (Number(req.headers.get("content-length") || 0) > max || !req.body) return null;
+  const parts = [];
+  let size = 0;
+  for await (const chunk of req.body) {
+    size += chunk.length;
+    if (size > max) return null;
+    parts.push(chunk);
+  }
+  try {
+    const v = clean(JSON.parse(Buffer.concat(parts).toString("utf8")));
+    return v && typeof v === "object" && !Array.isArray(v) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+async function api(req, url, server) {
   const path = url.pathname;
-  const ip = req.headers.get("cf-connecting-ip") || req.headers.get("x-forwarded-for")?.split(",")[0].trim() || "local";
+  const ip = addressOf(req, server);
+  const from = network(ip);
+  const post = req.method === "POST";
 
   if (path === "/api/meta" && req.method === "GET") return json(meta());
-  if (path === "/api/login" && req.method === "POST") {
-    if (!auth.enabled()) return json({ error: MSG.noPassword }, 503);
-    if (loginBlocked(ip)) return json({ error: MSG.tooMany }, 429);
-    const body = await req.json().catch(() => ({}));
-    if (!auth.check(body?.password ?? "")) {
-      fails.get(ip).push(Date.now());
-      globalFails.push(Date.now());
-      return json({ error: MSG.wrong }, 401);
-    }
-    fails.delete(ip);
-    return json({ ok: true }, 200, { "Set-Cookie": auth.start(req, ip) });
+  // The first visit: no password anywhere yet. The code in HQ's log shows that whoever sets one runs this server.
+  if (path === "/api/setup" && req.method === "GET") {
+    const m = meta();
+    return json({ needed: !auth.enabled(), brand: m.brand, company: m.company });
   }
-  if (path === "/api/logout" && req.method === "POST") {
+  if (path === "/api/setup" && post) {
+    if (!sameOrigin(req, url)) return json({ error: MSG.badOrigin }, 403);
+    if (auth.enabled()) return json({ error: MSG.setUp }, 409);
+    if (limiter.blocked(`setup:${from}`)) return json({ error: MSG.tooMany }, 429);
+    const body = (await smallJson(req)) ?? {};
+    if (!limiter.take(`setup:${from}`)) return json({ error: MSG.tooMany }, 429);
+    if (!auth.isSetupCode(body.code)) return json({ error: MSG.wrongCode, field: "code" }, 401);
+    limiter.clear(`setup:${from}`);
+    try {
+      const bad = auth.firstPassword(typeof body.password === "string" ? body.password : "");
+      if (bad) return json({ error: bad, field: "password" }, 400);
+      settings.firstRun(body);
+      return json({ ok: true }, 200, { "Set-Cookie": [auth.start(req, ip), auth.remember(req)] });
+    } catch (e) {
+      console.error("setup:", e?.code ?? "error");
+      return json({ error: MSG.stateStore }, 503);
+    }
+  }
+  if (path === "/api/login" && post) {
+    if (req.headers.get("origin") && !sameOrigin(req, url)) return json({ error: MSG.badOrigin }, 403);
+    if (!auth.enabled()) return json({ error: MSG.noPassword }, 503);
+    const known = auth.remembered(req);
+    const way = known ? `login:browser ${known}` : `login:${from}`;
+    if (limiter.blocked(way)) return json({ error: MSG.tooMany }, 429);
+    const body = await smallJson(req);
+    // Looked at again now that the body is in: many requests can be held open before the first wrong one counts.
+    if (!limiter.take(way)) return json({ error: MSG.tooMany }, 429);
+    const right = await auth.check(typeof body?.password === "string" ? body.password : "", !!known);
+    if (right === null) {
+      limiter.undo(way);
+      return json({ error: MSG.busy }, 429, { "Retry-After": "5" });
+    }
+    if (!right) return json({ error: MSG.wrong }, 401);
+    limiter.clear(way);
+    return json({ ok: true }, 200, { "Set-Cookie": [auth.start(req, ip), auth.remember(req)] });
+  }
+  // A phone trades the code from the web page for a session of its own.
+  if (path === "/api/pair/claim" && post) {
+    if (!sameOrigin(req, url)) return json({ error: MSG.badOrigin }, 403);
+    if (limiter.blocked(`pair:${from}`)) return json({ error: MSG.tooMany }, 429);
+    const body = await smallJson(req);
+    if (!limiter.take(`pair:${from}`)) return json({ error: MSG.tooMany }, 429);
+    if (!auth.enabled() || !auth.claim(body?.code)) return json({ error: MSG.badPair }, 401);
+    limiter.clear(`pair:${from}`);
+    const m = meta();
+    return json({ ok: true, brand: m.brand, company: m.company }, 200, { "Set-Cookie": auth.start(req, ip, { name: typeof body.name === "string" ? body.name : "", app: true }) });
+  }
+  if (path === "/api/logout" && post) {
+    if (req.headers.get("origin") && !sameOrigin(req, url)) return json({ error: MSG.badOrigin }, 403);
     auth.end(req);
-    return json({ ok: true }, 200, { "Set-Cookie": `hq_session=; HttpOnly;${SECURE} SameSite=Lax; Path=/; Max-Age=0` });
+    return json({ ok: true }, 200, { "Set-Cookie": `hq_session=; HttpOnly;${secure(req) ? " Secure;" : ""} SameSite=Lax; Path=/; Max-Age=0` });
   }
   if (!validSession(req)) return json({ error: auth.enabled() ? MSG.login : MSG.noPassword, login: auth.enabled() }, 401);
+  if (path === "/api/pair" && post) {
+    if (!sameOrigin(req, url)) return json({ error: MSG.badOrigin }, 403);
+    // The address the browser is on is the one the phone can reach too.
+    const { code, expires, seconds } = auth.pair();
+    return json({ code, expires, seconds, link: `chatforce://pair?u=${encodeURIComponent(new URL(req.headers.get("origin")).origin)}&c=${code}` });
+  }
   if (path.startsWith("/api/settings") || path === "/api/speak" || path === "/api/transcribe") {
-    const r = await settings.handle(req, url, sameOrigin);
+    const r = await settings.handle(req, url, sameOrigin, ip);
     if (r) return r;
   }
 
@@ -896,12 +995,15 @@ async function api(req, url) {
       .filter((x) => x.agent)
       .map((x) => stamp(chatFile(x.key)));
     // Each running agent's log is part of the version, so the live step under their name follows the work.
-    const logs = running().map((x) => (x.file && RUNFILE.test(x.file) && SLUG.test(x.agent) ? stamp(runPath(x.agent, x.file)) : ""));
-    const v = Bun.hash([stamp(teamFile()), stamp(CONFIG), stamp(join(STATE, "settings.json")), stamp(join(STATE, "workspaces.json")), stamp(AVATARS), stamp(MARKS), stamp(RUNNING), stamp(PROJECTS), stamp(OUTBOX), stamp(EDGES), stamp(CHANNEL), stamp(COMMANDS), ...chats, ...logs, ...listDir(PROJECTS).map((s) => stamp(join(PROJECTS, s, "project.json")))].join("|")).toString(36);
+    const logs = running().map((x) => (x.file && isRun(x.file) ? stamp(runPath(x.agent, x.file)) : ""));
+    const setup = settings.setup();
+    const agent = settings.agent();
+    const models = settings.modelNames();
+    const v = Bun.hash([JSON.stringify([setup, agent, models]), stamp(teamFile()), stamp(CONFIG), stamp(join(STATE, "settings.json")), stamp(join(STATE, "workspaces.json")), stamp(AVATARS), stamp(MARKS), stamp(RUNNING), stamp(PROJECTS), stamp(OUTBOX), stamp(EDGES), stamp(CHANNEL), stamp(COMMANDS), ...chats, ...logs, ...listDir(PROJECTS).map((s) => stamp(join(PROJECTS, s, "project.json")))].join("|")).toString(36);
     return versioned(req, v, () => {
       const cmd = commands();
       const ws = settings.workspaceOf();
-      return { workspaces: settings.workspaces(), members: members(), lead: lead(), avatars: avatars(), marks: marks(), running: running(true), projects: projects().map((p) => ({ ...p, ws: ws(p.slug) })), bridge: bridgeStatus(), activity: activity(), links: links(), commands: cmd ? { manager: cmd.manager } : null, voice: settings.engines() };
+      return { workspaces: settings.workspaces(), members: members(), lead: lead(), avatars: avatars(), marks: marks(), running: running(true), projects: projects().map((p) => ({ ...p, ws: ws(p.slug) })), bridge: bridgeStatus(), activity: activity(), links: links(), commands: cmd ? { manager: cmd.manager } : null, voice: settings.engines(), setup, agent, models };
     });
   }
   if (path === "/api/feed" && req.method === "GET") {
@@ -925,7 +1027,7 @@ async function api(req, url) {
   }
   m = path.match(/^\/api\/run\/([a-z0-9-]+)\/([^/]+)$/);
   if (m && req.method === "GET") {
-    if (!memberKeys().has(m[1]) || !RUNFILE.test(m[2])) return json({ error: MSG.noRun }, 404);
+    if (!memberKeys().has(m[1]) || !isRun(m[2])) return json({ error: MSG.noRun }, 404);
     const f = join(AGENTS, m[1], "live", m[2]);
     const act = running().some((x) => x.agent === m[1] && x.file === m[2]);
     const v = `${stamp(f)}|${act}`;
@@ -933,7 +1035,7 @@ async function api(req, url) {
     const c = parseRun(f);
     if (!c) return json({ error: MSG.noRun }, 404);
     const items = c.items.slice(-500);
-    return json({ v, data: { agent: m[1], file: m[2], meta: c.meta, running: act, partial: act ? c.partial.slice(-4000) : "", items, trimmed: c.items.length - items.length } });
+    return json({ v, data: { agent: m[1], file: m[2], meta: c.meta, running: act, partial: act ? cutStart(c.partial, 4000) : "", items, trimmed: c.items.length - items.length } });
   }
   m = path.match(/^\/api\/avatar\/([a-z0-9-]+)$/);
   if (m && (req.method === "PUT" || req.method === "DELETE")) {
@@ -954,6 +1056,11 @@ async function api(req, url) {
     if (out === false) return json({ error: MSG.markStore }, 503);
     return json({ ok: true, marks: out });
   }
+  // An answer the owner reports: kept on this server, listed in Settings, Maintenance.
+  if (path === "/api/report" && post) {
+    if (!sameOrigin(req, url)) return json({ error: MSG.badOrigin }, 403);
+    return settings.report(await smallJson(req, 64 * 1024));
+  }
   m = path.match(/^\/api\/dm\/([a-z0-9-]+)$/);
   if (m) {
     const who = members().find((x) => x.key === m[1]);
@@ -969,7 +1076,7 @@ async function api(req, url) {
       if (!who.agent) return json({ error: MSG.noWebChat(who.name) }, 400);
       const msg = await readMessage(req);
       if (msg.error) return json({ error: msg.error }, msg.status ?? 400);
-      const text = String(msg.body?.text ?? "").trim();
+      const text = plainText(str(msg.body?.text, 4000)).trim();
       if ((!text && !msg.files.length) || text.length > 2000) return json({ error: MSG.length }, 400);
       const limit = overLimit(who.key, CHAT_PER_HOUR, MSG.hourLimit);
       if (limit) return json({ error: limit }, 429);
@@ -988,12 +1095,12 @@ async function api(req, url) {
     const msg = await readMessage(req);
     if (msg.error) return json({ error: msg.error }, msg.status ?? 400);
     const body = msg.body;
-    const project = body?.project == null ? null : String(body.project);
+    const project = body?.project == null ? null : str(body.project, 80);
     if (project !== null && !projects().some((p) => p.slug === project && p.status === "active")) return json({ error: MSG.noChannel }, 400);
-    const text = String(body?.text ?? "").trim();
+    const text = plainText(str(body?.text, 4000)).trim();
     if ((!text && !msg.files.length) || text.length > 2000) return json({ error: MSG.length }, 400);
     const agents = new Set(members().filter((x) => x.agent).map((x) => x.key));
-    const to = [...new Set(Array.isArray(body?.to) ? body.to.map(String).filter((k) => agents.has(k)) : [])].slice(0, MAX_MENTIONS);
+    const to = [...new Set(Array.isArray(body?.to) ? body.to.filter((k) => agents.has(k)) : [])].slice(0, MAX_MENTIONS);
     if (!to.length && !lead()) return json({ error: MSG.noChannel }, 400);
     const bucket = `#${project ?? "team"}`;
     const limit = overLimit(bucket, CHANNEL_PER_HOUR, MSG.channelHourLimit);
@@ -1009,9 +1116,11 @@ async function api(req, url) {
   if (path === "/api/commands" && req.method === "GET") {
     if (!commands()) return json({ error: MSG.noCommands }, 404);
     // The minute is part of the version, so a mirror that stops writing shows as stale within a minute or so.
-    return versioned(req, `${stamp(COMMANDS)}|${stamp(OUTBOX)}|${Math.floor(Date.now() / 60_000)}`, () => {
+    // `local` says a message has no copy on Discord, which is news only while Discord is connected.
+    const discord = settings.agent().discord;
+    return versioned(req, `${stamp(COMMANDS)}|${stamp(OUTBOX)}|${Math.floor(Date.now() / 60_000)}|${discord}`, () => {
       const c = commands();
-      return { messages: c.messages, manager: c.manager, sync: commandsSync(c), bridge: bridgeStatus() };
+      return { messages: discord ? c.messages : c.messages.map(({ local, ...m }) => m), manager: c.manager, sync: commandsSync(c), bridge: bridgeStatus() };
     });
   }
   if (path === "/api/commands" && req.method === "POST") {
@@ -1019,7 +1128,7 @@ async function api(req, url) {
     if (!commands()) return json({ error: MSG.noCommands }, 400);
     const msg = await readMessage(req);
     if (msg.error) return json({ error: msg.error }, msg.status ?? 400);
-    const text = String(msg.body?.text ?? "").trim();
+    const text = plainText(str(msg.body?.text, 4000)).trim();
     const reply = msg.body?.reply;
     if (text.length > 2000 || (!text && !msg.files.length)) return json({ error: MSG.length }, 400);
     const now = Date.now();
@@ -1028,7 +1137,7 @@ async function api(req, url) {
     if (recent.length >= COMMANDS_PER_HOUR) return json({ error: MSG.commandsHourLimit }, 429);
     const files = keepFiles(msg.files);
     if (!files) return json({ error: MSG.outbox }, 503);
-    const id = drop({ type: "commands", text, reply: /^\d{15,25}$/.test(String(reply ?? "")) ? String(reply) : null, files });
+    const id = drop({ type: "commands", text, reply: /^\d{15,25}$/.test(str(reply)) ? str(reply) : null, files });
     if (!id) return json({ error: MSG.outbox }, 503);
     recent.push(now);
     return json({ ok: true, id }, 202);
@@ -1038,9 +1147,9 @@ async function api(req, url) {
   m = path.match(/^\/api\/file\/([^/]+)$/);
   if (m && req.method === "GET") {
     if (!FILE_NAME.test(m[1])) return json({ error: MSG.notFound }, 404);
-    let f = Bun.file(join(FILES, m[1]));
-    if (!(await f.exists())) f = Bun.file(join(COMMAND_FILES, m[1]));
-    if (!(await f.exists())) return json({ error: MSG.notFound }, 404);
+    const at = [FILES, COMMAND_FILES].map((d) => join(d, m[1])).find((p) => statSync(p, { throwIfNoEntry: false })?.isFile());
+    if (!at) return json({ error: MSG.notFound }, 404);
+    const f = Bun.file(at);
     const type = FILE_TYPES[extname(m[1])];
     const headers = {
       ...HEADERS,
@@ -1063,18 +1172,34 @@ async function api(req, url) {
   return json({ error: MSG.notFound }, 404);
 }
 
-settings = settingsModule({ DATA, OUTBOX, STATE, json, members, projects, meta, auth, bridgeStatus });
+settings = settingsModule({ DATA, OUTBOX, STATE, json, members, team: rawTeam, projects, meta: metaFull, auth, bridgeStatus, spoken, limiter });
+
+// Settings is a long answer (every catalog is in it) that is asked for again and again, so long answers travel compressed.
+async function squeeze(req, r) {
+  if (!/\bgzip\b/.test(req.headers.get("accept-encoding") || "") || !/^application\/json/.test(r.headers.get("content-type") || "")) return r;
+  const body = new Uint8Array(await r.arrayBuffer());
+  const headers = new Headers(r.headers);
+  if (body.length < 4096) return new Response(body, { status: r.status, headers });
+  headers.set("Content-Encoding", "gzip");
+  headers.append("Vary", "Accept-Encoding");
+  return new Response(Bun.gzipSync(body), { status: r.status, headers });
+}
 
 Bun.serve({
   port: PORT,
   idleTimeout: 30,
   maxRequestBodySize: MAX_UPLOAD + 2 * 1024 * 1024,
-  async fetch(req) {
-    const url = new URL(req.url);
+  async fetch(req, server) {
+    let url;
+    try {
+      url = new URL(req.url);
+    } catch {
+      return new Response("Bad request", { status: 400 });
+    }
     if (url.pathname === "/healthz") return new Response("ok");
     if (url.pathname.startsWith("/api/")) {
       try {
-        return await api(req, url);
+        return await squeeze(req, await api(req, url, server));
       } catch (e) {
         console.error(e);
         return json({ error: MSG.server }, 500);
@@ -1090,3 +1215,5 @@ Bun.serve({
   },
 });
 console.log(`Chatforce HQ on :${PORT} · data ${DATA} · outbox ${OUTBOX}`);
+if (PASSWORD && PASSWORD.length < 12 && !auth.custom()) console.log("HQ_PASSWORD is short. Use 12 characters or more if HQ can be reached from the internet.");
+if (auth.setupCode()) console.log(`\n  HQ has no password yet. Open it in your browser and enter this setup code:\n\n      ${auth.setupCode()}\n`);

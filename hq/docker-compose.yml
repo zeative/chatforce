@@ -5,11 +5,14 @@ services:
     build: .
     restart: unless-stopped
     environment:
-      - HQ_PASSWORD=${HQ_PASSWORD:?Set HQ_PASSWORD}
+      # Empty: the first visit sets the password, with the setup code from `docker compose logs hq`.
+      - HQ_PASSWORD=${HQ_PASSWORD:-}
       - HQ_BRAND=${HQ_BRAND:-}
       - HQ_COMPANY=${HQ_COMPANY:-}
       - HQ_OWNER=${HQ_OWNER:-}
       - HQ_INSECURE_COOKIE=${HQ_INSECURE_COOKIE:-}
+      # 1 when HQ can only be reached through Cloudflare: then visitors are told apart by their own address.
+      - HQ_TRUST_CLOUDFLARE=${HQ_TRUST_CLOUDFLARE:-}
     volumes:
       - type: volume
         source: agent_home
@@ -20,7 +23,7 @@ services:
         target: /outbox
         volume:
           subpath: ${OUTBOX_SUBPATH:-hq-outbox}
-      # HQ's own state: custom avatars.
+      # HQ's own state: the password, sessions, settings.
       - hq_state:/state
     expose:
       - "3000"
