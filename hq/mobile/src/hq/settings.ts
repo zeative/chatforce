@@ -18,6 +18,9 @@ export type SRow = Action & {
   kind: 'info' | 'text' | 'select' | 'number' | 'toggle' | 'button' | 'link' | 'item' | 'order' | 'voice' | 'meter' | 'client' | 'keys' | 'swatches';
   id?: string;
   label: string;
+  // A fact that belongs under the name ("No token", "Active 2 h ago"). HQ never sends explanations.
+  detail?: string | null;
+  // Only for `voice`: the chosen voice's name, until the library has loaded.
   hint?: string;
   value?: unknown;
   tone?: 'ok' | 'warn' | 'bad' | null;
@@ -45,7 +48,7 @@ export type SRow = Action & {
   href?: string | null;
   sub?: string;
 };
-export type Card = { kind?: 'note'; tone?: string; text?: string; title?: string | null; note?: string; rows?: SRow[]; button?: Action | null; search?: boolean; count?: number };
+export type Card = { kind?: 'note'; tone?: string; text?: string; title?: string | null; rows?: SRow[]; button?: Action | null; search?: boolean; count?: number };
 export type NavItem = { id: string; title: string; icon: string; local: boolean };
 export type Job = { id: string; op: string; target?: string; ok?: boolean; message?: string; error?: string; at?: string | number; slow?: boolean };
 export type Settings = {

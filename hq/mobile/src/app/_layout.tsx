@@ -6,8 +6,9 @@ import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 
+import { S } from '@/components/settings';
 import { StoreProvider, useBoot, useMode } from '@/store';
-import { C, F } from '@/theme';
+import { C } from '@/theme';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -26,7 +27,7 @@ export default function RootLayout() {
   }, [loaded, mode]);
   if (!loaded) return null;
 
-  const sheet = { presentation: 'formSheet', headerShown: false, sheetGrabberVisible: true, contentStyle: { backgroundColor: C.surface } } as const;
+  const sheet = { presentation: 'formSheet', sheetGrabberVisible: true, contentStyle: { backgroundColor: C.surface } } as const;
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: C.base }}>
       <KeyboardProvider>
@@ -34,24 +35,17 @@ export default function RootLayout() {
           <ThemeProvider value={theme}>
             <StatusBar style="light" />
             <Stack
-              screenOptions={{
-                headerTransparent: false,
-                headerStyle: { backgroundColor: C.base },
-                headerTintColor: C.text,
-                headerTitleStyle: { fontFamily: F.bold, fontSize: 17, color: '#fff' },
-                headerBackButtonDisplayMode: 'minimal',
-                headerShadowVisible: false,
-                contentStyle: { backgroundColor: C.base },
-              }}>
-              <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-              <Stack.Screen name="signin" options={{ headerShown: false, animation: 'fade', gestureEnabled: false }} />
+              // Screens draw their own top (components/topbar.tsx), so none of them wears iOS's floating glass buttons.
+              screenOptions={{ headerShown: false, contentStyle: { backgroundColor: C.base } }}>
+              <Stack.Screen name="(tabs)" />
+              <Stack.Screen name="signin" options={{ animation: 'fade', gestureEnabled: false }} />
               <Stack.Screen name="profile/[id]" options={{ ...sheet, sheetAllowedDetents: [0.5, 0.92] }} />
               <Stack.Screen name="message" options={{ ...sheet, sheetAllowedDetents: [0.56, 0.8] }} />
               <Stack.Screen name="pins/[id]" options={{ ...sheet, sheetAllowedDetents: [0.6, 0.92] }} />
-              <Stack.Screen name="jump" options={{ presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: C.surface } }} />
-              <Stack.Screen name="avatar" options={{ presentation: 'modal', headerTransparent: false, headerStyle: { backgroundColor: C.surface }, title: 'Edit avatar', contentStyle: { backgroundColor: C.surface } }} />
-              <Stack.Screen name="settings" options={{ presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: C.base } }} />
-              <Stack.Screen name="viewer" options={{ presentation: 'fullScreenModal', headerShown: false, animation: 'fade', contentStyle: { backgroundColor: '#000' } }} />
+              <Stack.Screen name="jump" options={{ presentation: 'modal', contentStyle: { backgroundColor: C.surface } }} />
+              <Stack.Screen name="avatar" options={{ presentation: 'modal', contentStyle: { backgroundColor: C.surface } }} />
+              <Stack.Screen name="settings" options={{ presentation: 'modal', contentStyle: { backgroundColor: S.sheet } }} />
+              <Stack.Screen name="viewer" options={{ presentation: 'fullScreenModal', animation: 'fade', contentStyle: { backgroundColor: '#000' } }} />
             </Stack>
           </ThemeProvider>
         </StoreProvider>

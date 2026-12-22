@@ -84,7 +84,7 @@ export function settingsModule(ctx) {
   const since = (iso) => (iso ? dur(Math.max(0, (Date.now() - Date.parse(iso)) / 1000)) : "");
   const MODEL_NAMES = { "claude-opus-5-5": "Opus 5.5", "claude-opus-4-8": "Opus 4.8", "claude-sonnet-5-5": "Sonnet 5.5", "claude-haiku-4-5-20251001": "Haiku 4.5", "claude-fable-5-2": "Fable 5.2" };
   const modelName = (m) => MODEL_NAMES[m] ?? String(m || "").replace(/^claude-/, "").replace(/-(\d)-(\d)$/, " $1.$2");
-  const notConnected = (what) => ({ kind: "note", tone: "warn", text: `${what} come from the agent server, and it hasn't reported in yet. Once tools/hq-settings.mjs runs there (pm2 "settings"), this fills in.` });
+  const notConnected = () => ({ kind: "note", tone: "warn", text: "Agent server isn't connected" });
 
   // ---------- the sidebar ----------
   // `local` sections live on each device and are drawn by the client itself.
@@ -104,8 +104,8 @@ export function settingsModule(ctx) {
       {
         title: "Your HQ",
         rows: [
-          { kind: "text", id: "company", label: "Company name", hint: "The name at the top of the sidebar and in the app.", value: h.company ?? "", placeholder: m.company, op: "hq.set", args: { field: "company" }, max: 40 },
-          { kind: "text", id: "owner", label: "Your name", hint: "How HQ labels your messages. The agents keep calling you what their prompts say.", value: h.owner ?? "", placeholder: m.owner, op: "hq.set", args: { field: "owner" }, max: 40 },
+          { kind: "text", id: "company", label: "Company name", value: h.company ?? "", placeholder: m.company, op: "hq.set", args: { field: "company" }, max: 40 },
+          { kind: "text", id: "owner", label: "Your name", value: h.owner ?? "", placeholder: m.owner, op: "hq.set", args: { field: "owner" }, max: 40 },
         ],
       },
       {
@@ -126,12 +126,11 @@ export function settingsModule(ctx) {
     const v = read(VOICE, null);
     const names = new Set(secretNames());
     const hasEleven = names.has("ELEVENLABS_API_KEY"), hasOpenai = names.has("OPENAI_API_KEY");
-    const keyNote = (has, name) => (has ? `Uses the agents' ${name} key.` : `Needs ${name} in Secrets.`);
+    const keyNote = (has, name) => (has ? "" : `No ${name}`);
     const speakEngine = h.speak.engine || "device";
     const cards = [
       {
         title: "Speak Message",
-        note: "Reads a message aloud from its menu. With ElevenLabs or OpenAI each agent speaks in their own meeting-room voice.",
         rows: [
           {
             kind: "select",
@@ -139,22 +138,21 @@ export function settingsModule(ctx) {
             label: "Engine",
             value: speakEngine,
             options: [
-              { value: "device", label: "This device", hint: "Free, works offline, one voice for everyone." },
+              { value: "device", label: "This device" },
               { value: "elevenlabs", label: "ElevenLabs", hint: keyNote(hasEleven, "ELEVENLABS_API_KEY"), off: !hasEleven },
               { value: "openai", label: "OpenAI", hint: keyNote(hasOpenai, "OPENAI_API_KEY"), off: !hasOpenai },
             ],
             op: "hq.set",
             args: { field: "speak.engine" },
           },
-          speakEngine === "elevenlabs" ? { kind: "select", id: "speak.model", label: "ElevenLabs model", hint: "Flash is fastest and cheapest; v3 and v4 sound most human.", value: h.speak.model || "eleven_flash_v2_5", options: ELEVEN_MODELS.map((x) => ({ value: x, label: x.replace(/^eleven_/, "").replaceAll("_", " ") })), op: "hq.set", args: { field: "speak.model" } } : null,
+          speakEngine === "elevenlabs" ? { kind: "select", id: "speak.model", label: "ElevenLabs model", value: h.speak.model || "eleven_flash_v2_5", options: ELEVEN_MODELS.map((x) => ({ value: x, label: x.replace(/^eleven_/, "").replaceAll("_", " ") })), op: "hq.set", args: { field: "speak.model" } } : null,
           speakEngine === "openai" ? { kind: "select", id: "speak.openaiModel", label: "OpenAI model", value: h.speak.openaiModel || "gpt-4o-mini-tts", options: OPENAI_TTS.map((x) => ({ value: x, label: x })), op: "hq.set", args: { field: "speak.openaiModel" } } : null,
           { kind: "number", id: "speak.rate", label: "Speed", value: h.speak.rate ?? 1, min: 0.7, max: 1.5, step: 0.05, unit: "×", def: 1, op: "hq.set", args: { field: "speak.rate" } },
-          { kind: "button", label: "Hear a sample", hint: "Plays a line in the CEO's voice with the engine above.", button: "Play", client: "speak-sample" },
+          { kind: "button", label: "Hear a sample", button: "Play", client: "speak-sample" },
         ].filter(Boolean),
       },
       {
         title: "Voice typing",
-        note: "The microphone in the message box. Your words are turned into text you can edit before sending.",
         rows: [
           {
             kind: "select",
@@ -162,7 +160,7 @@ export function settingsModule(ctx) {
             label: "Engine",
             value: h.dictation.engine || "device",
             options: [
-              { value: "device", label: "This device", hint: "The browser's or the keyboard's own dictation." },
+              { value: "device", label: "This device" },
               { value: "elevenlabs", label: "ElevenLabs Scribe", hint: keyNote(hasEleven, "ELEVENLABS_API_KEY"), off: !hasEleven },
               { value: "openai", label: "OpenAI", hint: keyNote(hasOpenai, "OPENAI_API_KEY"), off: !hasOpenai },
             ],
@@ -173,13 +171,12 @@ export function settingsModule(ctx) {
         ],
       },
     ];
-    if (!v) return [...cards, { kind: "note", text: "The meeting room and voice notes are set in the agent server's layouts/voice.json, which isn't there." }];
+    if (!v) return cards;
     const order = Array.isArray(v.sttOrder) && v.sttOrder.length ? v.sttOrder : ["elevenlabs", "qwen", "openai"];
     const STT = { elevenlabs: "ElevenLabs Scribe", qwen: "Qwen ASR", openai: "OpenAI" };
     const STT_KEY = { elevenlabs: "ELEVENLABS_API_KEY", qwen: "QWEN_API_KEY", openai: "OPENAI_API_KEY" };
     cards.push({
       title: "Voice notes",
-      note: "When you send the agents a voice note, they try these in order until one gives text.",
       rows: [
         {
           kind: "order",
@@ -196,23 +193,21 @@ export function settingsModule(ctx) {
     const provider = v.provider || v.ttsProvider || "elevenlabs";
     cards.push({
       title: "Meeting room",
-      note: "The voice channel where you talk to the team in Discord. Saving restarts it, so an ongoing meeting drops.",
       rows: [
         { kind: "select", id: "provider", label: "Voice engine", value: provider, options: [{ value: "elevenlabs", label: "ElevenLabs", hint: keyNote(hasEleven, "ELEVENLABS_API_KEY") }, { value: "openai", label: "OpenAI Realtime", hint: keyNote(hasOpenai, "OPENAI_API_KEY") }], op: "voice.set", args: { field: "provider" }, agents: true },
         provider === "elevenlabs" ? { kind: "select", id: "ttsModel", label: "Voice model", value: v.ttsModel || "eleven_v4", options: [...new Set([v.ttsModel, ...ELEVEN_MODELS].filter(Boolean))].map((x) => ({ value: x, label: x.replace(/^eleven_/, "").replaceAll("_", " ") })), op: "voice.set", args: { field: "ttsModel" }, agents: true } : null,
-        provider === "elevenlabs" ? { kind: "number", id: "tempo", label: "Tempo", hint: "Speeds speech up without raising the pitch.", value: v.tempo ?? 1, min: 0.8, max: 1.6, step: 0.05, unit: "×", def: 1, op: "voice.set", args: { field: "tempo" }, agents: true } : null,
+        provider === "elevenlabs" ? { kind: "number", id: "tempo", label: "Tempo", value: v.tempo ?? 1, min: 0.8, max: 1.6, step: 0.05, unit: "×", def: 1, op: "voice.set", args: { field: "tempo" }, agents: true } : null,
         provider === "openai" ? { kind: "select", id: "openai.ttsModel", label: "Voice model", value: v.openai?.ttsModel || "gpt-4o-mini-tts", options: [...new Set([v.openai?.ttsModel, ...OPENAI_TTS].filter(Boolean))].map((x) => ({ value: x, label: x })), op: "voice.set", args: { field: "openai.ttsModel" }, agents: true } : null,
         provider === "openai" ? { kind: "number", id: "openai.speed", label: "Speed", value: v.openai?.speed ?? 1, min: 0.5, max: 2, step: 0.05, unit: "×", def: 1, op: "voice.set", args: { field: "openai.speed" }, agents: true } : null,
         provider === "openai" ? { kind: "text", id: "openai.instructions", label: "How they speak", value: v.openai?.instructions ?? "", multiline: true, max: 2000, op: "voice.set", args: { field: "openai.instructions" }, agents: true } : null,
-        { kind: "number", id: "silenceMs", label: "Pause before they answer", hint: "How long you're quiet before your turn ends.", value: v.silenceMs ?? 1000, min: 300, max: 3000, step: 100, unit: "ms", def: 1000, op: "voice.set", args: { field: "silenceMs" }, agents: true },
+        { kind: "number", id: "silenceMs", label: "Pause before they answer", value: v.silenceMs ?? 1000, min: 300, max: 3000, step: 100, unit: "ms", def: 1000, op: "voice.set", args: { field: "silenceMs" }, agents: true },
         { kind: "select", id: "sttLanguage", label: "Your language", value: v.sttLanguage || "id", options: [{ value: "id", label: "Indonesian" }, { value: "en", label: "English" }], op: "voice.set", args: { field: "sttLanguage" }, agents: true },
-        { kind: "text", id: "sttKeyterms", label: "Words to hear right", hint: "Names and terms the transcriber should expect, separated by commas.", value: (v.sttKeyterms || []).join(", "), multiline: true, max: 4000, list: true, op: "voice.set", args: { field: "sttKeyterms" }, agents: true },
+        { kind: "text", id: "sttKeyterms", label: "Words to hear right", value: (v.sttKeyterms || []).join(", "), multiline: true, max: 4000, list: true, op: "voice.set", args: { field: "sttKeyterms" }, agents: true },
       ].filter(Boolean),
     });
     const voices = provider === "openai" ? v.openai?.voices || {} : v.voices || {};
     cards.push({
       title: "Voices",
-      note: provider === "openai" ? "OpenAI voice per member, also used by Speak Message with OpenAI." : "ElevenLabs voice per member, also used by Speak Message with ElevenLabs. Pick from your ElevenLabs library.",
       rows: team.map((m) => ({
         kind: "voice",
         id: `voice.${m.key}`,
@@ -239,9 +234,8 @@ export function settingsModule(ctx) {
       const resets = (w) => (w?.resets_at ? new Date(w.resets_at * 1000).toISOString() : null);
       cards.push({
         title: "Claude Code",
-        note: "Every agent and the Manager run on Claude Code. When the account in use nears its limit, the next one in this order takes over.",
         rows: [
-          { kind: "order", id: "accounts", label: "Switch order", hint: "Accounts that are off are never picked on their own.", items: a.order.concat(a.keys.filter((k) => !a.order.includes(k))).map((k) => ({ value: k, label: a.labels[k] || `Account ${k}`, on: a.order.includes(k), hint: a.ready[k] ? "" : "No login" })), op: "account.order", args: {}, agents: true },
+          { kind: "order", id: "accounts", label: "Switch order", items: a.order.concat(a.keys.filter((k) => !a.order.includes(k))).map((k) => ({ value: k, label: a.labels[k] || `Account ${k}`, on: a.order.includes(k), hint: a.ready[k] ? "" : "No login" })), op: "account.order", args: {}, agents: true },
           ...a.keys.map((k) => {
             const u = acc[k] || {};
             const five = pct(u.five?.used_percentage), week = pct(u.week?.used_percentage);
@@ -254,19 +248,19 @@ export function settingsModule(ctx) {
               label: a.labels[k] || `Account ${k}`,
               badge: active ? "In use" : null,
               status: !a.ready[k] ? "off" : hot >= 98 ? "bad" : hot >= 80 ? "warn" : "ok",
-              hint: !a.ready[k] ? (k === "A" ? "Not logged in on the agent server." : `No token yet. Add one with \`claude setup-token\`.`) : u.at ? `Checked ${since(u.at)} ago` : "Not checked yet",
+              detail: a.ready[k] ? null : k === "A" ? "Not logged in" : "No token",
               meters: a.ready[k] && (five != null || week != null) ? [{ label: "5 hours", value: five ?? 0, resets: resets(u.five) }, { label: "Week", value: week ?? 0, resets: resets(u.week) }] : null,
               actions: [
                 a.ready[k] && !active ? { label: "Use now", op: "account.use", args: { key: k }, confirm: `Switch every agent to ${a.labels[k] || k}? The Manager restarts.` } : null,
                 { label: "Rename", op: "account.label", args: { key: k }, inputs: [{ key: "label", label: "Name", value: a.labels[k] || "", max: 40 }] },
-                a.tokens[k] ? { label: a.ready[k] ? "Replace token" : "Add token", op: "secret.set", args: { name: a.tokens[k] }, inputs: [{ key: "value", label: `Token (${a.tokens[k]})`, secret: true, hint: "From `claude setup-token` on any computer signed in to that account." }] } : null,
+                a.tokens[k] ? { label: a.ready[k] ? "Replace token" : "Add token", op: "secret.set", args: { name: a.tokens[k] }, inputs: [{ key: "value", label: "Token from claude setup-token", secret: true }] } : null,
               ].filter(Boolean),
               agents: true,
             };
           }),
         ],
       });
-    } else cards.push(notConnected("Claude accounts"));
+    } else cards.push(notConnected());
     const KEYS = [
       ["OpenAI", "OPENAI_API_KEY", "Voice notes, the meeting room, embeddings for the learning loop"],
       ["ElevenLabs", "ELEVENLABS_API_KEY", "Meeting-room voices, voice notes, Speak Message"],
@@ -279,13 +273,11 @@ export function settingsModule(ctx) {
     ].filter(([, k, use]) => use || names.has(k));
     cards.push({
       title: "Other AI services",
-      note: "Keys the agents' tools use. They're stored in Secrets on the agent server.",
-      rows: KEYS.map(([name, key, use]) => ({
+      rows: KEYS.map(([name, key]) => ({
         kind: "item",
         id: `key.${key}`,
         icon: "key",
         label: name,
-        hint: [use, key].filter(Boolean).join(" · "),
         status: names.has(key) ? "ok" : "off",
         badge: names.has(key) ? null : "Not set",
         actions: [
@@ -300,14 +292,14 @@ export function settingsModule(ctx) {
         title: "Command-line tools",
         rows: [
           { kind: "info", label: "Claude Code", value: s.versions.claude || "Not found", tone: s.versions.claude ? null : "bad", mono: true },
-          { kind: "info", label: "Codex", value: s.versions.codex || "Not installed", mono: !!s.versions.codex, hint: "Installed for you; the agents don't run on it." },
+          { kind: "info", label: "Codex", value: s.versions.codex || "Not installed", mono: !!s.versions.codex },
         ],
       });
     return cards;
   }
 
   function models(s) {
-    if (!s) return [notConnected("Models")];
+    if (!s) return [notConnected()];
     const allowed = s.models || [];
     const rt = { ...s.runtime.defaults, ...s.runtime.set };
     const opts = (def) => [{ value: "", label: `Default (${modelName(def)})` }, ...allowed.map((m) => ({ value: m, label: modelName(m) }))];
@@ -315,40 +307,36 @@ export function settingsModule(ctx) {
     return [
       {
         title: "Defaults",
-        note: "Changing these restarts the agent daemon. Runs at work keep going.",
         rows: [
-          { kind: "select", id: "defaultModel", label: "Default model", hint: "Board tasks and your messages.", value: s.runtime.set.defaultModel || "", options: opts(s.runtime.defaults.defaultModel), op: "runtime.set", args: { field: "defaultModel" }, empty: null, agents: true },
-          { kind: "select", id: "lightModel", label: "Light runs", hint: "Routine messages between agents, with no task behind them.", value: s.runtime.set.lightModel || "", options: opts(s.runtime.defaults.lightModel), op: "runtime.set", args: { field: "lightModel" }, empty: null, agents: true },
+          { kind: "select", id: "defaultModel", label: "Default model", value: s.runtime.set.defaultModel || "", options: opts(s.runtime.defaults.defaultModel), op: "runtime.set", args: { field: "defaultModel" }, empty: null, agents: true },
+          { kind: "select", id: "lightModel", label: "Light runs", value: s.runtime.set.lightModel || "", options: opts(s.runtime.defaults.lightModel), op: "runtime.set", args: { field: "lightModel" }, empty: null, agents: true },
         ],
       },
       {
         title: "Per member",
-        note: `Who runs on what for their own work. Default means ${modelName(rt.defaultModel)}.`,
         rows: team.map((m) => ({ kind: "select", id: `member.${m.key}`, avatar: m.key, label: m.name, value: m.model || "", options: opts(rt.defaultModel), op: "model.member", args: { key: m.key }, valueKey: "model", empty: null, agents: true })),
       },
       {
         title: "Per project",
-        note: "A project's model wins over the member's. The rest are in Projects.",
         rows: [{ kind: "link", label: "Set models per project", to: "projects" }],
       },
     ];
   }
 
   function runs(s) {
-    if (!s) return [notConnected("Run settings")];
+    if (!s) return [notConnected()];
     const d = s.runtime.defaults, set = s.runtime.set;
     const num = (field, label, hint, min, max, unit) => ({ kind: "number", id: field, label, hint, value: set[field] ?? d[field], def: d[field], min, max, step: 1, unit, op: "runtime.set", args: { field }, agents: true });
     return [
       {
         title: "Brakes",
         rows: [
-          { kind: "toggle", id: "paused", label: "Pause new runs", hint: "Emergency brake. Runs at work finish; nothing new starts until you turn this off.", value: !!s.paused, op: s.paused ? "runs.resume" : "runs.pause", args: {}, danger: true, agents: true },
-          { kind: "toggle", id: "contentPaused", label: "Pause automatic content", hint: "Holds daily content runs. Your own messages still get answered.", value: !!s.contentPaused, op: s.contentPaused ? "content.resume" : "content.pause", args: {}, agents: true },
+          { kind: "toggle", id: "paused", label: "Pause new runs", value: !!s.paused, op: s.paused ? "runs.resume" : "runs.pause", args: {}, danger: true, agents: true },
+          { kind: "toggle", id: "contentPaused", label: "Pause automatic content", value: !!s.contentPaused, op: s.contentPaused ? "content.resume" : "content.pause", args: {}, agents: true },
         ],
       },
       {
         title: "Limits",
-        note: "Saving restarts the agent daemon. Runs at work keep going.",
         rows: [
           num("maxParallel", "Runs at once", "The most agents working at the same time. Memory decides below this.", 1, 10, ""),
           num("runTimeoutMin", "Longest run", "A run is stopped after this.", 10, 240, "min"),
@@ -362,23 +350,20 @@ export function settingsModule(ctx) {
   }
 
   function tools(s) {
-    if (!s?.tools) return [notConnected("Tools")];
+    if (!s?.tools) return [notConnected()];
     const svc = new Map((s.services || []).map((x) => [x.name, x]));
     return [
       {
         title: "MCP servers",
-        note: "Tools the agents can call. Set on the agent server in ~/.claude.json and the workspace's .mcp.json.",
-        rows: s.tools.mcp.length ? s.tools.mcp.map((m) => ({ kind: "item", icon: "plug", label: m.name, hint: [m.type.toUpperCase(), m.where, m.from].filter(Boolean).join(" · "), status: m.off ? "off" : "ok", badge: m.off ? "Off" : null })) : [{ kind: "info", label: "None", value: "" }],
+        rows: s.tools.mcp.length ? s.tools.mcp.map((m) => ({ kind: "item", icon: "plug", label: m.name, status: m.off ? "off" : "ok", badge: m.off ? "Off" : null })) : [{ kind: "info", label: "None", value: "" }],
       },
       {
         title: "Skills",
-        note: "Know-how the agents load when a task calls for it. Agents also write their own after hard tasks.",
         search: true,
-        rows: s.tools.skills.map((k) => ({ kind: "item", icon: "book", label: k.name, hint: k.about, sub: k.from })),
+        rows: s.tools.skills.map((k) => ({ kind: "item", icon: "book", label: k.name })),
       },
       {
         title: "Browser",
-        note: "Agents test web pages in a remote browser.",
         rows: ["BROWSERLESS_WS", "BROWSERLESS_TOKEN", "WEBKIT_WS"].filter((k) => secretNames().includes(k)).map((k) => ({ kind: "info", label: k, value: "Set", tone: "ok", mono: true })),
       },
       svc.size ? null : null,
@@ -386,20 +371,19 @@ export function settingsModule(ctx) {
   }
 
   function schedules(s) {
-    if (!s?.services) return [notConnected("Background services")];
+    if (!s?.services) return [notConnected()];
     const noStop = new Set(s.noStop || []);
     const TONE = { online: "ok", launching: "warn", stopping: "warn", stopped: "off", errored: "bad" };
     return [
       {
         title: "Background services",
-        note: "Always-on jobs on the agent server. A crashed one comes back by itself within seconds.",
         rows: s.services.map((x) => ({
           kind: "item",
           id: `svc.${x.name}`,
           icon: "clock",
           label: x.name,
           mono: true,
-          hint: [x.about, x.status === "online" && x.since ? `up ${since(x.since)}` : x.status, x.restarts ? `${x.restarts} restart${x.restarts === 1 ? "" : "s"}` : null, x.mem ? bytes(x.mem) : null].filter(Boolean).join(" · "),
+          detail: x.status === "online" ? null : x.status,
           status: TONE[x.status] ?? "warn",
           actions: [
             x.status === "online" ? { label: "Restart", op: "service.restart", args: { name: x.name } } : { label: "Start", op: "service.start", args: { name: x.name } },
@@ -410,7 +394,7 @@ export function settingsModule(ctx) {
       },
       {
         title: "Manager",
-        rows: [{ kind: "button", label: "Restart the Manager", hint: "Reloads secrets and tools. It catches up on messages that came in meanwhile.", button: "Restart", op: "manager.restart", args: {}, confirm: "Restart the Manager now?", agents: true }],
+        rows: [{ kind: "button", label: "Restart the Manager", button: "Restart", op: "manager.restart", args: {}, confirm: "Restart the Manager now?", agents: true }],
       },
     ];
   }
@@ -423,11 +407,10 @@ export function settingsModule(ctx) {
     return [
       {
         title: "Active projects",
-        note: allowed.length ? "Pick a model for everyone working in a project. Default follows each member." : "Models need the agent server.",
         rows: list.map((p) =>
           allowed.length
-            ? { kind: "select", id: `project.${p.slug}`, icon: "hash", label: p.slug, hint: `${p.name} · ${done(p)}${p.counts.blocked ? ` · ${p.counts.blocked} blocked` : ""}`, value: pm[p.slug] || "", options: [{ value: "", label: "Default" }, ...allowed.map((m) => ({ value: m, label: modelName(m) }))], op: "model.project", args: { slug: p.slug }, valueKey: "model", empty: null, agents: true, to: `p/${p.slug}` }
-            : { kind: "item", icon: "hash", label: p.slug, hint: `${p.name} · ${done(p)}`, to: `p/${p.slug}` },
+            ? { kind: "select", id: `project.${p.slug}`, icon: "hash", label: p.slug, value: pm[p.slug] || "", options: [{ value: "", label: "Default" }, ...allowed.map((m) => ({ value: m, label: modelName(m) }))], op: "model.project", args: { slug: p.slug }, valueKey: "model", empty: null, agents: true, to: `p/${p.slug}` }
+            : { kind: "item", icon: "hash", label: p.slug, to: `p/${p.slug}` },
         ),
       },
       { title: "Paused and closed", rows: [{ kind: "link", label: `${projects().filter((p) => p.status !== "active").length} more in Archive`, to: "archive" }] },
@@ -436,11 +419,10 @@ export function settingsModule(ctx) {
 
   function sourceControl(s) {
     const names = new Set(secretNames());
-    if (!s?.github) return [notConnected("GitHub")];
+    if (!s?.github) return [notConnected()];
     return [
       {
         title: "GitHub",
-        note: "Agents open repositories, push branches and merge pull requests with this account.",
         rows: [
           { kind: "info", label: "Account", value: s.github.account ? `@${s.github.account}` : "Not signed in", tone: s.github.ok ? "ok" : "bad" },
           s.github.scopes ? { kind: "info", label: "Access", value: s.github.scopes, mono: true } : null,
@@ -459,7 +441,6 @@ export function settingsModule(ctx) {
           kind: "item",
           icon: "key",
           label: name,
-          hint: key,
           status: names.has(key) ? "ok" : "off",
           badge: names.has(key) ? null : "Not set",
           actions: [{ label: names.has(key) ? "Replace" : "Add", op: "secret.set", args: { name: key }, inputs: [{ key: "value", label: key, secret: true }] }],
@@ -477,7 +458,6 @@ export function settingsModule(ctx) {
       const svc = new Map((s.services || []).map((x) => [x.name, x]));
       cards.push({
         title: "Agent server",
-        note: "Where the agents, the Manager and their tools run.",
         rows: [
           { kind: "meter", label: "Memory", value: pct((h.memUsed / h.memLimit) * 100), text: `${bytes(h.memUsed)} of ${bytes(h.memLimit)}` },
           { kind: "meter", label: "Disk", value: pct((h.diskUsed / h.diskTotal) * 100), text: `${bytes(h.diskUsed)} of ${bytes(h.diskTotal)}` },
@@ -488,7 +468,6 @@ export function settingsModule(ctx) {
       });
       cards.push({
         title: "Servers",
-        note: "Dokploy servers the agents deploy to, and the bridge that gives them its tools.",
         button: { label: "Check now", op: "servers.check", args: {}, agents: true },
         rows: (s.servers || []).map((x) => {
           const m = svc.get(x.mcp);
@@ -496,18 +475,17 @@ export function settingsModule(ctx) {
             kind: "item",
             icon: "server",
             label: x.name,
-            hint: [x.host, x.ok ? `${x.ms} ms` : x.error || `HTTP ${x.code}`, m ? `tools ${m.status === "online" ? "on" : m.status}` : null].filter(Boolean).join(" · "),
+            detail: x.ok ? null : x.error || `HTTP ${x.code}`,
             status: x.ok ? (m && m.status !== "online" ? "warn" : "ok") : "bad",
             href: x.host ? `https://${x.host}` : null,
           };
         }),
       });
-    } else cards.push(notConnected("The agent server's numbers"));
+    } else cards.push(notConnected());
     cards.push({
       title: "HQ",
-      note: "This web app and the iPhone app's server.",
       rows: [
-        { kind: "info", label: "Chat bridge", value: b.ok ? "Connected" : b.reason === "outbox" ? "Can't write to the outbox" : "Not answering", tone: b.ok ? "ok" : "bad", hint: b.ok ? "Your messages reach the agents." : "Messages you send wait until it's back." },
+        { kind: "info", label: "Chat bridge", value: b.ok ? "Connected" : b.reason === "outbox" ? "Can't write to the outbox" : "Not answering", tone: b.ok ? "ok" : "bad" },
         { kind: "info", label: "Running since", value: `${since(STARTED)}` },
       ],
     });
@@ -521,19 +499,18 @@ export function settingsModule(ctx) {
       {
         title: "Password",
         rows: [
-          { kind: "button", label: "Change password", hint: auth.custom() ? "Set in HQ. Other devices are signed out when it changes." : "Set by HQ_PASSWORD on the server until you change it here.", button: "Change", op: "hq.password", inputs: [{ key: "current", label: "Current password", secret: true }, { key: "next", label: "New password", secret: true, hint: "At least 12 characters." }] },
+          { kind: "button", label: "Change password", button: "Change", op: "hq.password", inputs: [{ key: "current", label: "Current password", secret: true }, { key: "next", label: "New password", secret: true }] },
         ],
       },
       {
         title: "Signed-in devices",
-        note: "Each sign-in lasts 7 days.",
         button: list.length > 1 ? { label: "Sign out all others", op: "hq.signout-others", args: {}, confirm: "Sign out every other device?" } : null,
         rows: list.map((x) => ({
           kind: "item",
           icon: /iPhone|iPad|app/i.test(x.device) ? "phone" : "monitor",
           label: x.device,
           badge: x.id === me ? "This device" : null,
-          hint: `Signed in ${since(x.at)} ago · active ${x.seen && Date.now() - Date.parse(x.seen) < 120_000 ? "now" : `${since(x.seen)} ago`}${x.ip ? ` · ${x.ip}` : ""}`,
+          detail: x.seen && Date.now() - Date.parse(x.seen) < 120_000 ? "Active now" : `Active ${since(x.seen)} ago`,
           status: "ok",
           actions: x.id === me ? [] : [{ label: "Sign out", op: "hq.session.revoke", args: { id: x.id }, danger: true }],
         })),
@@ -556,7 +533,6 @@ export function settingsModule(ctx) {
     return [
       {
         title: null,
-        note: `Environment variables every agent and tool gets. Values stay on the agent server: HQ only ever sees names, and nobody can read a value back here.${s?.secretsAt ? ` Last changed ${since(s.secretsAt)} ago.` : ""}`,
         button: { label: "Add secret", op: "secret.set", args: {}, inputs: [{ key: "name", label: "Name", hint: "Capital letters, digits and _, like STRIPE_API_KEY.", pattern: "^[A-Z][A-Z0-9_]{1,63}$" }, { key: "value", label: "Value", secret: true }], agents: true },
         search: true,
         rows: [],
@@ -605,21 +581,20 @@ export function settingsModule(ctx) {
       {
         title: "Quick fixes",
         rows: [
-          { kind: "button", label: "Restart the Manager", hint: "When the Manager stops answering in #commands.", button: "Restart", op: "manager.restart", args: {}, confirm: "Restart the Manager now?", agents: true, off: !s },
-          { kind: "button", label: "Restart the agent daemon", hint: "When nothing starts though work is queued. Runs at work keep going.", button: "Restart", op: "service.restart", args: { name: "agents" }, agents: true, off: !s },
-          { kind: "button", label: "Restart the chat bridge", hint: "When your messages stay at Sending….", button: "Restart", op: "service.restart", args: { name: "webchat" }, agents: true, off: !s },
+          { kind: "button", label: "Restart the Manager", button: "Restart", op: "manager.restart", args: {}, confirm: "Restart the Manager now?", agents: true, off: !s },
+          { kind: "button", label: "Restart the agent daemon", button: "Restart", op: "service.restart", args: { name: "agents" }, agents: true, off: !s },
+          { kind: "button", label: "Restart the chat bridge", button: "Restart", op: "service.restart", args: { name: "webchat" }, agents: true, off: !s },
           { kind: "link", label: "Pause all runs", to: "runs" },
         ],
       },
       {
         title: "Recent changes",
-        note: "What you changed from Settings and how the agent server answered.",
         rows: [
-          ...jobs.pending.map((j) => ({ kind: "item", icon: "clock", label: OPS[j.op] || j.op, hint: `${j.target ? `${j.target} · ` : ""}${j.slow ? "Waiting for the agent server…" : "Applying…"}`, status: "warn" })),
+          ...jobs.pending.map((j) => ({ kind: "item", icon: "clock", label: OPS[j.op] || j.op, detail: `${j.target ? `${j.target} · ` : ""}${j.slow ? "Waiting for the agent server…" : "Applying…"}`, status: "warn" })),
           ...jobs.done
             .slice()
             .reverse()
-            .map((j) => ({ kind: "item", icon: j.ok ? "check" : "x", label: OPS[j.op] || j.op, hint: `${j.target ? `${j.target} · ` : ""}${j.ok ? j.message : j.error} · ${since(j.at)} ago`, status: j.ok ? "ok" : "bad" })),
+            .map((j) => ({ kind: "item", icon: j.ok ? "check" : "x", label: OPS[j.op] || j.op, detail: `${j.target ? `${j.target} · ` : ""}${j.ok ? "" : `${j.error} · `}${since(j.at)} ago`, status: j.ok ? "ok" : "bad" })),
         ],
       },
     ].filter((c) => c.rows.length);
@@ -664,10 +639,10 @@ export function settingsModule(ctx) {
   function archive() {
     const list = projects().filter((p) => p.status !== "active");
     const by = (st) => list.filter((p) => (st === "paused" ? p.status === "paused" : p.status !== "paused"));
-    const row = (p) => ({ kind: "item", icon: "hash", label: p.slug, hint: `${p.name} · ${p.counts.done || 0}/${Object.values(p.counts).reduce((a, b) => a + b, 0)} done`, status: "off", badge: p.status === "paused" ? "Paused" : "Closed", to: `p/${p.slug}` });
+    const row = (p) => ({ kind: "item", icon: "hash", label: p.slug, status: "off", badge: p.status === "paused" ? "Paused" : "Closed", to: `p/${p.slug}` });
     return [
       { title: "Paused", rows: by("paused").map(row) },
-      { title: "Closed", note: "Read-only. Their chat, tasks and work logs stay here.", rows: by("closed").map(row) },
+      { title: "Closed", rows: by("closed").map(row) },
     ].filter((c) => c.rows.length);
   }
 

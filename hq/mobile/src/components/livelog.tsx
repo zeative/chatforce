@@ -1,10 +1,11 @@
 // A real work log: what an agent wrote and every tool it ran, read from HQ while it happens.
-import { router, Stack } from 'expo-router';
+import { router } from 'expo-router';
 import { useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewInstance } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { Rich } from '@/components/message';
+import { TopBar } from '@/components/topbar';
 import { Avatar, Icon, Live, T, tap } from '@/components/ui';
 import { usePoll } from '@/hq/hooks';
 import { dayOf, hhmm, runStart, type RunData, type RunItem } from '@/hq/map';
@@ -58,21 +59,6 @@ export function LiveWorkLog({ id }: { id: string }) {
     return { blocks: out, tasks };
   }, [d?.items]);
 
-  const header = useMemo(
-    () => ({
-      headerTitle: () => (
-        <View style={{ alignItems: 'center' }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <T w="bold" size={17} lh={21} color="#fff">{p.name}</T>
-            {live ? <Live /> : null}
-          </View>
-          <T size={12.5} lh={16} color={C.muted}>{`#${project} · ${live ? `since ${hhmm(at)}` : `${dayOf(at)} ${hhmm(at)}`}`}</T>
-        </View>
-      ),
-    }),
-    [p.name, live, project, at],
-  );
-
   // Follow new steps only while you're at the bottom, and only once there's something below the fold.
   const ref = useRef<ScrollViewInstance>(null);
   const atEnd = useRef(true);
@@ -89,10 +75,13 @@ export function LiveWorkLog({ id }: { id: string }) {
   const title = tasks[0];
   return (
     <View style={{ flex: 1, backgroundColor: C.base }}>
-      <Stack.Screen options={header} />
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button icon="number" onPress={() => router.push(`/channel/${where}`)} accessibilityLabel={`Open #${project}`} />
-      </Stack.Toolbar>
+      <TopBar
+        line
+        title={p.name}
+        tag={live ? <Live /> : null}
+        sub={`#${project} · ${live ? `since ${hhmm(at)}` : `${dayOf(at)} ${hhmm(at)}`}`}
+        actions={[{ icon: 'number', label: `Open #${project}`, onPress: () => router.push(`/channel/${where}`) }]}
+      />
       <ScrollView
         ref={ref}
         contentInsetAdjustmentBehavior="automatic"

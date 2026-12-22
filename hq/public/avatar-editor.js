@@ -152,7 +152,7 @@ function panel() {
   const tinted = PEEP.hairTinted.has(ED.look.head) || PEEP.hairTinted.has(ED.look.facialHair);
   return [
     section(L.av.skin, swatches("skin", PEEP.colors.skin)),
-    section(L.av.hair, swatches("hair", PEEP.colors.hair, null, !tinted), el("p", { class: "ae-note" }, L.av.hairNote)),
+    section(L.av.hair, swatches("hair", PEEP.colors.hair, null, !tinted)),
     section(L.av.clothing, swatches("clothing", PEEP.colors.clothing)),
     section(L.av.bg, swatches("bg", PEEP.colors.bg, customColor())),
   ];

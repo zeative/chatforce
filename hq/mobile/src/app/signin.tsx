@@ -52,8 +52,7 @@ export default function SignIn() {
     <KeyboardAvoidingView behavior="padding" automaticOffset style={{ flex: 1, backgroundColor: C.base, justifyContent: 'center', padding: 24 }}>
       <View style={st.card}>
         <Image source={require('@/assets/images/splash-icon.png')} style={{ width: 56, height: 56, alignSelf: 'center' }} />
-        <T w="heavy" size={22} lh={28} color="#fff" style={{ textAlign: 'center', marginTop: 14 }}>Sign in to Chatforce</T>
-        <T size={14} lh={19} color={C.muted} style={{ textAlign: 'center', marginTop: 4, marginBottom: 14 }}>The same address and password as HQ on the web.</T>
+        <T w="heavy" size={22} lh={28} color="#fff" style={{ textAlign: 'center', marginTop: 14, marginBottom: 18 }}>Sign in to Chatforce</T>
         {notice ? (
           <View style={st.notice}>
             <Icon name="info.circle" size={14} color={C.amber} />

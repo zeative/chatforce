@@ -1,9 +1,10 @@
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewInstance } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { LiveWorkLog } from '@/components/livelog';
+import { TopBar } from '@/components/topbar';
 import { Avatar, Icon, Live, T, tap } from '@/components/ui';
 import { channels, people, scriptFor, workLogs, type Step } from '@/data';
 import { C, F } from '@/theme';
@@ -54,22 +55,6 @@ function DemoWorkLog() {
   const writing = live && (a < wordsA.length || (b >= 0 && b < wordsB.length));
   const showLive = live && b < wordsB.length;
 
-  // The header is built once per LIVE change, not once per word: rebuilding it on every word made it flash.
-  const header = useMemo(
-    () => ({
-      headerTitle: () => (
-        <View style={{ alignItems: 'center' }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <T w="bold" size={17} lh={21} color="#fff">{p.name}</T>
-            {showLive ? <Live /> : null}
-          </View>
-          <T size={12.5} lh={16} color={C.muted}>{`#${channels[log.channel].name} · since ${log.started}`}</T>
-        </View>
-      ),
-    }),
-    [p.name, showLive, log.channel, log.started],
-  );
-
   // Follow the new words only while you're already at the bottom, and only once there's something below the fold.
   const atEnd = useRef(true);
   const box = useRef(0);
@@ -83,10 +68,13 @@ function DemoWorkLog() {
   };
   return (
     <View style={{ flex: 1, backgroundColor: C.base }}>
-      <Stack.Screen options={header} />
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button icon="bubble.left" onPress={() => router.push(`/dm/${log.who}`)} accessibilityLabel={`Message ${p.name}`} />
-      </Stack.Toolbar>
+      <TopBar
+        line
+        title={p.name}
+        tag={showLive ? <Live /> : null}
+        sub={`#${channels[log.channel].name} · since ${log.started}`}
+        actions={[{ icon: 'bubble.left', label: `Message ${p.name}`, onPress: () => router.push(`/dm/${log.who}`) }]}
+      />
       <ScrollView
         ref={ref}
         contentInsetAdjustmentBehavior="automatic"

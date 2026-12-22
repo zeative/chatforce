@@ -1,8 +1,9 @@
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { Chat } from '@/components/chat';
+import { TopBar } from '@/components/topbar';
 import { Icon, T } from '@/components/ui';
 import type { Channel, World } from '@/data';
 import { useActions, useSel, useThread, useWorld } from '@/store';
@@ -43,27 +44,20 @@ export default function ChannelScreen() {
         : null;
   return (
     <>
-      <Stack.Screen
-        options={{
-          headerTitle: () => (
-            <Pressable style={{ flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: 240 }} onPress={() => isProject && router.push(`/tasks/${ch.id}`)}>
-              <Icon name="number" size={16} color={C.muted} weight="semibold" />
-              <T w="bold" size={17} lh={22} color="#fff" numberOfLines={1}>{ch.name}</T>
-              {isProject ? <Icon name="chevron.right" size={11} color={C.muted} weight="bold" /> : null}
-            </Pressable>
-          ),
-        }}
+      <TopBar
+        line
+        lead={<Icon name="number" size={18} color={C.muted} weight="semibold" />}
+        title={ch.name}
+        onPress={isProject ? () => router.push(`/tasks/${ch.id}`) : undefined}
+        actions={
+          isProject
+            ? [
+                { icon: 'checklist', label: 'Tasks', onPress: () => router.push(`/tasks/${ch.id}`) },
+                { icon: 'text.bubble', label: 'Work logs', onPress: () => router.push(`/logs/${ch.id}`) },
+              ]
+            : [{ icon: 'pin', label: 'Pinned messages', onPress: () => router.push(`/pins/${ch.id}`) }]
+        }
       />
-      {isProject ? (
-        <Stack.Toolbar placement="right">
-          <Stack.Toolbar.Button icon="checklist" onPress={() => router.push(`/tasks/${ch.id}`)} accessibilityLabel="Tasks" />
-          <Stack.Toolbar.Button icon="text.bubble" onPress={() => router.push(`/logs/${ch.id}`)} accessibilityLabel="Work logs" />
-        </Stack.Toolbar>
-      ) : (
-        <Stack.Toolbar placement="right">
-          <Stack.Toolbar.Button icon="pin" onPress={() => router.push(`/pins/${ch.id}`)} accessibilityLabel="Pinned messages" />
-        </Stack.Toolbar>
-      )}
       <Chat
         thread={ch.id}
         list={list}
@@ -74,7 +68,7 @@ export default function ChannelScreen() {
         working={working}
         note={note}
         readOnly={closed ? `This project is ${ch.status}. Its channel is read-only.` : undefined}
-        intro={<Intro ch={ch} world={world} />}
+        intro={<Intro ch={ch} />}
         onSend={(text, photos, replyTo) => send(ch.id, text, { replier: live ? undefined : isCommands ? 'manager' : mentioned(world, text), photos, replyTo })}
       />
     </>
@@ -89,23 +83,13 @@ function mentioned(world: World, text: string) {
   return p && !p.owner ? p.id : undefined;
 }
 
-function Intro({ ch, world }: { ch: Channel; world: World }) {
-  const lead = world.lead ? world.people[world.lead]?.name : null;
-  const line =
-    ch.kind === 'commands'
-      ? 'Your line to the Manager. Everything here goes straight to it, no @mention needed.'
-      : ch.kind === 'activity'
-        ? 'What the whole team did: who woke whom, what they said, and what each project posted.'
-        : world.live && lead
-          ? `Where the team works on ${ch.title ?? ch.name}. @mention an agent to hand them something; anything else goes to ${lead}.`
-          : `Where the team works on ${ch.title ?? ch.name}. @mention an agent to hand them something.`;
+function Intro({ ch }: { ch: Channel }) {
   return (
     <View style={{ paddingHorizontal: 16, paddingTop: 24, paddingBottom: 8 }}>
       <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: C.raised, alignItems: 'center', justifyContent: 'center', marginBottom: 12 }}>
         <Icon name="number" size={32} color={C.text} weight="semibold" />
       </View>
       <T w="heavy" size={26} lh={32} color="#fff">{`Welcome to #${ch.name}`}</T>
-      <T size={15} lh={21} color={C.muted} style={{ marginTop: 4 }}>{line}</T>
     </View>
   );
 }

@@ -1,8 +1,10 @@
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
 
+import { Search } from '@/components/settings';
+import { TopBar } from '@/components/topbar';
 import { Avatar, Chip, Icon, Row, Shimmer, T, tap } from '@/components/ui';
 import { tasks as demoTasks, type Task } from '@/data';
 import { usePoll } from '@/hq/hooks';
@@ -32,18 +34,9 @@ export default function Tasks() {
   const hits = (tasks ?? []).filter((t) => !q || `#${t.id} ${t.title} ${personOf(t.owner).name}`.toLowerCase().includes(q.toLowerCase()));
   return (
     <View style={{ flex: 1, backgroundColor: C.base }}>
-      <Stack.Screen
-        options={{
-          headerTitle: () => (
-            <View style={{ alignItems: 'center' }}>
-              <T w="bold" size={17} lh={21} color="#fff">Tasks</T>
-              <T size={12.5} lh={16} color={C.muted}>{`#${ch.name}`}</T>
-            </View>
-          ),
-          headerSearchBarOptions: { placeholder: 'Search tasks', tintColor: C.accent, hideWhenScrolling: true, onChangeText: (e) => setQ(e.nativeEvent.text) },
-        }}
-      />
-      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ paddingBottom: 40 }}>
+      <TopBar title="Tasks" sub={`#${ch.name}`} />
+      <ScrollView contentInsetAdjustmentBehavior="automatic" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingTop: 10, paddingBottom: 40 }}>
+        <Search value={q} onChange={setQ} placeholder="Search tasks" style={{ marginBottom: 6 }} />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingVertical: 8 }}>
           {GROUPS.map((g) => (
             <Chip key={g.key} label={g.label} on={only === g.key} onPress={() => setOnly(only === g.key ? null : g.key)} />

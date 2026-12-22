@@ -14,6 +14,8 @@ export default function You() {
   const { settings, setSetting, signOut, world, offline } = useStore();
   const { company, server, live } = world;
   const me = world.people.owner;
+  const working = world.agents.filter((a) => world.people[a]?.live).length;
+  const blocked = world.projects.reduce((n, id) => n + (world.channels[id]?.stats?.blocked ?? 0), 0);
   const toggle = (k: keyof typeof settings, label: string, first?: boolean) => (
     <View style={[st.item, !first && st.rule]}>
       <T size={16} lh={21} color={C.text} style={{ flex: 1 }}>{label}</T>
@@ -41,28 +43,21 @@ export default function You() {
         <T size={15} lh={20} color={C.muted}>{`Owner · ${company}`}</T>
       </View>
 
-      <View style={[st.group, { marginTop: 24 }]}>
-        <Pressable style={({ pressed }) => [st.item, pressed && { backgroundColor: 'rgba(255,255,255,0.05)' }]} onPress={() => { tap(); router.push('/settings'); }}>
-          <Icon name="gearshape" size={18} color={C.icon} />
-          <View style={{ flex: 1 }}>
-            <T size={16} lh={21} color={C.text}>HQ Settings</T>
-            <T size={13} lh={17} color={C.muted}>{'Providers, models, secrets, voices, servers'}</T>
-          </View>
-          <Icon name="chevron.right" size={12} color={C.dim} weight="semibold" />
-        </Pressable>
+      <View style={[st.group, st.stats]}>
+        <Stat n={working} label="Working" color={working ? C.green : undefined} to="/team" />
+        <Stat n={world.projects.length} label="Projects" to="/overview" rule />
+        <Stat n={blocked} label="Blocked" color={blocked ? C.redText : undefined} to="/overview" rule />
       </View>
 
-      <Head>Show me when</Head>
+      <Head>Notifications</Head>
       <View style={st.group}>
         {toggle('replies', 'Someone replies to me', true)}
         {toggle('blocked', 'A task is blocked')}
         {toggle('finished', 'An agent finishes')}
       </View>
-      <T size={13} lh={18} color={C.muted} style={{ paddingHorizontal: 32, paddingTop: 6 }}>{'These shape the Notifications tab. Push alerts need the App Store build.'}</T>
 
       <Head>Lock Screen</Head>
       <View style={st.group}>{toggle('liveActivity', 'Agents at work', true)}</View>
-      <T size={13} lh={18} color={C.muted} style={{ paddingHorizontal: 32, paddingTop: 6 }}>{"Shows who is working as a Live Activity. Needs the App Store build; Expo Go can't show it."}</T>
 
       <Head>Server</Head>
       <View style={st.group}>
@@ -87,10 +82,7 @@ export default function You() {
         ) : (
           <Pressable style={({ pressed }) => [st.item, pressed && { backgroundColor: 'rgba(255,255,255,0.05)' }]} onPress={() => { tap(); signOut(); }}>
             <Icon name="link" size={18} color={C.accent} />
-            <View style={{ flex: 1 }}>
-              <T size={16} lh={21} color={C.text}>Connect your HQ</T>
-              <T size={13} lh={17} color={C.muted}>{"You're looking at a made-up company."}</T>
-            </View>
+            <T size={16} lh={21} color={C.text} style={{ flex: 1 }}>Connect your HQ</T>
             <Icon name="chevron.right" size={12} color={C.dim} weight="semibold" />
           </Pressable>
         )}
@@ -113,7 +105,17 @@ export default function You() {
 }
 
 function Head({ children }: { children: string }) {
-  return <T w="bold" size={12} lh={16} color={C.muted} style={{ paddingHorizontal: 32, paddingTop: 24, paddingBottom: 8, letterSpacing: 0.3 }}>{children.toUpperCase()}</T>;
+  return <T w="medium" size={14} lh={19} color={C.muted} style={{ paddingHorizontal: 16, paddingTop: 24, paddingBottom: 10 }} accessibilityRole="header">{children}</T>;
+}
+
+// The company at a glance; each number opens the page behind it.
+function Stat({ n, label, color, to, rule }: { n: number; label: string; color?: string; to: '/team' | '/overview'; rule?: boolean }) {
+  return (
+    <Pressable onPress={() => { tap(); router.push(to); }} accessibilityRole="button" accessibilityLabel={`${n} ${label}`} style={({ pressed }) => [st.stat, rule && st.statRule, pressed && { backgroundColor: 'rgba(255,255,255,0.05)' }]}>
+      <T w="heavy" size={22} lh={28} color={color ?? '#fff'} style={{ fontVariant: ['tabular-nums'] }}>{String(n)}</T>
+      <T size={13} lh={17} color={C.muted}>{label}</T>
+    </Pressable>
+  );
 }
 
 function Line({ icon, label, right }: { icon: SFSymbol; label: string; right?: React.ReactNode }) {
@@ -131,6 +133,9 @@ const st = StyleSheet.create({
   pencil: { position: 'absolute', right: 16, width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(0,0,0,0.28)', alignItems: 'center', justifyContent: 'center' },
   avWrap: { alignSelf: 'flex-start', padding: 6, borderRadius: 50, backgroundColor: C.base },
   group: { marginHorizontal: 16, borderRadius: 14, backgroundColor: C.surface, overflow: 'hidden' },
+  stats: { flexDirection: 'row', marginTop: 20 },
+  stat: { flex: 1, alignItems: 'center', paddingVertical: 12 },
+  statRule: { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: 'rgba(255,255,255,0.1)' },
   item: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 50, paddingHorizontal: 16 },
   rule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.1)' },
 });

@@ -45,7 +45,7 @@ export default function Home() {
         {projects.map((id) => (
           <Project key={id} id={id} unread={unreadThreads.has(id)} onPress={() => go(`/channel/${id}`)} />
         ))}
-        {projects.length ? null : <T size={14} lh={19} color={C.muted} style={st.empty}>No active projects. Closed ones are in Overview.</T>}
+        {projects.length ? null : <T size={14} lh={19} color={C.muted} style={st.empty}>No active projects</T>}
 
         <View style={st.cat}>
           <T w="bold" size={12} lh={16} color={C.muted} style={{ letterSpacing: 0.3, flex: 1 }}>DIRECT MESSAGES</T>
@@ -53,7 +53,7 @@ export default function Home() {
             <Icon name="plus" size={15} color={C.muted} weight="semibold" />
           </Pressable>
         </View>
-        {dmOrder.length ? null : <T size={14} lh={19} color={C.muted} style={st.empty}>Nothing yet. Message an agent from their profile or Jump to.</T>}
+        {dmOrder.length ? null : <T size={14} lh={19} color={C.muted} style={st.empty}>No messages yet</T>}
         {dmOrder.map((id) => {
           const list = messages[`dm:${id}`] ?? [];
           const last = [...list].reverse().find((m) => m.text && !m.thinking);

@@ -1,51 +1,66 @@
-// Draws HQ's settings sections (see hq/settings.ts) as iOS grouped lists: a card is a group with an uppercase heading
-// and a footnote, a row is a label and a hint on the left and its control on the right.
+// Draws HQ's settings sections (see hq/settings.ts) the way Discord's phone settings look: a small heading over a rounded
+// card, white icons, and lines that start under the text. Every row has one shape, its name on the left and its value, switch
+// or button on the right, and no explanations; anything that needs choosing or typing opens its own page (app/settings/edit.tsx).
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import * as Speech from 'expo-speech';
 import type { SFSymbol } from 'expo-symbols';
-import { useState } from 'react';
-import { ActionSheetIOS, ActivityIndicator, Alert, Linking, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import type { ReactNode } from 'react';
+import { ActionSheetIOS, ActivityIndicator, Alert, Linking, Platform, Pressable, StyleSheet, TextInput, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import Animated, { FadeInDown, FadeOutDown } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Picker } from '@/components/picker';
 import { Toggle } from '@/components/toggle';
 import { Avatar, Icon, T, tap } from '@/components/ui';
-import { apply, loadVoices, say, speakCloud, useSettings, type Action, type Card, type Meter, type SRow } from '@/hq/settings';
+import { apply, loadVoices, say, speakCloud, useSettings, type Action, type Card, type Meter, type Settings, type SRow } from '@/hq/settings';
 import { failed } from '@/store';
 import { C, F } from '@/theme';
 
-// The web's Lucide names → SF Symbols.
+// The sheet's own greys, lighter than the app behind it so it reads as a layer on top.
+export const S = {
+  sheet: '#393a41',
+  card: '#404148',
+  field: '#34353c',
+  edge: '#494a51',
+  lift: '#51525b',
+  press: 'rgba(255,255,255,0.05)',
+  head: '#c6c8ce',
+  muted: '#b3b5bc',
+  dim: '#92949c',
+  accent: '#ff9455',
+} as const;
+
+// The web's Lucide names → SF Symbols, filled so they carry a row on their own.
 export const SYMBOL: Record<string, SFSymbol> = {
-  gear: 'gearshape',
-  paint: 'paintpalette',
-  chat: 'bubble.left',
-  bell: 'bell',
-  keyboard: 'keyboard',
-  mic: 'mic',
-  cpu: 'cpu',
+  gear: 'gearshape.fill',
+  paint: 'paintpalette.fill',
+  chat: 'bubble.left.fill',
+  bell: 'bell.fill',
+  keyboard: 'keyboard.fill',
+  mic: 'mic.fill',
+  cpu: 'cpu.fill',
   sparkle: 'sparkles',
-  play: 'play',
-  wrench: 'wrench.adjustable',
-  clock: 'clock',
-  folder: 'folder',
+  play: 'play.fill',
+  wrench: 'wrench.adjustable.fill',
+  clock: 'clock.fill',
+  folder: 'folder.fill',
   branch: 'arrow.triangle.branch',
   server: 'server.rack',
-  lock: 'lock',
-  key: 'key',
-  tool: 'hammer',
-  info: 'info.circle',
-  archive: 'archivebox',
-  user: 'person',
-  plug: 'powerplug',
-  book: 'book',
+  lock: 'lock.fill',
+  key: 'key.fill',
+  tool: 'hammer.fill',
+  info: 'info.circle.fill',
+  archive: 'archivebox.fill',
+  user: 'person.fill',
+  plug: 'powerplug.fill',
+  book: 'book.fill',
   phone: 'iphone',
   monitor: 'desktopcomputer',
   hash: 'number',
   check: 'checkmark',
   x: 'xmark',
 };
-const TONE = { ok: '#5fd08d', warn: '#f0c25e', bad: C.redText, off: '#6b6d73' } as const;
+export const TONE = { ok: '#5fd08d', warn: '#f0c25e', bad: C.redText, off: '#7d7f87' } as const;
 
 // ---------- asking ----------
 const ios = Platform.OS === 'ios';
@@ -80,7 +95,7 @@ export async function runAction(a: Action, rowId: string, speak: string) {
   const extra: Record<string, string> = {};
   if (a.inputs?.length) {
     for (const f of a.inputs) {
-      const v = await ask(f.label, f.hint || '', f.secret, f.value ?? '');
+      const v = await ask(f.label, '', f.secret, f.value ?? '');
       if (v == null) return;
       const t = f.secret ? v.replace(/[\r\n]+$/, '') : v.trim();
       if (!t && f.key !== 'label') return say(`${f.label} is empty.`, 'bad');
@@ -94,7 +109,17 @@ export async function runAction(a: Action, rowId: string, speak: string) {
 const goTo = (to: string) => (/^[a-z-]+$/.test(to) ? router.push(`/settings/${to}`) : undefined);
 
 // ---------- cards ----------
-export const rowText = (r: SRow) => [r.label, r.hint, typeof r.value === 'string' ? r.value : '', r.sub].filter(Boolean).join(' ').toLowerCase();
+export const rowText = (r: SRow) => [r.label, r.detail, typeof r.value === 'string' ? r.value : '', r.sub].filter(Boolean).join(' ').toLowerCase();
+
+// A row's id is its place in the unfiltered section, so a search doesn't move it and the edit page can find it again.
+const rowId = (sid: string, c: Card, r: SRow, i: number) => `${sid}:${c.title}:${r.id || r.label}:${i}`;
+export function findRow(data: Settings | null, sid: string, id: string) {
+  for (const c of data?.sections[sid] || []) {
+    const row = (c.rows || []).find((r, i) => rowId(sid, c, r, i) === id);
+    if (row) return row;
+  }
+  return null;
+}
 
 export function Cards({ cards, sid, q }: { cards: Card[]; sid: string; q?: string }) {
   const { data } = useSettings();
@@ -104,31 +129,29 @@ export function Cards({ cards, sid, q }: { cards: Card[]; sid: string; q?: strin
     <>
       {cards.map((c, ci) => {
         if (c.kind === 'note') return query ? null : <Note key={ci} text={c.text || ''} warn={c.tone === 'warn'} />;
-        const rows = (c.rows || []).filter((r) => r.kind !== 'keys' && r.kind !== 'swatches' && (!query || rowText(r).includes(query) || (c.title || '').toLowerCase().includes(query)));
+        const rows = (c.rows || []).map((r, i) => ({ r, id: rowId(sid, c, r, i) })).filter(({ r }) => r.kind !== 'keys' && r.kind !== 'swatches' && (!query || rowText(r).includes(query) || (c.title || '').toLowerCase().includes(query)));
         if (query && !rows.length) return null;
-        const key = `${sid}:${c.title}`;
         return (
-          <View key={ci} style={{ marginTop: ci ? 26 : 8 }}>
-            {c.title || c.button ? (
+          <View key={ci} style={{ marginTop: ci ? 24 : 0 }}>
+            {c.button && !c.title && !rows.length ? (
+              <View style={st.group}>
+                <ActionRow a={c.button} id={`${sid}:${c.title}:btn`} speak={speak} />
+              </View>
+            ) : c.title || c.button ? (
               <View style={st.head}>
-                <T w="bold" size={12} lh={16} color={C.muted} style={{ flex: 1, letterSpacing: 0.3 }}>
-                  {(c.title || '').toUpperCase()}
-                  {c.count ? `  ${c.count}` : ''}
-                </T>
-                {c.button ? <TextButton a={c.button} id={`${key}:btn`} speak={speak} /> : null}
+                <Heading>
+                  {c.title || ''}
+                  {c.count ? <T size={14} lh={19} color={S.dim}>{`  ${c.count}`}</T> : null}
+                </Heading>
+                {c.button ? <TextButton a={c.button} id={`${sid}:${c.title}:btn`} speak={speak} /> : null}
               </View>
             ) : null}
             {rows.length ? (
               <View style={st.group}>
-                {rows.map((r, i) => (
-                  <RowView key={`${r.id || r.label}:${i}`} r={r} id={`${key}:${r.id || r.label}:${i}`} first={i === 0} speak={speak} />
+                {rows.map(({ r, id }, i) => (
+                  <RowView key={id} r={r} id={id} sid={sid} first={i === 0} speak={speak} />
                 ))}
               </View>
-            ) : null}
-            {c.note && !query ? (
-              <T size={13} lh={18} color={C.muted} style={st.foot}>
-                {c.note}
-              </T>
             ) : null}
           </View>
         );
@@ -137,11 +160,70 @@ export function Cards({ cards, sid, q }: { cards: Card[]; sid: string; q?: strin
   );
 }
 
+export function Heading({ children }: { children: ReactNode }) {
+  return (
+    <T w="medium" size={14} lh={19} color={S.head} style={{ flex: 1 }} accessibilityRole="header">
+      {children}
+    </T>
+  );
+}
+
+// The line between two rows; it starts where the text does and runs to the card's edge.
+export const Rule = ({ left = 16 }: { left?: number }) => <View style={[st.rule, { left }]} pointerEvents="none" />;
+
+// The top of a sheet (Settings, the avatar editor): ✕ closes the sheet, ← goes back to the list. The badge is your unread activity.
+export function Header({ title, back, badge, right }: { title: string; back?: boolean; badge?: number; right?: ReactNode }) {
+  const insets = useSafeAreaInsets();
+  return (
+    // An iOS sheet starts below the status bar; everywhere else the screen starts under it.
+    <View style={[st.header, { paddingTop: ios ? 14 : insets.top + 6 }]}>
+      <Pressable hitSlop={8} onPress={() => (tap(), router.back())} style={({ pressed }) => [st.headBtn, pressed && { opacity: 0.6 }]} accessibilityRole="button" accessibilityLabel={back ? 'Back' : 'Close'}>
+        <Icon name={back ? 'arrow.left' : 'xmark'} size={back ? 20 : 17} color={S.head} weight="medium" />
+        {badge ? (
+          <View style={st.unread}>
+            <T w="bold" size={11} lh={16} color="#fff">{badge > 99 ? '99' : String(badge)}</T>
+          </View>
+        ) : null}
+      </Pressable>
+      <T w="bold" size={17} lh={23} color="#fff" numberOfLines={1} style={{ flex: 1 }} accessibilityRole="header">
+        {title}
+      </T>
+      {right}
+    </View>
+  );
+}
+
+export function Search({ value, onChange, placeholder = 'Search', style }: { value: string; onChange: (v: string) => void; placeholder?: string; style?: StyleProp<ViewStyle> }) {
+  return (
+    <View style={[st.search, style]}>
+      <Icon name="magnifyingglass" size={16} color={S.head} />
+      <TextInput
+        value={value}
+        onChangeText={onChange}
+        placeholder={placeholder}
+        placeholderTextColor={S.muted}
+        autoCorrect={false}
+        autoCapitalize="none"
+        returnKeyType="search"
+        selectionColor={C.accent}
+        keyboardAppearance="dark"
+        style={st.searchInput}
+        accessibilityLabel={placeholder}
+      />
+      {value ? (
+        <Pressable hitSlop={12} onPress={() => onChange('')} accessibilityRole="button" accessibilityLabel="Clear search">
+          <Icon name="xmark.circle.fill" size={16} color={S.dim} />
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
 export function Note({ text, warn }: { text: string; warn?: boolean }) {
   return (
     <View style={[st.note, warn && { backgroundColor: 'rgba(240,178,50,0.1)' }]}>
       {warn ? <Icon name="exclamationmark.triangle" size={15} color={TONE.warn} style={{ marginTop: 2 }} /> : null}
-      <T size={14} lh={19} color={warn ? TONE.warn : C.muted} style={{ flex: 1 }}>
+      <T size={14} lh={19} color={warn ? TONE.warn : S.muted} style={{ flex: 1 }}>
         {text}
       </T>
     </View>
@@ -167,44 +249,60 @@ function TextButton({ a, id, speak }: { a: Action; id: string; speak: string }) 
   const on = busy.has(id);
   return (
     <Pressable hitSlop={8} disabled={on || a.off} onPress={() => (tap(), runAction(a, id, speak))} style={({ pressed }) => [st.tbtn, pressed && { opacity: 0.6 }]}>
-      {on ? <ActivityIndicator size="small" color={C.muted} /> : null}
-      <T w="semibold" size={15} lh={20} color={a.off ? C.dim : a.danger ? C.redText : C.accent}>
+      {on ? <ActivityIndicator size="small" color={S.muted} /> : null}
+      <T w="semibold" size={15} lh={20} color={a.off ? S.dim : a.danger ? C.redText : S.accent}>
         {a.label || a.button}
       </T>
     </Pressable>
   );
 }
 
+// A card that is only a button ("Add secret"): the whole row is the button.
+function ActionRow({ a, id, speak }: { a: Action; id: string; speak: string }) {
+  const on = useSettings().busy.has(id);
+  return (
+    <Pressable disabled={on || a.off} onPress={() => (tap(), runAction(a, id, speak))} accessibilityRole="button" style={({ pressed }) => [st.row, pressed && { backgroundColor: S.press }]}>
+      <T w="semibold" size={15} lh={20} color={a.off ? S.dim : a.danger ? C.redText : S.accent} style={{ flex: 1 }}>
+        {a.label || a.button}
+      </T>
+      {on ? <ActivityIndicator size="small" color={S.muted} /> : null}
+    </Pressable>
+  );
+}
+
 // ---------- rows ----------
 function Lead({ r }: { r: SRow }) {
-  if (r.avatar) return <Avatar id={r.avatar} size={30} />;
+  if (r.avatar) return <Avatar id={r.avatar} size={28} />;
   if (r.icon) return (
-    <View style={st.tile}>
-      <Icon name={SYMBOL[r.icon] ?? 'circle'} size={15} color={r.status ? TONE[r.status] : C.icon} />
+    <View style={st.lead}>
+      <Icon name={SYMBOL[r.icon] ?? 'circle.fill'} size={20} color={r.status ? TONE[r.status] : '#fff'} />
     </View>
   );
   if (r.kind === 'item') return <View style={[st.dot, { backgroundColor: TONE[r.status || 'off'] }]} />;
   return null;
 }
 
-function Texts({ r, hint = r.hint }: { r: SRow; hint?: string }) {
+// Where a row's text starts, so its line can start there too.
+const inset = (r: SRow) => 16 + (r.avatar ? 28 + 14 : r.icon ? 24 + 14 : r.kind === 'item' ? 8 + 14 : 0);
+
+function Texts({ r, detail }: { r: SRow; detail?: string | null }) {
   return (
     <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
-        <T w="medium" size={16} lh={21} color={C.text} style={r.mono ? { fontFamily: F.mono, fontSize: 14 } : undefined}>
+        <T w="medium" size={15} lh={20} color="#fff" style={r.mono ? { fontFamily: F.mono, fontSize: 14 } : undefined}>
           {r.label}
         </T>
         {r.badge ? (
           <View style={[st.badge, (r.badge === 'In use' || r.badge === 'This device') && { backgroundColor: C.accent }]}>
-            <T w="bold" size={10.5} lh={16} color={r.badge === 'In use' || r.badge === 'This device' ? C.ink : C.muted}>
+            <T w="bold" size={10.5} lh={16} color={r.badge === 'In use' || r.badge === 'This device' ? C.ink : S.muted}>
               {r.badge}
             </T>
           </View>
         ) : null}
       </View>
-      {hint ? (
-        <T size={13} lh={18} color={C.muted}>
-          {hint}
+      {detail ? (
+        <T size={13} lh={18} color={S.muted} numberOfLines={2}>
+          {detail}
         </T>
       ) : null}
       {r.meters?.map((m) => <Bar key={m.label} m={m} />)}
@@ -217,13 +315,13 @@ const resetText = (iso: string) => {
   const today = d.toDateString() === new Date().toDateString();
   return new Intl.DateTimeFormat(undefined, today ? { hour: '2-digit', minute: '2-digit' } : { weekday: 'short', hour: '2-digit', minute: '2-digit' }).format(d);
 };
-function Bar({ m, text }: { m: Meter; text?: string }) {
+function Bar({ m, text, strong }: { m: Meter; text?: string; strong?: boolean }) {
   const v = Math.max(0, Math.min(100, m.value));
   const color = v >= 95 ? C.red : v >= 80 ? C.amber : TONE.ok;
   return (
-    <View style={{ marginTop: 6, gap: 4 }}>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
-        <T size={13} lh={17} color={C.muted}>{m.label}</T>
+    <View style={strong ? { gap: 8 } : { marginTop: 6, gap: 4 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <T w={strong ? 'medium' : 'regular'} size={strong ? 15 : 13} lh={strong ? 20 : 17} color={strong ? '#fff' : S.muted}>{m.label}</T>
         <T size={13} lh={17} color={C.sub} style={{ fontVariant: ['tabular-nums'] }}>
           {`${v}%`}
           {text ? ` · ${text}` : m.resets ? ` · resets ${resetText(m.resets)}` : ''}
@@ -236,107 +334,108 @@ function Bar({ m, text }: { m: Meter; text?: string }) {
   );
 }
 
-function RowView({ r, id, first, speak }: { r: SRow; id: string; first: boolean; speak: string }) {
-  const { busy, voices } = useSettings();
-  const [bump, setBump] = useState(0);
-  const on = busy.has(id);
-  const change = (v: unknown) => apply(r, { [r.valueKey || 'value']: v }, id);
-  const spin = on ? <ActivityIndicator size="small" color={C.muted} /> : null;
-  const line = (control: React.ReactNode, opts: { press?: () => void; hint?: string; chevron?: boolean } = {}) => (
-    <Pressable disabled={!opts.press || on} onPress={opts.press && (() => (tap(), opts.press?.()))} style={({ pressed }) => [st.row, !first && st.rule, r.off && { opacity: 0.5 }, pressed && opts.press && { backgroundColor: 'rgba(255,255,255,0.05)' }]}>
-      <Lead r={r} />
-      <Texts r={r} hint={opts.hint} />
-      {spin}
-      {control}
-      {opts.chevron ? <Icon name="chevron.right" size={12} color={C.dim} weight="semibold" /> : null}
+// What a row that opens an edit page shows for its value.
+export function valueText(r: SRow, voices: { value: string; label: string }[] | null): string {
+  const v = (r.value as string) ?? '';
+  switch (r.kind) {
+    case 'select':
+      return (r.options || []).find((o) => o.value === v)?.label || v || 'Default';
+    case 'voice':
+      if (!v) return 'None';
+      return ((r.options || voices || []).find((o) => o.value === v)?.label || r.hint || 'Custom').replace(/\s*\(.*\)$/, '');
+    case 'number':
+      return `${r.value ?? ''}${withUnit(r.unit)}`;
+    case 'order': {
+      const on = (r.items || []).filter((x) => x.on);
+      return on.length > 1 ? `${on[0].label} +${on.length - 1}` : on[0]?.label || 'None';
+    }
+    case 'text': {
+      const t = v.trim();
+      if (r.list) return `${t ? t.split(/[,\n]/).filter((x) => x.trim()).length : 0} entries`;
+      return t.replace(/\s+/g, ' ') || r.placeholder || 'Not set';
+    }
+    default:
+      return v;
+  }
+}
+export const withUnit = (unit?: string) => (!unit ? '' : unit === '×' ? '×' : ` ${unit}`);
+
+const Chevron = () => <Icon name="chevron.right" size={14} color={S.head} weight="semibold" />;
+
+function Pill({ a, busy, onPress }: { a: Action; busy: boolean; onPress: () => void }) {
+  const label = a.button || a.label;
+  return (
+    <Pressable hitSlop={8} disabled={busy || a.off} onPress={() => (tap(), onPress())} accessibilityRole="button" style={({ pressed }) => [st.pill, a.off && { opacity: 0.5 }, pressed && { opacity: 0.6 }]}>
+      {busy ? <ActivityIndicator size="small" color={S.head} /> : null}
+      <T w="semibold" size={14} lh={19} color={a.danger ? C.redText : '#fff'}>
+        {label}
+      </T>
     </Pressable>
+  );
+}
+
+function RowView({ r, id, sid, first, speak }: { r: SRow; id: string; sid: string; first: boolean; speak: string }) {
+  const { busy, voices } = useSettings();
+  const on = busy.has(id);
+  const line = (control: ReactNode, opts: { press?: () => void; detail?: string; chevron?: boolean; spin?: boolean } = {}) => (
+    <Pressable
+      disabled={!opts.press || on}
+      onPress={opts.press && (() => (tap(), opts.press?.()))}
+      accessibilityRole={opts.press ? 'button' : undefined}
+      style={({ pressed }) => [st.row, r.off && { opacity: 0.5 }, pressed && opts.press && { backgroundColor: S.press }]}>
+      {first ? null : <Rule left={inset(r)} />}
+      <Lead r={r} />
+      <Texts r={r} detail={opts.detail ?? r.detail} />
+      {on && opts.spin !== false ? <ActivityIndicator size="small" color={S.muted} /> : null}
+      {control}
+      {opts.chevron ? <Chevron /> : null}
+    </Pressable>
+  );
+  const value = (text: string, style?: StyleProp<TextStyle>, color: string = S.muted) => (
+    <T size={15} lh={20} color={color} numberOfLines={1} style={[{ flexShrink: 1, textAlign: 'right', fontVariant: ['tabular-nums'] }, style]}>
+      {text}
+    </T>
   );
 
   switch (r.kind) {
     case 'info':
     case 'client': {
-      const value = r.kind === 'client' ? `iPhone · ${Constants.expoConfig?.version ?? ''}`.trim() : r.value != null && r.value !== '' ? String(r.value) : null;
-      if (!value) return line(null);
+      const text = r.kind === 'client' ? `iPhone · ${Constants.expoConfig?.version ?? ''}`.trim() : r.value != null ? String(r.value) : '';
+      if (!text) return line(null);
+      // Too long for the right side: it sits under the name instead.
+      if (text.length > 24) return line(null, { detail: text });
       const tone = r.tone && TONE[r.tone];
       return line(
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: '55%' }}>
-          {tone ? <View style={[st.dot, { width: 7, height: 7, backgroundColor: tone }]} /> : null}
-          <T size={15} lh={20} color={tone || C.muted} style={[{ textAlign: 'right', flexShrink: 1 }, r.mono && { fontFamily: F.mono, fontSize: 13 }]} numberOfLines={2}>
-            {value}
-          </T>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 }}>
+          {tone ? <View style={[st.dot, { backgroundColor: tone }]} /> : null}
+          {value(text, r.mono ? { fontFamily: F.mono, fontSize: 13 } : undefined, tone || S.muted)}
         </View>,
       );
     }
     case 'toggle':
       return line(<Toggle value={!!r.value} label={r.label} onChange={(v) => (r.off || on ? null : apply(r, { value: v }, id))} />);
-    case 'select': {
-      const opts = r.options || [];
-      const cur = opts.find((o) => o.value === ((r.value as string) ?? ''));
-      return line(
-        <Picker
-          key={bump}
-          label={r.label}
-          value={(r.value as string) ?? ''}
-          disabled={on || r.off}
-          options={opts.map((o) => ({ value: o.value, label: o.off && o.value !== r.value ? `${o.label} (no key)` : o.label }))}
-          onChange={(v) => {
-            const o = opts.find((x) => x.value === v);
-            if (o?.off) return setBump((n) => n + 1), say(o.hint || 'Add its key in Secrets first.', 'bad');
-            change(v === '' && 'empty' in r ? r.empty : v);
-          }}
-        />,
-        { hint: [r.hint, cur?.hint].filter(Boolean).join(' ') || undefined },
-      );
-    }
-    case 'voice': {
-      if (!r.options) loadVoices();
-      let opts = r.options || voices || [];
-      if (r.value && !opts.some((o) => o.value === r.value)) opts = [{ value: r.value as string, label: r.hint || (r.value as string) }, ...opts];
-      return line(<Picker label={`${r.label}'s voice`} value={(r.value as string) || ''} disabled={on} options={[{ value: '', label: 'None' }, ...opts]} onChange={(v) => apply(r, { value: v || null }, id)} />, {
-        hint: r.engine === 'elevenlabs' && !r.options && voices == null ? 'Loading voices…' : r.hint,
+    case 'select':
+    case 'voice':
+    case 'number':
+    case 'text':
+    case 'order': {
+      if (r.kind === 'voice' && !r.options) loadVoices();
+      return line(<View style={st.value}>{value(valueText(r, voices))}</View>, {
+        chevron: true,
+        press: r.off ? undefined : () => router.push({ pathname: '/settings/edit', params: { sid, rid: id } }),
       });
     }
-    case 'number': {
-      const value = r.value as number;
-      const edit = async () => {
-        const msg = `From ${r.min} to ${r.max}${r.unit || ''}.${r.def != null ? ` Default ${r.def}${r.unit || ''}.` : ''}`;
-        const v = ios
-          ? await new Promise<string | null>((res) =>
-              Alert.prompt(r.label, msg, [
-                { text: 'Cancel', style: 'cancel', onPress: () => res(null) },
-                ...(r.def != null && value !== r.def ? [{ text: 'Default', onPress: () => res('__default__') }] : []),
-                { text: 'Save', isPreferred: true, onPress: (t?: string) => res(t ?? '') },
-              ], 'plain-text', String(value ?? ''), 'decimal-pad'),
-            )
-          : await ask(r.label, msg, false, String(value ?? ''));
-        if (v == null) return;
-        if (v === '__default__') return change(r.op === 'runtime.set' ? null : r.def);
-        const n = Number(v.replace(',', '.'));
-        if (!Number.isFinite(n) || n === value) return;
-        if ((r.min != null && n < r.min) || (r.max != null && n > r.max)) return say(`Use ${r.min} to ${r.max}.`, 'bad');
-        change(n);
-      };
-      return line(
-        <T size={15} lh={20} color={C.muted} style={{ fontVariant: ['tabular-nums'] }}>
-          {`${value ?? ''}${r.unit ? (r.unit === '×' ? '×' : ` ${r.unit}`) : ''}`}
-        </T>,
-        { press: edit, chevron: true },
-      );
-    }
-    case 'text':
-      return <TextRow r={r} id={id} first={first} busy={on} />;
     case 'button':
-      return line(<TextButton a={{ ...r, label: r.button }} id={id} speak={speak} />);
+      return line(<Pill a={r} busy={on} onPress={() => runAction({ ...r, label: r.button }, id, speak)} />, { spin: false });
     case 'link':
       return /^[a-z-]+$/.test(r.to || '') ? line(null, { press: () => goTo(r.to!), chevron: true }) : null;
     case 'meter':
       return (
-        <View style={[st.row, !first && st.rule, { display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 0 }]}>
-          <Bar m={{ label: r.label, value: (r.value as number) ?? 0 }} text={r.text} />
+        <View style={[st.row, { flexDirection: 'column', alignItems: 'stretch', justifyContent: 'center', gap: 0 }]}>
+          {first ? null : <Rule />}
+          <Bar m={{ label: r.label, value: (r.value as number) ?? 0 }} text={r.text} strong />
         </View>
       );
-    case 'order':
-      return <OrderRow r={r} id={id} first={first} busy={on} />;
     case 'item': {
       const acts = r.actions || [];
       const run = (a: Action, k: number) => runAction(a, `${id}:a${k}`, speak);
@@ -346,20 +445,15 @@ function RowView({ r, id, first, speak }: { r: SRow; id: string; first: boolean;
         if (i != null) run(acts[i], i);
       } : undefined;
       return line(
-        <>
-          {actBusy ? <ActivityIndicator size="small" color={C.muted} /> : null}
-          {acts.length === 1 ? (
-            <Pressable hitSlop={8} disabled={actBusy || acts[0].off} onPress={() => (tap(), run(acts[0], 0))} style={({ pressed }) => [st.pill, pressed && { opacity: 0.6 }]}>
-              <T w="semibold" size={13} lh={17} color={acts[0].danger ? C.redText : C.text}>
-                {acts[0].label}
-              </T>
-            </Pressable>
-          ) : acts.length > 1 ? (
-            <Icon name="ellipsis.circle" size={20} color={C.icon} />
-          ) : r.href ? (
-            <Icon name="arrow.up.right" size={13} color={C.dim} weight="semibold" />
-          ) : null}
-        </>,
+        acts.length === 1 ? (
+          <Pill a={acts[0]} busy={actBusy} onPress={() => run(acts[0], 0)} />
+        ) : actBusy ? (
+          <ActivityIndicator size="small" color={S.muted} />
+        ) : acts.length > 1 ? (
+          <Icon name="ellipsis" size={18} color={S.head} weight="semibold" />
+        ) : r.href ? (
+          <Icon name="arrow.up.right" size={14} color={S.head} weight="semibold" />
+        ) : null,
         { press },
       );
     }
@@ -368,110 +462,24 @@ function RowView({ r, id, first, speak }: { r: SRow; id: string; first: boolean;
   }
 }
 
-function TextRow({ r, id, first, busy }: { r: SRow; id: string; first: boolean; busy: boolean }) {
-  const start = (r.value as string) ?? '';
-  const [v, setV] = useState(start);
-  const [was, setWas] = useState(start);
-  // The server's value changed (saved here or elsewhere): take it, unless you're mid-edit.
-  if (start !== was) {
-    setWas(start);
-    if (v === was) setV(start);
-  }
-  const dirty = v !== start;
-  const save = () => apply(r, { value: r.list ? v.split(/[,\n]/).map((x) => x.trim()).filter(Boolean) : v.trim() }, id);
-  return (
-    <View style={[st.row, !first && st.rule, { flexDirection: 'column', alignItems: 'stretch', gap: 8 }]}>
-      <Texts r={r} />
-      <View style={{ flexDirection: 'row', alignItems: r.multiline ? 'flex-end' : 'center', gap: 8 }}>
-        <TextInput
-          value={v}
-          onChangeText={setV}
-          editable={!busy}
-          placeholder={r.placeholder || ''}
-          placeholderTextColor={C.dim}
-          maxLength={r.max}
-          multiline={r.multiline}
-          returnKeyType={r.multiline ? 'default' : 'done'}
-          onSubmitEditing={r.multiline ? undefined : () => dirty && save()}
-          autoCorrect={false}
-          selectionColor={C.accent}
-          style={[st.input, r.multiline && { minHeight: 76, paddingTop: 9, textAlignVertical: 'top' }]}
-          accessibilityLabel={r.label}
-        />
-        {dirty || busy ? (
-          <Pressable disabled={busy} onPress={() => (tap(), save())} style={({ pressed }) => [st.save, pressed && { opacity: 0.7 }]}>
-            {busy ? <ActivityIndicator size="small" color={C.ink} /> : <T w="bold" size={14} lh={18} color={C.ink}>Save</T>}
-          </Pressable>
-        ) : null}
-      </View>
-    </View>
-  );
-}
-
-// An ordered list with a switch per entry: Claude accounts, voice-note transcribers.
-function OrderRow({ r, id, first, busy }: { r: SRow; id: string; first: boolean; busy: boolean }) {
-  const items = r.items || [];
-  const send = (list: typeof items) => {
-    const order = list.filter((x) => x.on).map((x) => x.value);
-    if (!order.length) return say('Keep at least one on.', 'bad');
-    apply(r, r.op === 'account.order' ? { order } : { value: order }, id);
-  };
-  const move = (i: number, d: number) => {
-    const j = i + d;
-    if (j < 0 || j >= items.length) return;
-    const next = items.slice();
-    [next[i], next[j]] = [next[j], next[i]];
-    tap();
-    send(next);
-  };
-  let n = 0;
-  return (
-    <View style={[st.row, !first && st.rule, { flexDirection: 'column', alignItems: 'stretch', gap: 8 }, busy && { opacity: 0.6 }]}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <Texts r={r} />
-        {busy ? <ActivityIndicator size="small" color={C.muted} /> : null}
-      </View>
-      {items.map((x, i) => {
-        if (x.on) n++;
-        return (
-          <View key={x.value} style={[st.orderItem, !x.on && { opacity: 0.55 }]}>
-            <T w="heavy" size={15} lh={20} color={x.on ? C.accentText : C.muted} style={{ width: 18, fontVariant: ['tabular-nums'] }}>
-              {x.on ? String(n) : '–'}
-            </T>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <T w="semibold" size={15} lh={20} color={C.text}>{x.label}</T>
-              {x.hint ? <T size={12} lh={16} color={TONE.warn}>{x.hint}</T> : null}
-            </View>
-            <Pressable hitSlop={6} disabled={busy || i === 0} onPress={() => move(i, -1)} style={[st.arrow, i === 0 && { opacity: 0.3 }]} accessibilityLabel={`Move ${x.label} up`}>
-              <Icon name="chevron.up" size={13} color={C.icon} weight="semibold" />
-            </Pressable>
-            <Pressable hitSlop={6} disabled={busy || i === items.length - 1} onPress={() => move(i, 1)} style={[st.arrow, i === items.length - 1 && { opacity: 0.3 }]} accessibilityLabel={`Move ${x.label} down`}>
-              <Icon name="chevron.down" size={13} color={C.icon} weight="semibold" />
-            </Pressable>
-            <Toggle value={x.on} label={`Use ${x.label}`} onChange={(v) => (busy ? null : send(items.map((y, k) => (k === i ? { ...y, on: v } : y))))} />
-          </View>
-        );
-      })}
-    </View>
-  );
-}
-
 export const st = StyleSheet.create({
-  head: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 32, paddingBottom: 8, minHeight: 24 },
-  group: { marginHorizontal: 16, borderRadius: 14, backgroundColor: C.surface, overflow: 'hidden' },
-  foot: { paddingHorizontal: 32, paddingTop: 7 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 50, paddingHorizontal: 16, paddingVertical: 10 },
-  rule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.1)' },
-  tile: { width: 30, height: 30, borderRadius: 8, backgroundColor: C.raised, alignItems: 'center', justifyContent: 'center' },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: 16, paddingBottom: 6 },
+  headBtn: { width: 44, height: 52, alignItems: 'center', justifyContent: 'center' },
+  unread: { position: 'absolute', left: 23, top: 31, minWidth: 16, height: 16, paddingHorizontal: 4, borderRadius: 8, backgroundColor: C.red, alignItems: 'center', justifyContent: 'center' },
+  search: { flexDirection: 'row', alignItems: 'center', gap: 10, height: 42, marginHorizontal: 16, marginBottom: 24, paddingHorizontal: 13, borderRadius: 11, borderCurve: 'continuous', borderWidth: 1, borderColor: S.edge, backgroundColor: S.field },
+  searchInput: { flex: 1, height: 40, padding: 0, color: '#fff', fontFamily: F.regular, fontSize: 15 },
+  head: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingBottom: 10 },
+  group: { marginHorizontal: 16, borderRadius: 14, borderCurve: 'continuous', backgroundColor: S.card, overflow: 'hidden' },
+  foot: { paddingHorizontal: 16, paddingTop: 8 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 56, paddingHorizontal: 16, paddingVertical: 11 },
+  rule: { position: 'absolute', top: 0, right: 0, height: 1, backgroundColor: S.edge },
+  lead: { width: 24, height: 24, alignItems: 'center', justifyContent: 'center' },
   dot: { width: 8, height: 8, borderRadius: 4 },
-  badge: { height: 16, paddingHorizontal: 6, borderRadius: 8, backgroundColor: C.raised, justifyContent: 'center' },
-  track: { height: 6, borderRadius: 3, backgroundColor: '#3a3b41', overflow: 'hidden' },
-  note: { flexDirection: 'row', gap: 8, marginHorizontal: 16, marginTop: 8, padding: 14, borderRadius: 14, backgroundColor: C.deep },
-  tbtn: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 30 },
-  pill: { height: 30, paddingHorizontal: 12, borderRadius: 15, backgroundColor: C.raised, justifyContent: 'center' },
-  input: { flex: 1, minHeight: 38, paddingHorizontal: 12, borderRadius: 10, backgroundColor: C.deep, color: C.text, fontFamily: F.regular, fontSize: 16 },
-  save: { height: 38, minWidth: 64, paddingHorizontal: 14, borderRadius: 10, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' },
-  orderItem: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 46, paddingLeft: 12, paddingRight: 8, borderRadius: 10, backgroundColor: C.raised },
-  arrow: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
-  toast: { position: 'absolute', left: 24, right: 24, bottom: 34, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, alignSelf: 'center', paddingVertical: 11, paddingHorizontal: 16, borderRadius: 22, backgroundColor: '#3a3b41', shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 16, shadowOffset: { width: 0, height: 6 } },
+  badge: { height: 17, paddingHorizontal: 6, borderRadius: 9, backgroundColor: S.lift, justifyContent: 'center' },
+  track: { height: 6, borderRadius: 3, backgroundColor: S.lift, overflow: 'hidden' },
+  note: { flexDirection: 'row', gap: 8, marginHorizontal: 16, padding: 14, borderRadius: 14, borderCurve: 'continuous', backgroundColor: S.field },
+  tbtn: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  value: { flexShrink: 1, maxWidth: '55%' },
+  pill: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 32, paddingHorizontal: 14, borderRadius: 16, backgroundColor: S.lift },
+  toast: { position: 'absolute', left: 24, right: 24, bottom: 34, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, alignSelf: 'center', paddingVertical: 11, paddingHorizontal: 16, borderRadius: 22, backgroundColor: '#202125', shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 16, shadowOffset: { width: 0, height: 6 } },
 });

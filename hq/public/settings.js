@@ -1,7 +1,7 @@
 "use strict";
 // Settings: a popup over HQ laid out like Discord's settings (T3 Code's sections), at #/settings/<section>. The sidebar groups the
-// sections (Preferences, Agents, Code, Connections, System); each section is cards of rows: a label and a hint on the
-// left, a control on the right. The server describes its sections as data (GET /api/settings, see settings.mjs) and
+// sections (Preferences, Agents, Code, Connections, System); each section is cards of rows: a label on the left, a
+// control on the right, and no explanations. `detail` is for facts only ("No token", "Active 2 h ago"). The server describes its sections as data (GET /api/settings, see settings.mjs) and
 // this file draws them; Appearance, Chat, Notifications and Keybindings belong to this browser and are drawn from
 // PREF here. Changes to the agents go to the agent server and come back as a job; the page polls until it lands.
 // Runs after app.js and uses its helpers (el, fill, icon, ICONS, $, api, toast, store, PREF, S, member, avatar).
@@ -150,10 +150,12 @@ async function loadSettings(soon) {
   try {
     const j = await api(`/api/settings?v=${encodeURIComponent(SET.v || "")}`);
     if (!j.same) {
-      SET.v = j.v;
       SET.data = j.data;
       settleJobs();
-      if (settingsOpen()) paintSettings();
+      // Redrawing would throw away what you're typing or close an open list; that update waits for the next poll.
+      const editing = document.activeElement?.closest("#settings .set-body :is(input, textarea, select)");
+      SET.v = editing ? null : j.v;
+      if (settingsOpen() && !editing) paintSettings();
     }
   } catch (err) {
     if (err.message !== "401" && !SET.data) fill($("#settings .set-body"), el("p", { class: "set-empty" }, `Settings didn't load: ${err.message}`));
@@ -255,7 +257,7 @@ function askInputs(a) {
       const input = el(f.multiline ? "textarea" : "input", { type: f.secret ? "password" : "text", value: f.value ?? "", maxlength: f.max || null, autocomplete: "off", spellcheck: "false", "aria-label": f.label });
       if (f.value != null) input.value = f.value;
       const eye = f.secret ? el("button", { class: "icon-btn set-eye", type: "button", "aria-label": "Show", onclick: () => ((input.type = input.type === "password" ? "text" : "password"), fill(eye, icon(input.type === "password" ? "eye" : "eyeOff", "ico-16"))) }, icon("eye", "ico-16")) : null;
-      return { f, input, node: el("label", { class: "set-field" }, el("span", { class: "set-field-label" }, f.label), el("span", { class: "set-field-box" }, input, eye), f.hint ? el("span", { class: "set-field-hint" }, f.hint) : null) };
+      return { f, input, node: el("label", { class: "set-field" }, el("span", { class: "set-field-label" }, f.label), el("span", { class: "set-field-box" }, input, eye)) };
     });
     const err = el("p", { class: "set-field-err", role: "alert" });
     const submit = (e) => {
@@ -286,30 +288,29 @@ function localSection(id) {
     return [
       {
         title: "Color",
-        rows: [{ kind: "swatches", id: "accent", label: "Accent", hint: "Buttons, mentions, your name and the mark.", value: PREF.accent || "orange", options: Object.entries(ACCENTS).map(([k, a]) => ({ value: k, label: a.name, color: a.c })), local: true }],
+        rows: [{ kind: "swatches", id: "accent", label: "Accent", value: PREF.accent || "orange", options: Object.entries(ACCENTS).map(([k, a]) => ({ value: k, label: a.name, color: a.c })), local: true }],
       },
       {
         title: "Text and layout",
         rows: [
           { kind: "select", id: "text", label: "Text size", value: PREF.text || "default", options: Object.entries(TEXT_SIZES).map(([k, t]) => ({ value: k, label: t[0] })), local: true },
-          { kind: "toggle", id: "compact", label: "Compact messages", hint: "Less space between messages from different people.", value: !!PREF.compact, local: true },
-          { kind: "toggle", id: "h24", label: "24-hour clock", hint: PREF.h24 === false ? "Times read like 4:05 PM." : "Times read like 16:05.", value: PREF.h24 !== false, local: true },
+          { kind: "toggle", id: "compact", label: "Compact messages", value: !!PREF.compact, local: true },
+          { kind: "toggle", id: "h24", label: "24-hour clock", value: PREF.h24 !== false, local: true },
         ],
       },
       {
         title: "Motion",
-        rows: [{ kind: "toggle", id: "motion", label: "Animations", hint: "Off keeps everything still. Your system's Reduce motion setting already calms the big ones.", value: PREF.motion !== false, local: true }],
+        rows: [{ kind: "toggle", id: "motion", label: "Animations", value: PREF.motion !== false, local: true }],
       },
-      { kind: "note", text: "These belong to this browser. The iPhone app has its own." },
     ];
   if (id === "chat")
     return [
       {
         title: "Writing",
         rows: [
-          { kind: "toggle", id: "enterSends", label: "Send with Enter", hint: PREF.enterSends === false ? `${MOD}+Enter sends. Enter starts a new line.` : "Shift+Enter starts a new line.", value: PREF.enterSends !== false, local: true },
-          { kind: "link", label: "Voice typing engine", hint: `Now: ${engineName(S.st?.voice?.dictation)}`, to: "voice" },
-          { kind: "link", label: "Speak Message engine", hint: `Now: ${engineName(S.st?.voice?.speak)}`, to: "voice" },
+          { kind: "toggle", id: "enterSends", label: "Send with Enter", value: PREF.enterSends !== false, local: true },
+          { kind: "link", label: "Voice typing engine", value: engineName(S.st?.voice?.dictation), to: "voice" },
+          { kind: "link", label: "Speak Message engine", value: engineName(S.st?.voice?.speak), to: "voice" },
         ],
       },
     ];
@@ -318,12 +319,11 @@ function localSection(id) {
     return [
       {
         title: "Desktop notifications",
-        note: "Shown while HQ is open in a tab that isn't in front. For your phone, the iPhone app has its own.",
         rows: [
-          perm === "unsupported" ? { kind: "info", label: "This browser can't show notifications.", value: "" } : { kind: "toggle", id: "notify", label: "Notify me", hint: perm === "denied" ? "Blocked in the browser's site settings. Allow notifications there first." : "", value: !!PREF.notify && perm === "granted", local: true, off: perm === "denied" },
+          perm === "unsupported" ? { kind: "info", label: "This browser can't show notifications.", value: "" } : { kind: "toggle", id: "notify", label: "Notify me", detail: perm === "denied" ? "Blocked by the browser" : null, value: !!PREF.notify && perm === "granted", local: true, off: perm === "denied" },
           { kind: "toggle", id: "nCommands", label: "Replies in #commands", value: PREF.nCommands !== false, local: true, off: !PREF.notify },
           { kind: "toggle", id: "nDms", label: "Direct messages", value: PREF.nDms !== false, local: true, off: !PREF.notify },
-          { kind: "toggle", id: "nChannels", label: "Every project channel", hint: "Busy: agents post often.", value: !!PREF.nChannels, local: true, off: !PREF.notify },
+          { kind: "toggle", id: "nChannels", label: "Every project channel", value: !!PREF.nChannels, local: true, off: !PREF.notify },
         ],
       },
     ];
@@ -384,7 +384,7 @@ function cardsOf(id) {
   if (meta?.local) return localSection(id);
   return SET.data?.sections?.[id] || [];
 }
-const rowText = (r) => [r.label, r.hint, r.value && typeof r.value === "string" ? r.value : "", r.sub].filter(Boolean).join(" ").toLowerCase();
+const rowText = (r) => [r.label, r.detail, r.value && typeof r.value === "string" ? r.value : "", r.sub].filter(Boolean).join(" ").toLowerCase();
 
 function paintSettings() {
   const box = $("#settings");
@@ -392,6 +392,7 @@ function paintSettings() {
   const d = SET.data;
   const focusSearch = document.activeElement?.matches(".set-search input");
   const scroll = box.querySelector(".set-body")?.scrollTop ?? 0;
+  const navScroll = box.querySelector(".set-nav-scroll")?.scrollTop ?? 0;
   const same = box.dataset.shown === SET.section && !SET.q;
   const q = SET.q.trim().toLowerCase();
   const all = sectionsOf();
@@ -456,28 +457,26 @@ function paintSettings() {
     const cards = cardsOf(SET.section);
     body = [el("h1", { class: "set-title" }, meta?.title || "Settings"), cards.map((c) => card(c, SET.section))];
   }
-  fill(
-    box,
+  const main = el(
+    "main",
+    { class: "set-main" },
     el(
-      "div",
-      { class: `set-shell ${SET.mobileNav ? "show-nav" : ""}`, tabindex: "-1" },
-      nav,
-      el(
-        "main",
-        { class: "set-main" },
-        el(
-          "header",
-          { class: "set-head" },
-          el("button", { class: "icon-btn set-menu", type: "button", "aria-label": "Sections", onclick: () => ((SET.mobileNav = true), paintSettings()) }, icon("chevL", "ico-20")),
-          el("span", { class: "set-head-title" }, meta?.title || "Settings"),
-          el("button", { class: "icon-btn set-x", type: "button", "aria-label": "Close settings", onclick: () => closeSettings() }, icon("x", "ico-18")),
-          el("span", { class: "set-esc", "aria-hidden": "true" }, "ESC"),
-        ),
-        el("div", { class: "set-body" }, el("div", { class: "set-page" }, body)),
-      ),
+      "header",
+      { class: "set-head" },
+      el("button", { class: "icon-btn set-menu", type: "button", "aria-label": "Sections", onclick: () => ((SET.mobileNav = true), paintSettings()) }, icon("chevL", "ico-20")),
+      el("span", { class: "set-head-title" }, meta?.title || "Settings"),
+      el("button", { class: "icon-btn set-x", type: "button", "aria-label": "Close settings", onclick: () => closeSettings() }, icon("x", "ico-18")),
+      el("span", { class: "set-esc", "aria-hidden": "true" }, "ESC"),
     ),
-    box.querySelector(".set-dialog-back"),
+    el("div", { class: "set-body" }, el("div", { class: "set-page" }, body)),
   );
+  // The popup itself stays put and only its contents change: a new one would play its opening animation again on
+  // every click and every update from the server.
+  let shell = box.querySelector(".set-shell");
+  if (!shell) box.prepend((shell = el("div", { class: "set-shell", tabindex: "-1" })));
+  shell.classList.toggle("show-nav", SET.mobileNav);
+  fill(shell, nav, main);
+  nav.querySelector(".set-nav-scroll").scrollTop = navScroll;
   box.dataset.shown = SET.section;
   if (same) box.querySelector(".set-body").scrollTop = scroll;
   if (focusSearch) {
@@ -505,7 +504,6 @@ function card(c, sid) {
           c.button ? actionButton(c.button, `${sid}:${c.title}:btn`, "grey") : null,
         )
       : null,
-    c.note ? el("p", { class: "set-card-note" }, c.note) : null,
     rows.length ? el("div", { class: "set-card" }, rows.map((r, i) => row(r, `${sid}:${c.title}:${r.id || r.label}:${i}`))) : c.rows?.length && fq ? el("p", { class: "set-card-note" }, "No match.") : null,
   );
 }
@@ -525,7 +523,7 @@ function texts(r) {
     "div",
     { class: "set-texts" },
     el("p", { class: `set-label ${r.mono ? "mono" : ""}` }, r.label, r.badge ? el("span", { class: `set-badge ${r.badge === "In use" || r.badge === "This device" ? "on" : ""}` }, r.badge) : null),
-    r.hint ? el("p", { class: "set-hint" }, r.hint) : null,
+    r.detail ? el("p", { class: "set-hint" }, r.detail) : null,
     r.meters ? el("div", { class: "set-meters" }, r.meters.map((m) => meterBar(m.label, m.value, m.resets ? `resets ${resetText(m.resets)}` : ""))) : null,
   );
 }
@@ -552,8 +550,7 @@ function row(r, id) {
         { class: "set-select", "aria-label": r.label, disabled: busy || r.off || null, onchange: (e) => change(e.target.value === "" && "empty" in r ? r.empty : e.target.value) },
         r.options.map((o) => el("option", { value: o.value, selected: o.value === (r.value ?? "") || null, disabled: o.off && o.value !== r.value ? true : null }, o.off ? `${o.label} (no key)` : o.label)),
       );
-      const cur = r.options.find((o) => o.value === (r.value ?? ""));
-      return base(sel, cur?.hint ? "with-sub" : "");
+      return base(sel);
     }
     case "number": {
       const input = el("input", { class: "set-num", type: "number", min: r.min, max: r.max, step: r.step || 1, value: r.value, "aria-label": r.label, disabled: busy || null });
@@ -584,7 +581,7 @@ function row(r, id) {
     case "button":
       return base(actionButton({ ...r, label: r.button }, id, r.danger ? "" : "grey"));
     case "link":
-      return el("button", { class: "set-row link", type: "button", onclick: () => goTo(r.to) }, texts(r), el("span", { class: "set-ctl" }, icon("chevR", "ico-16")));
+      return el("button", { class: "set-row link", type: "button", onclick: () => goTo(r.to) }, texts(r), el("span", { class: "set-ctl" }, r.value ? el("span", { class: "set-value" }, r.value) : null, icon("chevR", "ico-16")));
     case "keys":
       return base(el("span", { class: "set-keys" }, r.keys.map((k) => el("kbd", {}, k))));
     case "swatches":
@@ -633,7 +630,7 @@ function orderRow(r, id, busy) {
   return el(
     "div",
     { class: `set-row stack ${busy ? "busy" : ""}` },
-    texts({ label: r.label, hint: r.hint }),
+    texts(r),
     el(
       "ol",
       { class: "set-order" },
@@ -676,7 +673,7 @@ function voiceRow(r, id, busy) {
     options.map((o) => el("option", { value: o.value, selected: o.value === r.value || null }, o.label)),
   );
   const preview = SET.voices?.find((v) => v.id === r.value)?.preview;
-  return el("div", { class: "set-row" }, lead(r), texts({ ...r, hint: r.engine === "elevenlabs" ? (SET.voicesLoading ? "Loading voices…" : SET.voicesError || r.hint) : r.hint }), el("div", { class: "set-ctl" }, busy ? icon("loader", "ico-16 spin") : null, preview ? el("button", { class: "icon-btn", type: "button", "aria-label": "Hear this voice", onclick: () => new Audio(preview).play().catch(() => {}) }, icon("volume", "ico-16")) : null, sel));
+  return el("div", { class: "set-row" }, lead(r), texts({ ...r, detail: r.engine === "elevenlabs" ? (SET.voicesLoading ? "Loading voices…" : SET.voicesError) : null }), el("div", { class: "set-ctl" }, busy ? icon("loader", "ico-16 spin") : null, preview ? el("button", { class: "icon-btn", type: "button", "aria-label": "Hear this voice", onclick: () => new Audio(preview).play().catch(() => {}) }, icon("volume", "ico-16")) : null, sel));
 }
 
 // ---------- voice typing in the composer ----------

@@ -640,7 +640,7 @@ function renderSidebar() {
       { class: "top-items" },
       chLink(href("hq", "overview"), icon("grid", "ico-18"), L.ch.overview, { on: r.server === "hq" && r.view === "overview" }),
       chLink(href("dm", "team"), icon("users", "ico-18"), L.ch.team, { on: r.server === "dm" && r.view === "team" }),
-      S.st.commands ? chLink(CMD_HREF, icon("hash", "ico-18"), L.ch.commands, { on: r.server === "hq" && r.view === "commands", unread: isUnread(CMD, act().commands), title: L.commands.tip, chan: "commands" }) : null,
+      S.st.commands ? chLink(CMD_HREF, icon("hash", "ico-18"), L.ch.commands, { on: r.server === "hq" && r.view === "commands", unread: isUnread(CMD, act().commands), chan: "commands" }) : null,
       withActs(chLink("#/hq", icon("hash", "ico-18"), L.ch.activity, { on: r.server === "hq" && r.view !== "overview" && r.view !== "commands" && !watching(elsewhere), unread: isUnread("f:all", act().all), chan: "hq" }), [actLink(href("hq", "logs"), "thread", L.act.logs)]),
       elsewhere.map((x) => voiceUser("hq", x)),
     ),
@@ -808,7 +808,6 @@ function renderTopbar() {
     title = [icon("grid", "ico-20"), el("span", {}, L.ch.overview)];
   } else if (r.view === "commands") {
     title = [icon("hash", "ico-20"), el("span", {}, L.ch.commands)];
-    topic = L.commands.topic;
   } else if (r.view === "run") {
     // A work log opens like a Discord thread: its channel, then the thread.
     const live = (S.st.running || []).some((x) => x.agent === r.a && x.file === r.b);
@@ -1702,7 +1701,7 @@ function viewCommands(d) {
   rows.push(...thinkingRows(think));
   const mg = managerNow();
   S.hot = think.length > 0 || mg?.state === "busy";
-  const intro = el("div", { class: "welcome" }, el("span", { class: "welcome-ico" }, icon("hash")), el("h2", {}, L.commands.welcome), el("p", {}, L.commands.welcomeText));
+  const intro = el("div", { class: "welcome" }, el("span", { class: "welcome-ico" }, icon("hash")), el("h2", {}, L.commands.welcome));
   keepScroll(() =>
     patchView(
       el("div", { class: "scroller" }, S.q ? null : intro, rows.length ? rows : S.q ? noResults() : emptyState(L.noMessages)),
@@ -3987,7 +3986,7 @@ function paintPins() {
               ),
             ),
           )
-        : el("div", { class: "pins-none" }, el("b", {}, L.pins.none), el("span", {}, L.pins.noneText)),
+        : el("div", { class: "pins-none" }, el("b", {}, L.pins.none)),
     ),
   );
   const r = PINS.btn.getBoundingClientRect();
@@ -4320,7 +4319,7 @@ chEl().addEventListener("click", (e) => {
 
 // ---------- dropping files on the window ----------
 // Files dragged anywhere over HQ go to the open conversation's composer, as on Discord; a card says where.
-const DROP = el("div", { class: "drop-zone", hidden: true }, el("div", { class: "dz-card" }, el("span", { class: "dz-ico" }, icon("upload", "ico-28")), el("b", { class: "dz-title" }), el("span", { class: "dz-hint" }, L.upload.dropHint)));
+const DROP = el("div", { class: "drop-zone", hidden: true }, el("div", { class: "dz-card" }, el("span", { class: "dz-ico" }, icon("upload", "ico-28")), el("b", { class: "dz-title" })));
 document.body.append(DROP);
 let dragDepth = 0;
 const hasFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes("Files");

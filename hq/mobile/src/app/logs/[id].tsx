@@ -1,7 +1,8 @@
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
 
+import { TopBar } from '@/components/topbar';
 import { Avatar, Icon, Live, Row, Section, T, tap } from '@/components/ui';
 import { workLogs, type WorkLog } from '@/data';
 import { usePoll } from '@/hq/hooks';
@@ -19,19 +20,10 @@ export default function Logs() {
   const days = [...new Set((logs ?? []).map((l) => l.day))];
   return (
     <View style={{ flex: 1, backgroundColor: C.base }}>
-      <Stack.Screen
-        options={{
-          headerTitle: () => (
-            <View style={{ alignItems: 'center' }}>
-              <T w="bold" size={17} lh={21} color="#fff">Work logs</T>
-              <T size={12.5} lh={16} color={C.muted}>{`#${ch.name}`}</T>
-            </View>
-          ),
-        }}
-      />
+      <TopBar title="Work logs" sub={`#${ch.name}`} />
       <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ paddingBottom: 40 }}>
         {!logs ? runs.error ? <T size={15} color={C.muted} style={{ padding: 20 }}>{runs.error}</T> : <ActivityIndicator color={C.muted} style={{ marginTop: 30 }} /> : null}
-        {logs && !logs.length ? <T size={15} lh={21} color={C.muted} style={{ padding: 20 }}>No work logs yet. One starts each time an agent is woken here.</T> : null}
+        {logs && !logs.length ? <T size={15} lh={21} color={C.muted} style={{ padding: 20 }}>No work logs yet</T> : null}
         {days.map((day) => (
           <View key={day}>
             <Section>{day}</Section>
@@ -51,7 +43,7 @@ export default function Logs() {
 
 function Line({ l, first }: { l: WorkLog; first: boolean }) {
   const p = personOf(l.who);
-  const sub = l.task ? `#${l.task.id} ${l.task.title}` : l.wokeBy ? `Woken by ${personOf(l.wokeBy).name}` : l.live ? (p.live?.step ?? 'Working…') : `Started at ${l.started}`;
+  const sub = l.task ? `#${l.task.id} ${l.task.title}` : l.wokeBy ? `Woken by ${personOf(l.wokeBy).name}` : l.live ? (p.live?.step ?? 'Working…') : null;
   return (
     <Row
       style={[st.row, !first && st.rule]}
@@ -65,7 +57,7 @@ function Line({ l, first }: { l: WorkLog; first: boolean }) {
           <T w="semibold" size={16} lh={20} color={C.text}>{p.name}</T>
           {l.live ? <Live /> : null}
         </View>
-        <T size={13.5} lh={18} color={C.muted} numberOfLines={1}>{sub}</T>
+        {sub ? <T size={13.5} lh={18} color={C.muted} numberOfLines={1}>{sub}</T> : null}
       </View>
       <T size={13} lh={17} color={C.muted}>{l.started}</T>
       <Icon name="chevron.right" size={12} color={C.dim} weight="semibold" />

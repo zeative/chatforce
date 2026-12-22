@@ -1,9 +1,10 @@
-import { router, Stack } from 'expo-router';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { Segmented } from '@/components/segmented';
+import { TopBar } from '@/components/topbar';
 import { Avatar, Icon, Row, Section, Shimmer, T, tap } from '@/components/ui';
 import type { PersonId, World } from '@/data';
 import { useWorld } from '@/store';
@@ -35,16 +36,14 @@ export default function Team() {
   const [view, setView] = useState<'Graph' | 'List'>('Graph');
   return (
     <View style={{ flex: 1, backgroundColor: C.base }}>
-      <Stack.Screen
-        options={{
-          headerTitle: () => (
+      <TopBar
+        center={
+          <View style={{ alignItems: 'center' }}>
             <Segmented options={['Graph', 'List'] as const} value={view} onChange={setView} style={{ width: 190, height: 32 }} />
-          ),
-        }}
+          </View>
+        }
+        actions={[{ icon: 'magnifyingglass', label: 'Search', onPress: () => router.push('/jump') }]}
       />
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button icon="magnifyingglass" onPress={() => router.push('/jump')} accessibilityLabel="Search" />
-      </Stack.Toolbar>
       <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ paddingBottom: 40, paddingTop: 8 }}>
         {view === 'Graph' ? <Graph /> : <List />}
       </ScrollView>

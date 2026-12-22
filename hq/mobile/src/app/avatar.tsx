@@ -1,9 +1,10 @@
 import { Image } from 'expo-image';
-import { router, Stack } from 'expo-router';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { Segmented } from '@/components/segmented';
+import { Header } from '@/components/settings';
 import { Face, Icon, T, tap } from '@/components/ui';
 import { hairStyles, people } from '@/data';
 import { heads, HUES, hueOf, peep, type Look } from '@/hq/peeps';
@@ -27,26 +28,21 @@ function AvatarEditor() {
   const changed = pick !== hair;
   return (
     <View style={{ flex: 1 }}>
-      <Stack.Screen
-        options={{
-          headerLeft: () => (
-            <Pressable hitSlop={10} onPress={() => router.back()}>
-              <T size={17} color={C.text}>Cancel</T>
-            </Pressable>
-          ),
-          headerRight: () => (
-            <Pressable
-              hitSlop={10}
-              disabled={!changed}
-              onPress={() => {
-                tap();
-                setHair(pick);
-                router.back();
-              }}>
-              <T w="bold" size={17} color={changed ? C.accent : C.dim}>Save</T>
-            </Pressable>
-          ),
-        }}
+      <Header
+        title="Edit avatar"
+        right={
+          <Pressable
+            hitSlop={12}
+            disabled={!changed}
+            style={{ paddingHorizontal: 6 }}
+            onPress={() => {
+              tap();
+              setHair(pick);
+              router.back();
+            }}>
+            <T w="bold" size={16} lh={22} color={changed ? C.accent : C.dim}>Save</T>
+          </Pressable>
+        }
       />
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
         <View style={st.card}>
@@ -120,28 +116,23 @@ function LiveEditor() {
   const list = all ? heads : heads.slice(0, SHOWN);
   return (
     <View style={{ flex: 1 }}>
-      <Stack.Screen
-        options={{
-          headerLeft: () => (
-            <Pressable hitSlop={10} onPress={() => router.back()}>
-              <T size={17} color={C.text}>Cancel</T>
-            </Pressable>
-          ),
-          headerRight: () => (
-            <Pressable
-              hitSlop={10}
-              disabled={!changed || busy}
-              onPress={async () => {
-                tap();
-                setBusy(true);
-                await saveLook(Object.keys(look).length ? look : null);
-                setBusy(false);
-                router.back();
-              }}>
-              <T w="bold" size={17} color={changed && !busy ? C.accent : C.dim}>{busy ? 'Saving…' : 'Save'}</T>
-            </Pressable>
-          ),
-        }}
+      <Header
+        title="Edit avatar"
+        right={
+          <Pressable
+            hitSlop={12}
+            disabled={!changed || busy}
+            style={{ paddingHorizontal: 6 }}
+            onPress={async () => {
+              tap();
+              setBusy(true);
+              await saveLook(Object.keys(look).length ? look : null);
+              setBusy(false);
+              router.back();
+            }}>
+            <T w="bold" size={16} lh={22} color={changed && !busy ? C.accent : C.dim}>{busy ? 'Saving…' : 'Save'}</T>
+          </Pressable>
+        }
       />
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
         <View style={st.card}>
@@ -191,7 +182,6 @@ function LiveEditor() {
             <T w="semibold" size={15} color={C.text}>{`Show all ${heads.length}`}</T>
           </Pressable>
         )}
-        <T size={13} lh={18} color={C.muted} style={{ marginTop: 16, textAlign: 'center' }}>Face, extras and colours are in the editor on the web.</T>
       </ScrollView>
     </View>
   );
