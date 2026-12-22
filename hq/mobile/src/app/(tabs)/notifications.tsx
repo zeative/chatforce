@@ -1,14 +1,15 @@
 import { router } from 'expo-router';
-import type { SFSymbol } from 'expo-symbols';
 import { useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
 import Animated, { LinearTransition } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Rich } from '@/components/message';
-import { Avatar, Chip, Icon, Section, T, tap } from '@/components/ui';
+import { Avatar, Chip, Icon, Press, Section, T, tap } from '@/components/ui';
 import type { Notif } from '@/data';
+import type { IconName } from '@/icons';
+import { android } from '@/platform';
 import { isUnreadNotif, personOf, useStore, wanted } from '@/store';
 import { C } from '@/theme';
 
@@ -18,6 +19,8 @@ const FILTERS = [
   { key: 'blocked', label: 'Blocked' },
   { key: 'finished', label: 'Finished' },
 ] as const;
+
+const BG = android ? C.base : C.surface;
 
 // Only the three kinds the owner asked for: a reply, something blocked, an agent finished.
 export default function Notifications() {
@@ -29,21 +32,22 @@ export default function Notifications() {
   const now = list.filter((n) => !n.earlier);
   const earlier = list.filter((n) => n.earlier);
   return (
-    <View style={{ flex: 1, backgroundColor: C.surface }}>
-      <View style={[st.head, { paddingTop: insets.top + 8 }]}>
-        <T w="heavy" size={30} lh={36} color="#fff" style={{ flex: 1, letterSpacing: -0.4 }}>Notifications</T>
-        <Pressable
+    <View style={{ flex: 1, backgroundColor: BG }}>
+      <View style={[st.head, { paddingTop: insets.top + (android ? 0 : 8) }]}>
+        <T w={android ? 'bold' : 'heavy'} size={android ? 22 : 30} lh={android ? 28 : 36} color="#fff" style={{ flex: 1, letterSpacing: android ? -0.2 : -0.4 }} accessibilityRole="header">Notifications</T>
+        <Press
+          round={android}
           style={st.glass}
           accessibilityLabel="Mark all as read"
           onPress={() => {
             tap();
             markAllRead();
           }}>
-          <Icon name="checkmark" size={17} color={C.text} weight="semibold" />
-        </Pressable>
+          <Icon name="readAll" size={android ? 24 : 17} color={android ? C.sub : C.text} weight={android ? 'medium' : 'semibold'} />
+        </Press>
       </View>
       <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ paddingBottom: 24 }}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingBottom: 8 }}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingTop: android ? 4 : 0, paddingBottom: 8 }}>
           {FILTERS.map((f) => (
             <Chip key={f.label} label={f.label} on={only === f.key} onPress={() => setOnly(f.key)} />
           ))}
@@ -53,7 +57,7 @@ export default function Notifications() {
         ))}
         {list.length ? null : (
           <View style={{ alignItems: 'center', paddingTop: 60, gap: 8 }}>
-            <Icon name="bell.slash" size={30} color={C.muted} />
+            <Icon name="bellOff" size={30} color={C.muted} />
             <T size={15} color={C.muted}>{only ? 'Nothing of this kind yet.' : 'Nothing yet.'}</T>
           </View>
         )}
@@ -66,10 +70,10 @@ export default function Notifications() {
   );
 }
 
-const BADGE: Record<Notif['kind'], { icon: SFSymbol; bg: string }> = {
-  reply: { icon: 'arrowshape.turn.up.left.fill', bg: C.sel },
-  blocked: { icon: 'nosign', bg: C.red },
-  finished: { icon: 'checkmark', bg: C.green },
+const BADGE: Record<Notif['kind'], { icon: IconName; bg: string }> = {
+  reply: { icon: 'replied', bg: android ? '#45464c' : C.sel },
+  blocked: { icon: 'blocked', bg: C.red },
+  finished: { icon: 'check', bg: C.green },
 };
 
 function Item({ n, unread, onRead }: { n: Notif; unread: boolean; onRead: () => void }) {
@@ -78,27 +82,27 @@ function Item({ n, unread, onRead }: { n: Notif; unread: boolean; onRead: () => 
   // Swipe left to mark it read: the iOS swipe action.
   const action = () => (
     <View style={st.action}>
-      <Icon name="envelope.open" size={20} color="#fff" />
+      <Icon name="markRead" size={20} color="#fff" />
       <T w="semibold" size={12} lh={15} color="#fff">Read</T>
     </View>
   );
   return (
     <Animated.View layout={LinearTransition.duration(180)}>
       <ReanimatedSwipeable ref={sw} renderRightActions={action} rightThreshold={60} overshootRight={false} onSwipeableOpen={() => { tap(); onRead(); sw.current?.close(); }}>
-        <Pressable
+        <Press
           onPress={() => {
             onRead();
             router.push(n.href as never);
           }}
           // Solid when pressed too: a see-through row let the orange Read action behind it show.
-          style={({ pressed }) => [st.row, pressed && { backgroundColor: PRESSED }]}>
+          style={st.row} down={PRESSED}>
           {unread ? <View style={st.pill} /> : null}
           <View style={{ width: 40, height: 40 }}>
             {n.who ? (
               <Avatar id={n.who} size={40} />
             ) : (
               <View style={[st.sys]}>
-                <Icon name="nosign" size={20} color={C.redText} weight="semibold" />
+                <Icon name="blocked" size={20} color={C.redText} weight="semibold" />
               </View>
             )}
             {n.who ? (
@@ -114,7 +118,7 @@ function Item({ n, unread, onRead }: { n: Notif; unread: boolean; onRead: () => 
                 {n.who ? n.title : n.where}
                 {n.who && n.where ? <T w="bold" size={15} lh={20} color={unread ? '#fff' : C.text}>{` ${n.where}`}</T> : null}
               </T>
-              <T size={12.5} lh={18} color={C.muted}>{n.ago}</T>
+              <T size={android ? 12 : 12.5} lh={android ? 20 : 18} color={C.muted}>{n.ago}</T>
             </View>
             {n.body ? (
               <View style={st.body}>
@@ -123,24 +127,24 @@ function Item({ n, unread, onRead }: { n: Notif; unread: boolean; onRead: () => 
             ) : null}
             {n.meta ? <T size={12.5} lh={17} color={C.muted} style={{ marginTop: 4 }}>{n.meta}</T> : null}
           </View>
-        </Pressable>
+        </Press>
       </ReanimatedSwipeable>
     </Animated.View>
   );
 }
 
 // The surface with 5% white on top, as one opaque colour.
-const PRESSED = '#36373c';
+const PRESSED = android ? BG : '#36373c';
 
 const nameOf = (n: Notif) => (n.who ? personOf(n.who).name : '');
 
 const st = StyleSheet.create({
-  head: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingBottom: 10, backgroundColor: C.surface },
-  glass: { width: 44, height: 44, borderRadius: 22, backgroundColor: C.glass, alignItems: 'center', justifyContent: 'center' },
-  row: { flexDirection: 'row', gap: 12, paddingHorizontal: 16, paddingVertical: 10, backgroundColor: C.surface },
+  head: android ? { flexDirection: 'row', alignItems: 'center', minHeight: 64, paddingLeft: 16, paddingRight: 4 } : { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingBottom: 10, backgroundColor: C.surface },
+  glass: android ? { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' } : { width: 44, height: 44, borderRadius: 22, backgroundColor: C.glass, alignItems: 'center', justifyContent: 'center' },
+  row: { flexDirection: 'row', gap: 12, paddingHorizontal: 16, paddingVertical: 10, backgroundColor: BG },
   pill: { position: 'absolute', left: 0, top: 24, width: 4, height: 8, borderTopRightRadius: 4, borderBottomRightRadius: 4, backgroundColor: '#fff' },
-  badge: { position: 'absolute', right: -3, bottom: -3, width: 18, height: 18, borderRadius: 9, alignItems: 'center', justifyContent: 'center', borderWidth: 2.5, borderColor: C.surface },
+  badge: { position: 'absolute', right: -3, bottom: -3, width: 18, height: 18, borderRadius: 9, alignItems: 'center', justifyContent: 'center', borderWidth: 2.5, borderColor: BG },
   sys: { width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(229,57,61,0.16)', alignItems: 'center', justifyContent: 'center' },
-  body: { marginTop: 6, padding: 10, borderRadius: 10, backgroundColor: C.base },
+  body: android ? { marginTop: 6, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 12, backgroundColor: C.deep } : { marginTop: 6, padding: 10, borderRadius: 10, backgroundColor: C.base },
   action: { width: 84, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center', gap: 2 },
 });

@@ -3,14 +3,24 @@ import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
+import { useWindowDimensions } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Asker } from '@/components/asker';
 import { S } from '@/components/settings';
+import { android } from '@/platform';
 import { StoreProvider, useBoot, useMode } from '@/store';
 import { C } from '@/theme';
 
 SplashScreen.preventAutoHideAsync();
+if (android) SplashScreen.setOptions({ fade: true, duration: 200 });
+
+// Opened from a link (chatforce://settings/…), a page still has Home behind it.
+export const unstable_settings = { anchor: '(tabs)' };
+
+const COLUMN = 720;
 
 const theme = {
   ...DarkTheme,
@@ -19,6 +29,8 @@ const theme = {
 
 export default function RootLayout() {
   const [loaded] = useFonts({ DMSans_400Regular, DMSans_500Medium, DMSans_600SemiBold, DMSans_700Bold, DMSans_800ExtraBold });
+  const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   // The splash stays until the fonts are in and the app knows whether you're signed in, so nothing flashes.
   useBoot();
   const mode = useMode();
@@ -27,7 +39,15 @@ export default function RootLayout() {
   }, [loaded, mode]);
   if (!loaded) return null;
 
-  const sheet = { presentation: 'formSheet', sheetGrabberVisible: true, contentStyle: { backgroundColor: C.surface } } as const;
+  // Android turns with the phone and runs on tablets: a page stays clear of what sits at the side (a camera cutout, the
+  // three buttons), and where there is room to spare it is one column you can read.
+  const paddingHorizontal = android ? Math.max(insets.left, insets.right, (width - COLUMN) / 2) : 0;
+  const page = (backgroundColor: string) => ({ contentStyle: { backgroundColor, ...(paddingHorizontal ? { paddingHorizontal } : {}) } });
+  // iOS brings its own sheets. Android's bottom sheets get Material's corners, and Settings is a page there, not a sheet.
+  const sheet = { presentation: 'formSheet', sheetGrabberVisible: true, ...page(C.surface), ...(android ? { sheetCornerRadius: 28, sheetElevation: 0 } : {}) } as const;
+  const over = (bg: string) => (android ? page(C.base) : ({ presentation: 'modal', ...page(bg) } as const));
+  // As high as what's in it: the grip, the faces and a row for each action.
+  const actions = Math.min(0.96, (36 + 72 + 9 * 56 + 8 + 24) / height);
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: C.base }}>
       <KeyboardProvider>
@@ -36,18 +56,22 @@ export default function RootLayout() {
             <StatusBar style="light" />
             <Stack
               // Screens draw their own top (components/topbar.tsx), so none of them wears iOS's floating glass buttons.
-              screenOptions={{ headerShown: false, contentStyle: { backgroundColor: C.base } }}>
+              screenOptions={{ headerShown: false, ...page(C.base) }}>
               <Stack.Screen name="(tabs)" />
               <Stack.Screen name="signin" options={{ animation: 'fade', gestureEnabled: false }} />
+              <Stack.Screen name="pair" options={{ animation: 'fade' }} />
+              <Stack.Screen name="scan" options={{ presentation: 'fullScreenModal', animation: 'fade', contentStyle: { backgroundColor: '#0c0c0e' } }} />
               <Stack.Screen name="profile/[id]" options={{ ...sheet, sheetAllowedDetents: [0.5, 0.92] }} />
-              <Stack.Screen name="message" options={{ ...sheet, sheetAllowedDetents: [0.56, 0.8] }} />
+              <Stack.Screen name="message" options={{ ...sheet, sheetAllowedDetents: android ? [actions] : [0.56, 0.8] }} />
               <Stack.Screen name="pins/[id]" options={{ ...sheet, sheetAllowedDetents: [0.6, 0.92] }} />
-              <Stack.Screen name="jump" options={{ presentation: 'modal', contentStyle: { backgroundColor: C.surface } }} />
-              <Stack.Screen name="avatar" options={{ presentation: 'modal', contentStyle: { backgroundColor: C.surface } }} />
-              <Stack.Screen name="settings" options={{ presentation: 'modal', contentStyle: { backgroundColor: S.sheet } }} />
-              <Stack.Screen name="workspaces" options={{ presentation: 'modal', contentStyle: { backgroundColor: S.sheet } }} />
+              <Stack.Screen name="report" options={over(S.sheet)} />
+              <Stack.Screen name="jump" options={over(C.surface)} />
+              <Stack.Screen name="avatar" options={over(C.surface)} />
+              <Stack.Screen name="settings" options={over(S.sheet)} />
+              <Stack.Screen name="workspaces" options={over(S.sheet)} />
               <Stack.Screen name="viewer" options={{ presentation: 'fullScreenModal', animation: 'fade', contentStyle: { backgroundColor: '#000' } }} />
             </Stack>
+            <Asker />
           </ThemeProvider>
         </StoreProvider>
       </KeyboardProvider>

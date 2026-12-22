@@ -2,10 +2,11 @@ import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { Fragment, memo, useState, type ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
-import { Avatar, Divider, Icon, Logo, Shimmer, T, tap, thud } from '@/components/ui';
+import { Avatar, Divider, Icon, Logo, Press, Shimmer, T, tap, thud } from '@/components/ui';
 import type { Msg, Src, World } from '@/data';
+import { android } from '@/platform';
 import { personOf, useActions, usePerson, useWorld } from '@/store';
 import { C, F } from '@/theme';
 
@@ -188,7 +189,7 @@ export const MessageRow = memo(function MessageRow({ m, thread, compact, replyOf
       <View>
         {m.day ? <Divider label={m.day} /> : null}
         <View style={st.sys}>
-          <Icon name="info.circle" size={14} color={C.muted} />
+          <Icon name="about" size={14} color={C.muted} />
           <T size={14} lh={19} color={C.muted} style={{ flex: 1 }}>{m.text}</T>
           <T size={12} lh={16} color={C.dim}>{m.time}</T>
         </View>
@@ -202,22 +203,22 @@ export const MessageRow = memo(function MessageRow({ m, thread, compact, replyOf
     <View>
       {m.day ? <Divider label={m.day} /> : null}
       {m.isNew ? <Divider label="NEW" red /> : null}
-      <Pressable onLongPress={longPress} delayLongPress={320} style={({ pressed }) => [st.row, compact && st.compact, pressed && { backgroundColor: 'rgba(0,0,0,0.12)' }]}>
+      <Press onLongPress={longPress} delayLongPress={android ? 400 : 320} style={[st.row, compact && st.compact]} down="rgba(0,0,0,0.12)">
         {quote ? <Quote q={quote} /> : null}
         <View style={{ flexDirection: 'row', gap: 12 }}>
           <View style={{ width: 40 }}>
             {compact ? null : (
-              <Pressable onPress={profile}>
+              <Press onPress={profile}>
                 <Avatar id={m.author} size={40} />
-              </Pressable>
+              </Press>
             )}
           </View>
           <View style={{ flex: 1, minWidth: 0, opacity: m.pending ? 0.55 : 1 }}>
             {compact ? null : (
               <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
-                <Pressable onPress={profile} hitSlop={4}>
-                  <T w="semibold" size={16} lh={21} color={p.owner ? C.accent : C.text}>{name}</T>
-                </Pressable>
+                <Press onPress={profile} hitSlop={4}>
+                  <T w="semibold" size={16} lh={android ? 22 : 21} color={p.owner ? C.accent : android ? '#fff' : C.text}>{name}</T>
+                </Press>
                 <T size={12} lh={16} color={C.muted}>{m.pending ? 'Sending…' : m.time}</T>
                 {m.via && !m.pending ? (
                   <View accessible accessibilityLabel={`From ${m.via}`} style={{ alignSelf: 'center' }}>
@@ -225,25 +226,25 @@ export const MessageRow = memo(function MessageRow({ m, thread, compact, replyOf
                   </View>
                 ) : null}
                 {m.where ? (
-                  <Pressable onPress={() => router.push(`/channel/${m.where}`)} hitSlop={4}>
+                  <Press onPress={() => router.push(`/channel/${m.where}`)} hitSlop={4}>
                     <T w="medium" size={12} lh={16} color={C.link}>{`#${m.where}`}</T>
-                  </Pressable>
+                  </Press>
                 ) : null}
               </View>
             )}
             {m.thinking ? (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
-                <Icon name="apple.terminal" size={14} color={C.green} />
-                <Shimmer size={15}>Thinking…</Shimmer>
+                {android ? null : <Icon name="agent" size={14} color={C.green} />}
+                <Shimmer size={android ? 16 : 15}>Thinking…</Shimmer>
               </View>
             ) : null}
             {m.tool ? <ToolRow summary={m.tool.summary} steps={m.tool.steps} log={m.tool.log} /> : null}
             {m.wake?.length ? <Wake ids={m.wake} woke={m.woke} /> : null}
             {text ? <Rich text={text} tail={m.live ? <T size={16} lh={22} color={C.accent}> ●</T> : null} /> : null}
             {folded ? (
-              <Pressable onPress={() => { tap(); setOpen(true); }} hitSlop={6} style={{ alignSelf: 'flex-start', marginTop: 2 }}>
+              <Press onPress={() => { tap(); setOpen(true); }} hitSlop={6} style={{ alignSelf: 'flex-start', marginTop: 2 }}>
                 <T w="semibold" size={14} lh={19} color={C.link}>Show more</T>
-              </Pressable>
+              </Press>
             ) : null}
             {m.images ? <Images thread={thread} m={m} /> : null}
             {m.photos ? <Photos thread={thread} m={m} /> : null}
@@ -251,25 +252,25 @@ export const MessageRow = memo(function MessageRow({ m, thread, compact, replyOf
             {m.reactions?.length ? (
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
                 {m.reactions.map((r) => (
-                  <Pressable
+                  <Press
                     key={r.emoji}
                     onPress={() => {
                       tap();
                       react(thread, m.id, r.emoji);
                     }}
                     style={[st.pill, r.mine && st.pillMine]}>
-                    <Text style={{ fontSize: 15 }}>{r.emoji}</Text>
+                    <Text maxFontSizeMultiplier={1.4} style={{ fontSize: 15 }}>{r.emoji}</Text>
                     <T w="semibold" size={14} lh={18} color={r.mine ? C.accentText : C.sub}>{String(r.count)}</T>
-                  </Pressable>
+                  </Press>
                 ))}
-                <Pressable onPress={longPress} style={[st.pill, { paddingHorizontal: 9 }]}>
-                  <Icon name="face.smiling" size={17} color={C.icon} />
-                </Pressable>
+                <Press onPress={longPress} style={[st.pill, { paddingHorizontal: 9 }]}>
+                  <Icon name="smile" size={android ? 18 : 17} color={C.icon} />
+                </Press>
               </View>
             ) : null}
           </View>
         </View>
-      </Pressable>
+      </Press>
     </View>
   );
 });
@@ -292,10 +293,10 @@ function Wake({ ids, woke }: { ids: string[]; woke?: boolean }) {
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 2, marginBottom: 2 }}>
       {ids.map((k) => (
-        <Pressable key={k} onPress={() => router.push(`/profile/${k}`)} style={st.wake}>
-          {woke ? <Icon name="bolt.fill" size={11} color={C.accentText} /> : null}
+        <Press key={k} onPress={() => router.push(`/profile/${k}`)} style={st.wake}>
+          {woke ? <Icon name="bolt" size={11} color={C.accentText} /> : null}
           <T w="medium" size={14} lh={19} color={C.accentText}>{`@${personOf(k).name}`}</T>
-        </Pressable>
+        </Press>
       ))}
     </View>
   );
@@ -303,12 +304,12 @@ function Wake({ ids, woke }: { ids: string[]; woke?: boolean }) {
 
 function ToolRow({ summary, steps, log }: { summary: string; steps: number; log?: string }) {
   return (
-    <Pressable onPress={() => { tap(); if (log) router.push(`/worklog/${log}`); }} style={st.tool}>
-      <Icon name="checkmark" size={13} color={C.green} weight="bold" />
-      <T w="medium" size={14} lh={18} color={C.sub} style={{ flex: 1 }} numberOfLines={1}>{summary}</T>
+    <Press disabled={android && !log} onPress={() => { tap(); if (log) router.push(`/worklog/${log}`); }} style={st.tool}>
+      <Icon name="worked" size={android ? 18 : 13} color={android ? '#5fd08d' : C.green} weight={android ? 'medium' : 'bold'} />
+      <T w="medium" size={14} lh={android ? 20 : 18} color={C.sub} style={{ flex: 1 }} numberOfLines={1}>{summary}</T>
       <T size={13} lh={18} color={C.muted}>{`${steps} ${steps === 1 ? 'step' : 'steps'}`}</T>
-      {log ? <Icon name="chevron.right" size={11} color={C.muted} weight="semibold" /> : null}
-    </Pressable>
+      {log ? <Icon name="next" size={android ? 18 : 11} color={android ? C.sub : C.muted} weight="semibold" /> : null}
+    </Press>
   );
 }
 
@@ -317,17 +318,17 @@ function Images({ thread, m }: { thread: string; m: Msg }) {
   const open = (i: number) => router.push({ pathname: '/viewer', params: { thread, id: m.id, i: String(i) } });
   if (imgs.length === 1) {
     return (
-      <Pressable onPress={() => open(0)} style={{ marginTop: 6, alignSelf: 'flex-start' }}>
+      <Press onPress={() => open(0)} style={{ marginTop: 6, alignSelf: 'flex-start' }}>
         <Shot kind={imgs[0]} w={150} h={210} />
-      </Pressable>
+      </Press>
     );
   }
   return (
     <View style={{ flexDirection: 'row', gap: 4, marginTop: 6, backgroundColor: C.deep, borderRadius: 10, padding: 4, alignSelf: 'flex-start' }}>
       {imgs.map((k, i) => (
-        <Pressable key={i} onPress={() => open(i)}>
+        <Press key={i} onPress={() => open(i)}>
           <Shot kind={k} w={134} h={112} />
-        </Pressable>
+        </Press>
       ))}
     </View>
   );
@@ -341,9 +342,9 @@ function Photos({ thread, m }: { thread: string; m: Msg }) {
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 6, maxWidth: 264 }}>
       {m.photos!.map((u, i) => (
-        <Pressable key={keyOf(u)} onPress={() => open(i)}>
-          <Image source={src(u)} style={{ width: w, height: n === 1 ? 260 : 128, borderRadius: 8, backgroundColor: C.deep }} contentFit="cover" />
-        </Pressable>
+        <Press key={keyOf(u)} onPress={() => open(i)}>
+          <Image source={src(u)} style={{ width: w, height: n === 1 ? 260 : 128, borderRadius: android ? 12 : 8, backgroundColor: C.deep }} contentFit="cover" />
+        </Press>
       ))}
     </View>
   );
@@ -354,7 +355,7 @@ function Files({ files }: { files: { name: string; size: string }[] }) {
     <View style={{ gap: 6, marginTop: 6 }}>
       {files.map((f, i) => (
         <View key={`${f.name}${i}`} style={st.file}>
-          <Icon name="doc.text" size={22} color={C.link} />
+          <Icon name="file" size={22} color={C.link} />
           <View style={{ flex: 1 }}>
             <T w="semibold" size={15} lh={19} color={C.link} numberOfLines={1}>{f.name}</T>
             {f.size ? <T size={12} lh={16} color={C.muted}>{f.size}</T> : null}
@@ -366,17 +367,17 @@ function Files({ files }: { files: { name: string; size: string }[] }) {
 }
 
 const st = StyleSheet.create({
-  row: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 4 },
-  compact: { paddingTop: 0 },
+  row: { paddingHorizontal: 16, paddingTop: android ? 14 : 10, paddingBottom: android ? 2 : 4 },
+  compact: { paddingTop: android ? 2 : 0 },
   sys: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingHorizontal: 20, paddingVertical: 8 },
   mention: { color: C.accentText, backgroundColor: C.mention, fontFamily: F.medium },
   code: { fontFamily: F.mono, fontSize: 14, color: C.text, backgroundColor: C.deep },
   pre: { borderRadius: 8, backgroundColor: C.deep, paddingHorizontal: 10, paddingVertical: 8, marginVertical: 2 },
   wake: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 4, borderRadius: 4, backgroundColor: C.mention },
-  pill: { flexDirection: 'row', alignItems: 'center', gap: 5, height: 30, paddingHorizontal: 8, borderRadius: 8, backgroundColor: C.raised, borderWidth: 1, borderColor: 'transparent' },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: android ? 6 : 5, minHeight: android ? 32 : 30, paddingHorizontal: android ? 10 : 8, borderRadius: 8, backgroundColor: C.raised, borderWidth: 1, borderColor: 'transparent' },
   pillMine: { backgroundColor: 'rgba(255,122,43,0.12)', borderColor: 'rgba(255,122,43,0.55)' },
   reply: { flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 26, marginBottom: 4 },
   replyHook: { width: 30, height: 10, marginTop: 8, borderLeftWidth: 2, borderTopWidth: 2, borderColor: '#4e5058', borderTopLeftRadius: 6, marginRight: 2 },
-  tool: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 36, paddingHorizontal: 10, marginTop: 4, marginBottom: 6, borderRadius: 8, backgroundColor: C.deep },
-  file: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, borderRadius: 10, backgroundColor: C.deep, maxWidth: 300 },
+  tool: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: android ? 40 : 36, paddingHorizontal: android ? 12 : 10, marginTop: android ? 6 : 4, marginBottom: 6, borderRadius: android ? 12 : 8, backgroundColor: C.deep },
+  file: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: android ? 12 : 10, borderRadius: android ? 12 : 10, backgroundColor: C.deep, maxWidth: 300 },
 });

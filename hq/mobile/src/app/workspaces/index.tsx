@@ -1,9 +1,9 @@
 import { router } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Header, Rule, S, st } from '@/components/settings';
-import { Icon, T, tap } from '@/components/ui';
+import { Icon, Press, T, tap } from '@/components/ui';
 import { Tile } from '@/components/workspace';
 import { useActions, useSel, useWorld } from '@/store';
 import { C } from '@/theme';
@@ -24,7 +24,7 @@ export default function Workspaces() {
             return (
               <View key={w.id} style={s.line}>
                 {i ? <Rule left={62} /> : null}
-                <Pressable
+                <Press
                   onPress={() => {
                     tap();
                     openWorkspace(w.id);
@@ -32,26 +32,26 @@ export default function Workspaces() {
                   }}
                   accessibilityRole="radio"
                   accessibilityState={{ checked: on }}
-                  style={({ pressed }) => [s.pick, pressed && { backgroundColor: S.press }]}>
+                  style={s.pick} down={S.press}>
                   <Tile ws={w} size={32} />
                   <T w={on ? 'bold' : 'medium'} size={16} lh={21} color="#fff" numberOfLines={1} style={{ flex: 1 }}>{w.name}</T>
                   {news ? <View style={s.dot} accessible accessibilityLabel="Unread" /> : null}
-                  {on ? <Icon name="checkmark" size={16} color={C.accent} weight="bold" /> : null}
-                </Pressable>
-                <Pressable onPress={() => (tap(), router.push({ pathname: '/workspaces/[id]', params: { id: w.id } }))} accessibilityRole="button" accessibilityLabel={`Edit ${w.name}`} style={({ pressed }) => [s.edit, pressed && { opacity: 0.6 }]}>
-                  <Icon name="pencil" size={17} color={S.head} />
-                </Pressable>
+                  {on ? <Icon name="check" size={16} color={C.accent} weight="bold" /> : null}
+                </Press>
+                <Press onPress={() => (tap(), router.push({ pathname: '/workspaces/[id]', params: { id: w.id } }))} accessibilityRole="button" accessibilityLabel={`Edit ${w.name}`} style={s.edit} down={0.6}>
+                  <Icon name="edit" size={17} color={S.head} />
+                </Press>
               </View>
             );
           })}
         </View>
         <View style={st.group}>
-          <Pressable onPress={() => (tap(), router.push({ pathname: '/workspaces/[id]', params: { id: 'new' } }))} accessibilityRole="button" style={({ pressed }) => [st.row, pressed && { backgroundColor: S.press }]}>
+          <Press onPress={() => (tap(), router.push({ pathname: '/workspaces/[id]', params: { id: 'new' } }))} accessibilityRole="button" style={st.row} down={S.press}>
             <View style={s.plus}>
               <Icon name="plus" size={16} color="#fff" weight="bold" />
             </View>
             <T w="medium" size={16} lh={21} color="#fff" style={{ flex: 1 }}>New workspace</T>
-          </Pressable>
+          </Press>
         </View>
       </ScrollView>
     </View>

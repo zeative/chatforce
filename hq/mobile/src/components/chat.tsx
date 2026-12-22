@@ -1,15 +1,17 @@
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent, type TextInputInstance } from 'react-native';
+import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent, type TextInputInstance } from 'react-native';
 import { useKeyboardHandler, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
-import Animated, { FadeIn, FadeOut, interpolate, LinearTransition, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeOut, interpolate, LinearTransition, useAnimatedStyle, useSharedValue, ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { confirm } from '@/ask';
 import { MessageRow } from '@/components/message';
-import { Avatar, Icon, Shimmer, T, tap } from '@/components/ui';
+import { Avatar, Icon, Press, Shimmer, T, tap } from '@/components/ui';
 import type { Msg, PersonId } from '@/data';
 import { ms } from '@/hq/map';
+import { android } from '@/platform';
 import { personOf, useActions, useSel, useWorld } from '@/store';
 import { C } from '@/theme';
 
@@ -87,7 +89,7 @@ export function Chat({ thread, list, placeholder, onSend, needsMention, mentions
         />
         {away ? (
           <Animated.View entering={FadeIn.duration(160)} exiting={FadeOut.duration(120)}>
-            <Pressable
+            <Press
               onPress={() => {
                 tap();
                 setUnseen(0);
@@ -99,28 +101,28 @@ export function Chat({ thread, list, placeholder, onSend, needsMention, mentions
               </T>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                 <T w="semibold" size={14} lh={18} color={C.text}>Jump to present</T>
-                <Icon name="arrow.down" size={13} color={C.text} weight="semibold" />
+                <Icon name="toEnd" size={android ? 18 : 13} color={C.text} weight="semibold" />
               </View>
-            </Pressable>
+            </Press>
           </Animated.View>
         ) : null}
         {working?.length && !reMsg ? <Working list={working} /> : null}
         {note ? (
           <View style={st.note}>
-            <Icon name="exclamationmark.triangle.fill" size={12} color={C.amber} />
-            <T size={13} lh={17} color={C.muted} style={{ flex: 1 }}>{note}</T>
+            <Icon name="warning" size={android ? 16 : 12} color={C.amber} />
+            <T size={13} lh={android ? 18 : 17} color={C.muted} style={{ flex: 1 }}>{note}</T>
           </View>
         ) : null}
         {reMsg ? (
           <Animated.View entering={FadeIn.duration(140)} style={st.replyBar}>
-            <Icon name="arrowshape.turn.up.left.fill" size={12} color={C.muted} />
+            <Icon name="replied" size={android ? 18 : 12} color={C.muted} />
             <T size={14} lh={18} color={C.muted} style={{ flex: 1 }} numberOfLines={1}>
               {'Replying to '}
               <T w="semibold" size={14} lh={18} color={C.text}>{reMsg.name ?? personOf(reMsg.author).name}</T>
             </T>
-            <Pressable hitSlop={10} onPress={() => { tap(); setReply(thread, undefined); }} accessibilityLabel="Cancel reply">
-              <Icon name="xmark.circle.fill" size={18} color={C.muted} />
-            </Pressable>
+            <Press round hitSlop={10} onPress={() => { tap(); setReply(thread, undefined); }} accessibilityRole="button" accessibilityLabel="Cancel reply">
+              <Icon name={android ? 'close' : 'clear'} size={android ? 20 : 18} color={C.muted} />
+            </Press>
           </Animated.View>
         ) : null}
         {readOnly ? (
@@ -139,10 +141,7 @@ export function Chat({ thread, list, placeholder, onSend, needsMention, mentions
               requestAnimationFrame(toEnd);
             };
             if (needsMention && !/@\w/.test(text)) {
-              Alert.alert('Nobody will get this', 'In a project channel an agent only picks up a message that @mentions them.', [
-                { text: 'Add a mention', style: 'cancel' },
-                { text: 'Send anyway', onPress: send },
-              ]);
+              confirm({ title: 'Nobody will get this', text: 'In a project channel an agent only picks up a message that @mentions them.', ok: 'Send anyway', cancel: 'Add a mention' }).then((yes) => yes && send());
               return;
             }
             send();
@@ -184,7 +183,7 @@ function ReadOnly({ text }: { text: string }) {
   const insets = useSafeAreaInsets();
   return (
     <View style={[st.readOnly, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-      <Icon name="lock.fill" size={13} color={C.muted} />
+      <Icon name="lock" size={android ? 18 : 13} color={C.muted} />
       <T size={14} lh={19} color={C.muted} style={{ flex: 1 }}>{text}</T>
     </View>
   );
@@ -225,7 +224,7 @@ function Composer({ placeholder, mentions, onSend, focusKey }: { placeholder: st
   const { progress } = useReanimatedKeyboardAnimation();
   const [text, setText] = useState('');
   const [photos, setPhotos] = useState<string[]>([]);
-  const pad = useAnimatedStyle(() => ({ paddingBottom: interpolate(progress.value, [0, 1], [Math.max(insets.bottom, 10), 10]) }));
+  const pad = useAnimatedStyle(() => ({ paddingBottom: interpolate(progress.value, [0, 1], [android ? insets.bottom + 8 : Math.max(insets.bottom, 10), android ? 8 : 10]) }));
 
   const { agents, people } = useWorld();
   const q = mentions ? /(?:^|\s)@(\w*)$/.exec(text)?.[1] : undefined;
@@ -251,20 +250,22 @@ function Composer({ placeholder, mentions, onSend, focusKey }: { placeholder: st
     <Animated.View style={[st.bar, pad]} layout={LinearTransition.duration(180)}>
       {matches.length ? (
         <View style={st.pop}>
-          <T w="bold" size={12} lh={16} color={C.muted} style={{ paddingHorizontal: 14, paddingTop: 10, paddingBottom: 4, letterSpacing: 0.3 }}>AGENTS</T>
-          {matches.slice(0, 5).map((id) => (
-            <Pressable
+          {android ? null : <T w="bold" size={12} lh={16} color={C.muted} style={{ paddingHorizontal: 14, paddingTop: 10, paddingBottom: 4, letterSpacing: 0.3 }}>AGENTS</T>}
+          <ScrollView scrollEnabled={android && matches.length > 4} keyboardShouldPersistTaps="handled" style={android && { maxHeight: 4 * 48 }}>
+          {matches.slice(0, android ? 40 : 5).map((id) => (
+            <Press
               key={id}
               onPress={() => {
                 tap();
                 setText((t) => t.replace(/@(\w*)$/, `@${people[id].name} `));
               }}
-              style={({ pressed }) => [st.popRow, pressed && { backgroundColor: C.sel }]}>
-              <Avatar id={id} size={28} />
+              style={st.popRow} down={C.sel}>
+              <Avatar id={id} size={android ? 32 : 28} />
               <T w="semibold" size={16} lh={20} color={C.text} style={{ flex: 1 }}>{people[id].name}</T>
-              <T size={14} lh={18} color={C.muted}>{`@${people[id].handle}`}</T>
-            </Pressable>
+              <T size={14} lh={18} color={android ? '#b3b5bc' : C.muted}>{`@${people[id].handle}`}</T>
+            </Press>
           ))}
+          </ScrollView>
         </View>
       ) : null}
       {photos.length ? (
@@ -272,35 +273,39 @@ function Composer({ placeholder, mentions, onSend, focusKey }: { placeholder: st
           {photos.map((u) => (
             <View key={u}>
               <Image source={{ uri: u }} style={st.thumb} contentFit="cover" />
-              <Pressable hitSlop={8} onPress={() => setPhotos((p) => p.filter((x) => x !== u))} style={st.thumbX}>
-                <Icon name="xmark" size={10} color="#fff" weight="bold" />
-              </Pressable>
+              <Press hitSlop={android ? 14 : 8} onPress={() => setPhotos((p) => p.filter((x) => x !== u))} accessibilityRole="button" accessibilityLabel="Remove photo" style={st.thumbX}>
+                <Icon name="close" size={android ? 14 : 10} color="#fff" weight="bold" />
+              </Press>
             </View>
           ))}
         </View>
       ) : null}
-      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
-        <Pressable onPress={pick} style={st.round} accessibilityLabel="Add photos">
-          <Icon name="plus" size={20} color={C.icon} weight="semibold" />
-        </Pressable>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: android ? 4 : 8 }}>
+        <Press round={android} onPress={pick} style={[st.round, android && { backgroundColor: 'transparent' }]} accessibilityRole="button" accessibilityLabel="Add photos">
+          <Icon name="plus" size={android ? 24 : 20} color={android ? C.sub : C.icon} weight={android ? 'medium' : 'semibold'} />
+        </Press>
         <View style={st.field}>
           <TextInput
             ref={input}
             value={text}
             onChangeText={setText}
             placeholder={placeholder}
-            placeholderTextColor={C.muted}
+            placeholderTextColor={android ? '#b3b5bc' : C.muted}
             multiline
+            // A browser starts a text area at two lines.
+            {...(Platform.OS === 'web' ? { rows: 1 } : {})}
             style={st.input}
             keyboardAppearance="dark"
-            selectionColor={C.accent}
+            selectionColor={android ? 'rgba(255,122,43,0.4)' : C.accent}
+            cursorColor={C.accent}
+            accessibilityLabel={placeholder}
           />
         </View>
         {ready ? (
-          <Animated.View entering={FadeIn.duration(120)}>
-            <Pressable onPress={send} style={[st.round, { backgroundColor: C.accent }]} accessibilityLabel="Send">
-              <Icon name="arrow.up" size={18} color={C.ink} weight="bold" />
-            </Pressable>
+          <Animated.View entering={android ? ZoomIn.duration(150).withInitialValues({ transform: [{ scale: 0.8 }] }) : FadeIn.duration(120)} style={android && { marginLeft: 4 }}>
+            <Press onPress={send} onAccent style={[st.round, { backgroundColor: C.accent }]} accessibilityRole="button" accessibilityLabel="Send">
+              <Icon name="send" size={android ? 24 : 18} color={C.ink} weight={android ? 'medium' : 'bold'} />
+            </Press>
           </Animated.View>
         ) : null}
       </View>
@@ -309,20 +314,20 @@ function Composer({ placeholder, mentions, onSend, focusKey }: { placeholder: st
 }
 
 const st = StyleSheet.create({
-  bar: { paddingHorizontal: 12, paddingTop: 8, backgroundColor: C.base },
-  field: { flex: 1, minHeight: 40, maxHeight: 140, borderRadius: 20, backgroundColor: C.deep, flexDirection: 'row', alignItems: 'flex-end', paddingLeft: 14, paddingRight: 10 },
-  input: { flex: 1, color: C.text, fontSize: 16, lineHeight: 21, paddingTop: 9, paddingBottom: 9, fontFamily: 'DMSans_400Regular' },
-  round: { width: 40, height: 40, borderRadius: 20, backgroundColor: C.raised, alignItems: 'center', justifyContent: 'center' },
-  jump: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginHorizontal: 12, marginBottom: 6, height: 38, paddingHorizontal: 14, borderRadius: 12, backgroundColor: C.raised },
-  working: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 16, height: 26 },
-  note: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 16, paddingBottom: 4 },
+  bar: { paddingHorizontal: 12, paddingTop: 8, backgroundColor: C.base, ...(android ? { paddingLeft: 4, paddingTop: 4 } : {}) },
+  field: { flex: 1, minHeight: 40, maxHeight: 140, borderRadius: 20, backgroundColor: C.deep, flexDirection: 'row', alignItems: 'flex-end', paddingLeft: 14, paddingRight: 10, ...(android ? { minHeight: 48, maxHeight: 158, borderRadius: 24, backgroundColor: C.raised, paddingLeft: 18, paddingRight: 16 } : {}) },
+  input: { flex: 1, color: C.text, fontSize: 16, lineHeight: android ? 22 : 21, paddingTop: android ? 13 : 9, paddingBottom: android ? 13 : 9, paddingHorizontal: 0, fontFamily: 'DMSans_400Regular' },
+  round: { width: android ? 48 : 40, height: android ? 48 : 40, borderRadius: 24, backgroundColor: C.raised, alignItems: 'center', justifyContent: 'center' },
+  jump: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginHorizontal: 12, marginBottom: 6, minHeight: android ? 48 : 38, paddingHorizontal: android ? 16 : 14, borderRadius: android ? 16 : 12, backgroundColor: C.raised },
+  working: { flexDirection: 'row', alignItems: 'center', gap: android ? 8 : 6, paddingHorizontal: 16, minHeight: android ? 32 : 26 },
+  note: { flexDirection: 'row', alignItems: 'center', gap: android ? 8 : 6, paddingHorizontal: 16, paddingBottom: 4 },
   readOnly: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.08)', backgroundColor: C.base },
-  replyBar: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 12, paddingHorizontal: 12, height: 34, borderTopLeftRadius: 12, borderTopRightRadius: 12, backgroundColor: C.deep },
-  pop: { marginBottom: 8, borderRadius: 14, backgroundColor: C.raised, paddingBottom: 6, overflow: 'hidden' },
-  popRow: { flexDirection: 'row', alignItems: 'center', gap: 10, height: 44, paddingHorizontal: 14 },
-  tray: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingBottom: 8 },
-  thumb: { width: 64, height: 64, borderRadius: 10, backgroundColor: C.deep },
-  thumbX: { position: 'absolute', top: -5, right: -5, width: 20, height: 20, borderRadius: 10, backgroundColor: C.sel, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: C.base },
+  replyBar: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 12, paddingHorizontal: android ? 16 : 12, minHeight: android ? 40 : 34, borderTopLeftRadius: android ? 16 : 12, borderTopRightRadius: android ? 16 : 12, backgroundColor: C.deep },
+  pop: { marginBottom: 8, borderRadius: 14, backgroundColor: C.raised, paddingBottom: 6, overflow: 'hidden', ...(android ? { marginBottom: 4, marginLeft: 8, borderRadius: 16, backgroundColor: C.sel, paddingVertical: 8 } : {}) },
+  popRow: { flexDirection: 'row', alignItems: 'center', gap: android ? 12 : 10, minHeight: android ? 48 : 44, paddingHorizontal: android ? 16 : 14 },
+  tray: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingBottom: 8, ...(android ? { paddingLeft: 12, paddingTop: 6 } : {}) },
+  thumb: { width: 64, height: 64, borderRadius: android ? 12 : 10, backgroundColor: C.deep },
+  thumbX: { position: 'absolute', top: -5, right: -5, width: android ? 24 : 20, height: android ? 24 : 20, borderRadius: 12, backgroundColor: C.sel, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: C.base },
 });
 
 const clock = (secs: number) => (secs >= 3600 ? `${Math.floor(secs / 3600)}h ${String(Math.floor((secs % 3600) / 60)).padStart(2, '0')}m` : `${Math.floor(secs / 60)}m ${String(secs % 60).padStart(2, '0')}s`);

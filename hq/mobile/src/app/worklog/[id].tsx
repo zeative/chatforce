@@ -1,14 +1,15 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewInstance } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewInstance } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { LiveWorkLog } from '@/components/livelog';
 import { TopBar } from '@/components/topbar';
-import { Avatar, Icon, Live, T, tap } from '@/components/ui';
+import { Avatar, Icon, Live, Press, T, tap } from '@/components/ui';
 import { channels, people, scriptFor, workLogs, type Step } from '@/data';
+import { android } from '@/platform';
 import { C, F } from '@/theme';
-
 
 // A real HQ's work logs are named agent~file; the demo's are l1, l2…
 export default function WorkLogScreen() {
@@ -22,6 +23,7 @@ function DemoWorkLog() {
   const log = workLogs.find((l) => l.id === id) ?? workLogs[0];
   const p = people[log.who];
   const live = !!log.live;
+  const insets = useSafeAreaInsets();
   const ref = useRef<ScrollViewInstance>(null);
 
   const sc = useMemo(() => scriptFor(log), [log]);
@@ -73,7 +75,7 @@ function DemoWorkLog() {
         title={p.name}
         tag={showLive ? <Live /> : null}
         sub={`#${channels[log.channel].name} · since ${log.started}`}
-        actions={[{ icon: 'bubble.left', label: `Message ${p.name}`, onPress: () => router.push(`/dm/${log.who}`) }]}
+        actions={[{ icon: 'message', label: `Message ${p.name}`, onPress: () => router.push(`/dm/${log.who}`) }]}
       />
       <ScrollView
         ref={ref}
@@ -82,10 +84,10 @@ function DemoWorkLog() {
         onScroll={onScroll}
         scrollEventThrottle={64}
         onContentSizeChange={follow}
-        contentContainerStyle={{ paddingBottom: 40 }}>
+        contentContainerStyle={{ paddingBottom: android ? insets.bottom + 24 : 40 }}>
         <View style={{ paddingHorizontal: 16, paddingTop: 28 }}>
           <View style={st.badge}>
-            <Icon name="text.bubble" size={22} color={C.text} />
+            <Icon name="logs" size={android ? 24 : 22} color={C.text} />
           </View>
           {log.task ? (
             <>
@@ -118,12 +120,12 @@ function DemoWorkLog() {
               <T size={12} lh={16} color={C.muted}>{log.started}</T>
             </View>
             <T size={16} lh={22} color={C.sub}>{sc.intro}</T>
-            <Pressable onPress={tap} style={st.tool}>
-              <Icon name="checkmark" size={13} color={C.green} weight="bold" />
+            <Press onPress={tap} style={st.tool}>
+              <Icon name="worked" size={android ? 18 : 13} color={android ? '#5fd08d' : C.green} weight={android ? 'medium' : 'bold'} />
               <T w="medium" size={14} lh={18} color={C.sub} style={{ flex: 1 }}>{sc.summary}</T>
               <T size={13} lh={18} color={C.muted}>{`${sc.count} steps`}</T>
-              <Icon name="chevron.right" size={11} color={C.muted} weight="semibold" />
-            </Pressable>
+              <Icon name="next" size={android ? 18 : 11} color={android ? C.sub : C.muted} weight="semibold" />
+            </Press>
             <T size={16} lh={22} color={C.sub}>{sc.mid}</T>
 
             <View style={st.steps}>
@@ -133,7 +135,7 @@ function DemoWorkLog() {
                     <T w="semibold" size={13} lh={18} color={C.text} style={{ fontFamily: F.mono }}>{`/${s.kind}`}</T>
                   </View>
                   <T size={13.5} lh={18} color={C.sub} style={{ flex: 1, fontFamily: F.mono }} numberOfLines={1}>{s.arg}</T>
-                  {s.done ? <Icon name="checkmark" size={13} color={C.green} weight="bold" /> : <ActivityIndicator size="small" color={C.accent} />}
+                  {s.done ? <Icon name="check" size={android ? 18 : 13} color={android ? '#5fd08d' : C.green} weight={android ? 'medium' : 'bold'} /> : <ActivityIndicator size="small" color={C.accent} />}
                 </Animated.View>
               ))}
             </View>
@@ -152,7 +154,7 @@ function DemoWorkLog() {
         </View>
         {!writing && b >= wordsB.length ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 68, marginTop: 14 }}>
-            <Icon name="checkmark.circle.fill" size={14} color={C.green} />
+            <Icon name="ok" size={14} color={C.green} />
             <T size={13} lh={17} color={C.muted}>{live ? `${p.name} finished · just now` : `${p.name} finished`}</T>
           </View>
         ) : null}
@@ -163,8 +165,8 @@ function DemoWorkLog() {
 
 const st = StyleSheet.create({
   badge: { width: 48, height: 48, borderRadius: 24, backgroundColor: C.raised, alignItems: 'center', justifyContent: 'center' },
-  tool: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 36, paddingHorizontal: 10, marginVertical: 8, borderRadius: 8, backgroundColor: C.deep },
-  steps: { marginVertical: 8, borderRadius: 10, backgroundColor: C.deep, paddingVertical: 4 },
-  step: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 34, paddingHorizontal: 10 },
-  cmd: { paddingHorizontal: 6, height: 22, justifyContent: 'center', borderRadius: 5, backgroundColor: C.raised },
+  tool: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: android ? 40 : 36, paddingHorizontal: android ? 12 : 10, marginVertical: 8, borderRadius: android ? 12 : 8, backgroundColor: C.deep },
+  steps: { marginVertical: 8, borderRadius: android ? 12 : 10, backgroundColor: C.deep, paddingVertical: 4 },
+  step: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: android ? 36 : 34, paddingHorizontal: android ? 12 : 10 },
+  cmd: { paddingHorizontal: 6, minHeight: 22, justifyContent: 'center', borderRadius: 5, backgroundColor: C.raised },
 });

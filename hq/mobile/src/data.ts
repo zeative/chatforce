@@ -1,5 +1,5 @@
 // Demo data. A made-up company: no real names, servers or keys. The same story the iOS board tells.
-import type { SFSymbol } from 'expo-symbols';
+import type { IconName } from '@/icons';
 
 // Ids are a member's key and a channel's slug: the demo's are fixed, a real HQ brings its own.
 export type PersonId = string;
@@ -17,8 +17,10 @@ export type Person = {
   owner?: boolean;
   parent?: PersonId;
   model?: string;
+  // The brand behind the model, when it isn't Claude.
+  modelLogo?: string;
   // At work: what they are doing, where, since when (and since, in ms, for a running clock), and their work log.
-  live?: { step: string; channel: ChannelId; since: string; icon: SFSymbol; at?: number; log?: string };
+  live?: { step: string; channel: ChannelId; since: string; icon: IconName; at?: number; log?: string };
   gone?: boolean;
 };
 
@@ -28,8 +30,8 @@ export const people: Record<PersonId, Person> = {
   ceo: { id: 'ceo', name: 'CEO', handle: 'ceo', role: 'Leads the team', about: 'Splits projects into tasks and wakes the right people.', color: '#2aa6b8', avatar: require('@/assets/avatars/ceo.svg'), parent: 'manager', model: 'Claude Opus 5.5' },
   designer: { id: 'designer', name: 'Designer', handle: 'designer', role: 'UI and UX', about: 'Mocks pages before anyone builds them.', color: '#d1609c', avatar: require('@/assets/avatars/designer.svg'), parent: 'ceo', model: 'Claude Sonnet 5.5' },
   frontend: { id: 'frontend', name: 'Frontend Dev', handle: 'frontend', role: 'Builds the screens', about: 'Builds the pages people click on.', color: '#2f9e62', avatar: require('@/assets/avatars/frontend.svg'), parent: 'ceo', model: 'Claude Sonnet 5.5', live: { step: 'Running the tests', channel: 'website-redesign', since: '14:21', icon: 'terminal', log: 'l2' } },
-  backend: { id: 'backend', name: 'Backend Dev', handle: 'backend', role: 'API and data', about: 'Builds the API, the data model and integrations.', color: '#9b6ae0', avatar: require('@/assets/avatars/backend.svg'), parent: 'ceo', model: 'Claude Sonnet 5.5', live: { step: 'Editing limit.ts', channel: 'website-redesign', since: '14:36', icon: 'pencil', log: 'l1' } },
-  devops: { id: 'devops', name: 'DevOps', handle: 'devops', role: 'Ships it', about: 'Keeps staging and production running.', color: '#e07a3f', avatar: require('@/assets/avatars/devops.svg'), parent: 'ceo', model: 'Claude Haiku 5.5', live: { step: 'Deploying to staging', channel: 'billing-api', since: '14:30', icon: 'arrow.up.circle', log: 'l9' } },
+  backend: { id: 'backend', name: 'Backend Dev', handle: 'backend', role: 'API and data', about: 'Builds the API, the data model and integrations.', color: '#9b6ae0', avatar: require('@/assets/avatars/backend.svg'), parent: 'ceo', model: 'Claude Sonnet 5.5', live: { step: 'Editing limit.ts', channel: 'website-redesign', since: '14:36', icon: 'edit', log: 'l1' } },
+  devops: { id: 'devops', name: 'DevOps', handle: 'devops', role: 'Ships it', about: 'Keeps staging and production running.', color: '#e07a3f', avatar: require('@/assets/avatars/devops.svg'), parent: 'ceo', model: 'Claude Haiku 5.5', live: { step: 'Deploying to staging', channel: 'billing-api', since: '14:30', icon: 'upload', log: 'l9' } },
   qa: { id: 'qa', name: 'QA', handle: 'qa', role: 'Tests what was built', about: 'Tests what was built before it ships.', color: '#5b7cf0', avatar: require('@/assets/avatars/qa.svg'), parent: 'ceo', model: 'Claude Haiku 5.5' },
 };
 export const agents: PersonId[] = ['manager', 'ceo', 'designer', 'frontend', 'backend', 'devops', 'qa'];

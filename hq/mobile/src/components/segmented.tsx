@@ -1,26 +1,17 @@
-import { Host, Picker, Text } from '@expo/ui/swift-ui';
-import { pickerStyle, tag } from '@expo/ui/swift-ui/modifiers';
-import type { StyleProp, ViewStyle } from 'react-native';
+import { View, type StyleProp, type ViewStyle } from 'react-native';
 
-import { tap } from '@/components/ui';
+import { Press, T } from '@/components/ui';
+import { C } from '@/theme';
 
-// The iOS segmented control, drawn by SwiftUI.
+// The browser's stand-in for SwiftUI's control (segmented.ios.tsx) and Material's (segmented.android.tsx).
 export function Segmented<T extends string>({ options, value, onChange, style }: { options: readonly T[]; value: T; onChange: (v: T) => void; style?: StyleProp<ViewStyle> }) {
   return (
-    <Host style={style}>
-      <Picker
-        modifiers={[pickerStyle('segmented')]}
-        selection={value}
-        onSelectionChange={(v) => {
-          tap();
-          onChange(v as T);
-        }}>
-        {options.map((o) => (
-          <Text key={o} modifiers={[tag(o)]}>
-            {o}
-          </Text>
-        ))}
-      </Picker>
-    </Host>
+    <View style={[{ flexDirection: 'row', padding: 2, borderRadius: 9, backgroundColor: C.raised }, style]}>
+      {options.map((o) => (
+        <Press key={o} onPress={() => onChange(o)} style={{ flex: 1, alignItems: 'center', justifyContent: 'center', borderRadius: 7, backgroundColor: o === value ? C.sel : 'transparent' }}>
+          <T w="semibold" size={13} lh={17} color={C.text}>{o}</T>
+        </Press>
+      ))}
+    </View>
   );
 }

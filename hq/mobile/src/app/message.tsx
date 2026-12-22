@@ -1,23 +1,35 @@
 import * as Clipboard from 'expo-clipboard';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Speech from 'expo-speech';
-import type { SFSymbol } from 'expo-symbols';
-import { Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Icon, T, tap } from '@/components/ui';
+import { Handle } from '@/components/handle';
+import { SheetRow } from '@/components/sheet';
+import { Icon, Press, T, tap } from '@/components/ui';
+import { current } from '@/hq/client';
 import { speakCloud } from '@/hq/settings';
+import type { IconName } from '@/icons';
+import { android } from '@/platform';
 import { failed, useStore } from '@/store';
 import { C } from '@/theme';
 
 // The same message on the web: its conversation's address plus its id.
 function linkOf(server: string, thread: string, id: string) {
   const conv = thread === 'commands' ? '#/commands' : thread === 'team-activity' ? '#/hq/activity' : thread.startsWith('dm:') ? `#/dm/${thread.slice(3)}` : `#/p/${thread}/chat`;
-  return `https://${server}/${conv}/${id}`;
+  return `${current()?.base ?? `https://${server}`}/${conv}/${id}`;
 }
 
-// The web's message menu as a bottom sheet, like Discord on iPhone: quick reactions, then actions.
+const FACES = ['❤️', '😂', '🎉', '🙏', '💯', '🚀', '🤔', '😮', '👎', '❌'];
+// iOS writes its menus in Title Case, Android in plain sentences.
+const sentence = (s: string) => s.replace(/ ([A-Z])(?=[a-z])/g, (x) => x.toLowerCase());
+
+// The web's message menu as a bottom sheet, like Discord on a phone: quick reactions, then actions.
 export default function MessageSheet() {
   const { thread, id } = useLocalSearchParams<{ thread: string; id: string }>();
+  const insets = useSafeAreaInsets();
+  const [more, setMore] = useState(false);
   const { messages, react, pin, pins, unpin, setReply, markUnread, world } = useStore();
   const m = (messages[thread] ?? []).find((x) => x.id === id);
   if (!m) return null;
@@ -34,37 +46,68 @@ export default function MessageSheet() {
     });
   };
 
-  const items: { icon: SFSymbol; label: string; run: () => void; red?: boolean }[] = [
-    ...(closed ? [] : [{ icon: 'arrowshape.turn.up.left' as const, label: 'Reply', run: () => { setReply(thread, m.id); done(); } }]),
-    { icon: 'arrowshape.turn.up.right', label: 'Forward', run: () => { done(); Share.share({ message: m.text }); } },
-    { icon: 'doc.on.doc', label: 'Copy Text', run: () => { Clipboard.setStringAsync(m.text); done(); } },
-    { icon: pinned ? 'pin.slash' : 'pin', label: pinned ? 'Unpin Message' : 'Pin Message', run: () => { if (pinned) unpin(thread, m.id); else pin(thread, m); done(); } },
-    { icon: 'envelope.badge', label: 'Mark Unread', run: () => { markUnread(thread); done(); } },
+  const items: { icon: IconName; label: string; run: () => void; red?: boolean }[] = [
+    ...(closed ? [] : [{ icon: 'reply' as const, label: 'Reply', run: () => { setReply(thread, m.id); done(); } }]),
+    { icon: 'forward', label: 'Forward', run: () => { done(); Share.share({ message: m.text }); } },
+    { icon: 'copy', label: 'Copy Text', run: () => { Clipboard.setStringAsync(m.text); done(); } },
+    { icon: pinned ? 'unpin' : 'pin', label: pinned ? 'Unpin Message' : 'Pin Message', run: () => { if (pinned) unpin(thread, m.id); else pin(thread, m); done(); } },
+    { icon: 'markUnread', label: 'Mark Unread', run: () => { markUnread(thread); done(); } },
     { icon: 'link', label: 'Copy Message Link', run: () => { Clipboard.setStringAsync(link); done(); } },
-    { icon: 'speaker.wave.2', label: 'Speak Message', run: () => { speakIt(); done(); } },
-    { icon: 'number', label: 'Copy Message ID', run: () => { Clipboard.setStringAsync(m.id); done(); } },
+    { icon: 'speak', label: 'Speak Message', run: () => { speakIt(); done(); } },
+    { icon: 'hash', label: 'Copy Message ID', run: () => { Clipboard.setStringAsync(m.id); done(); } },
+    // Only on what an agent wrote: Google Play asks for a way to report an AI's answer from inside the app.
+    ...(world.people[m.author] && !world.people[m.author].owner && !m.system ? [{ icon: 'report' as const, label: 'Report Message', red: true, run: () => router.replace({ pathname: '/report', params: { thread, id: m.id } }) }] : []),
   ];
+  const quick = ['👍', '✅', '🔥', '👀'];
+  if (android)
+    return (
+      <ScrollView nestedScrollEnabled style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: insets.bottom + 8 }}>
+        <Handle />
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 16, paddingBottom: 8 }}>
+          {quick.map((e) => (
+            <Press key={e} style={st.face} onPress={() => { react(thread, m.id, e); done(); }} accessibilityRole="button" accessibilityLabel={`React with ${e}`}>
+              <Text allowFontScaling={false} style={{ fontSize: 25 }}>{e}</Text>
+            </Press>
+          ))}
+          <Press style={st.face} onPress={() => setMore(!more)} accessibilityRole="button" accessibilityLabel="More reactions" accessibilityState={{ expanded: more }}>
+            <Icon name="smile" size={24} color={more ? C.accent : C.sub} />
+          </Press>
+        </View>
+        {more ? (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 8, paddingHorizontal: 16, paddingBottom: 8 }}>
+            {FACES.map((e) => (
+              <Press key={e} style={st.face} onPress={() => { react(thread, m.id, e); done(); }} accessibilityRole="button" accessibilityLabel={`React with ${e}`}>
+                <Text allowFontScaling={false} style={{ fontSize: 25 }}>{e}</Text>
+              </Press>
+            ))}
+          </View>
+        ) : null}
+        {items.map((it) => (
+          <SheetRow key={it.label} icon={it.icon} label={sentence(it.label)} danger={it.red} onPress={it.run} />
+        ))}
+      </ScrollView>
+    );
   return (
     <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingTop: 28, paddingBottom: 40 }}>
       <View style={{ flexDirection: 'row', gap: 10, marginBottom: 14 }}>
-        {['👍', '✅', '🔥', '👀'].map((e) => (
-          <Pressable key={e} style={st.quick} onPress={() => { tap(); react(thread, m.id, e); done(); }}>
+        {quick.map((e) => (
+          <Press key={e} style={st.quick} onPress={() => { tap(); react(thread, m.id, e); done(); }}>
             <Text style={{ fontSize: 26 }}>{e}</Text>
-          </Pressable>
+          </Press>
         ))}
-        <Pressable style={st.quick} onPress={done} accessibilityLabel="More reactions">
-          <Icon name="face.smiling" size={24} color={C.icon} />
-        </Pressable>
+        <Press style={st.quick} onPress={done} accessibilityLabel="More reactions">
+          <Icon name="smile" size={24} color={C.icon} />
+        </Press>
       </View>
       <View style={st.group}>
         {items.map((it, i) => (
-          <Pressable
+          <Press
             key={it.label}
             onPress={() => { tap(); it.run(); }}
-            style={({ pressed }) => [st.item, i > 0 && st.rule, pressed && { backgroundColor: C.sel }]}>
+            style={[st.item, i > 0 && st.rule]} down={C.sel}>
             <T w="medium" size={16} lh={21} color={it.red ? C.redText : C.text} style={{ flex: 1 }}>{it.label}</T>
             <Icon name={it.icon} size={19} color={C.icon} />
-          </Pressable>
+          </Press>
         ))}
       </View>
     </ScrollView>
@@ -72,6 +115,7 @@ export default function MessageSheet() {
 }
 
 const st = StyleSheet.create({
+  face: { width: 56, height: 56, borderRadius: 28, backgroundColor: C.sel, alignItems: 'center', justifyContent: 'center' },
   quick: { flex: 1, height: 54, borderRadius: 27, backgroundColor: C.base, alignItems: 'center', justifyContent: 'center' },
   group: { borderRadius: 14, backgroundColor: C.base, overflow: 'hidden' },
   item: { flexDirection: 'row', alignItems: 'center', minHeight: 50, paddingHorizontal: 16 },

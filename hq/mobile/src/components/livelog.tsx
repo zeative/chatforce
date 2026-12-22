@@ -1,15 +1,17 @@
 // A real work log: what an agent wrote and every tool it ran, read from HQ while it happens.
 import { router } from 'expo-router';
 import { useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewInstance } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewInstance } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Rich } from '@/components/message';
 import { TopBar } from '@/components/topbar';
-import { Avatar, Icon, Live, T, tap } from '@/components/ui';
+import { Avatar, Icon, Live, Press, T, tap } from '@/components/ui';
 import { usePoll } from '@/hq/hooks';
 import { dayOf, hhmm, runStart, type RunData, type RunItem } from '@/hq/map';
 import { usePerson, useWorld } from '@/store';
+import { android } from '@/platform';
 import { C, F } from '@/theme';
 
 type Tool = Extract<RunItem, { t: 'tool' }>;
@@ -39,6 +41,7 @@ export function LiveWorkLog({ id }: { id: string }) {
   const { channels } = useWorld();
   const { data: d, error } = usePoll<RunData>(`/api/run/${encodeURIComponent(agent)}/${encodeURIComponent(file)}`, (x) => (x?.running ? 1200 : 15000));
   const live = !!d?.running;
+  const insets = useSafeAreaInsets();
   const project = d?.meta.project ?? file.slice(file.indexOf('__') + 2, -6);
   const at = d?.meta.at ?? runStart(file.slice(0, file.indexOf('__')));
   const where = channels[project] ? project : 'team-activity';
@@ -80,7 +83,7 @@ export function LiveWorkLog({ id }: { id: string }) {
         title={p.name}
         tag={live ? <Live /> : null}
         sub={`#${project} · ${live ? `since ${hhmm(at)}` : `${dayOf(at)} ${hhmm(at)}`}`}
-        actions={[{ icon: 'number', label: `Open #${project}`, onPress: () => router.push(`/channel/${where}`) }]}
+        actions={[{ icon: 'hash', label: `Open #${project}`, onPress: () => router.push(`/channel/${where}`) }]}
       />
       <ScrollView
         ref={ref}
@@ -89,10 +92,10 @@ export function LiveWorkLog({ id }: { id: string }) {
         onScroll={onScroll}
         scrollEventThrottle={64}
         onContentSizeChange={follow}
-        contentContainerStyle={{ paddingBottom: 40 }}>
+        contentContainerStyle={{ paddingBottom: android ? insets.bottom + 24 : 40 }}>
         <View style={{ paddingHorizontal: 16, paddingTop: 28 }}>
           <View style={st.badge}>
-            <Icon name="text.bubble" size={22} color={C.text} />
+            <Icon name="logs" size={android ? 24 : 22} color={C.text} />
           </View>
           {title ? (
             <T w="heavy" size={24} lh={30} color="#fff" style={{ marginTop: 12 }}>
@@ -140,7 +143,7 @@ export function LiveWorkLog({ id }: { id: string }) {
         {blocks.map((b, i) =>
           b.kind === 'result' || b.kind === 'end' ? (
             <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 68, marginTop: 14 }}>
-              <Icon name={(b.kind === 'result' ? b.ok : b.code === 0) ? 'checkmark.circle.fill' : 'xmark.circle.fill'} size={14} color={(b.kind === 'result' ? b.ok : b.code === 0) ? C.green : C.redText} />
+              <Icon name={(b.kind === 'result' ? b.ok : b.code === 0) ? 'ok' : 'bad'} size={14} color={(b.kind === 'result' ? b.ok : b.code === 0) ? C.green : C.redText} />
               <T size={13} lh={17} color={C.muted}>
                 {b.kind === 'result'
                   ? [b.ok ? `${p.name} finished` : `${p.name} stopped with an error`, b.turns ? `${b.turns} turns` : null, b.ms ? dur(b.ms) : null].filter(Boolean).join(' · ')
@@ -163,13 +166,13 @@ function Steps({ list, live }: { list: Tool[]; live: boolean }) {
       {list.map((s, i) => {
         const waiting = s.out == null && live && i === list.length - 1;
         return (
-          <Pressable key={i} onPress={() => { tap(); setOpen(open === i ? null : i); }}>
+          <Press key={i} onPress={() => { tap(); setOpen(open === i ? null : i); }}>
             <View style={st.step}>
               <View style={st.cmd}>
                 <T w="semibold" size={13} lh={18} color={C.text} style={{ fontFamily: F.mono }}>{`/${verb(s.name)}`}</T>
               </View>
               <T size={13.5} lh={18} color={C.sub} style={{ flex: 1, fontFamily: F.mono }} numberOfLines={1}>{s.desc || s.sum}</T>
-              {waiting ? <ActivityIndicator size="small" color={C.accent} /> : s.err ? <Icon name="xmark" size={13} color={C.redText} weight="bold" /> : <Icon name="checkmark" size={13} color={C.green} weight="bold" />}
+              {waiting ? <ActivityIndicator size="small" color={C.accent} /> : s.err ? <Icon name="close" size={android ? 18 : 13} color={C.redText} weight={android ? 'medium' : 'bold'} /> : <Icon name="check" size={android ? 18 : 13} color={android ? '#5fd08d' : C.green} weight={android ? 'medium' : 'bold'} />}
             </View>
             {open === i ? (
               <View style={st.detail}>
@@ -181,7 +184,7 @@ function Steps({ list, live }: { list: Tool[]; live: boolean }) {
                 ) : null}
               </View>
             ) : null}
-          </Pressable>
+          </Press>
         );
       })}
     </View>
@@ -190,8 +193,8 @@ function Steps({ list, live }: { list: Tool[]; live: boolean }) {
 
 const st = StyleSheet.create({
   badge: { width: 48, height: 48, borderRadius: 24, backgroundColor: C.raised, alignItems: 'center', justifyContent: 'center' },
-  steps: { marginVertical: 8, borderRadius: 10, backgroundColor: C.deep, paddingVertical: 4 },
-  step: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 34, paddingHorizontal: 10 },
-  cmd: { paddingHorizontal: 6, height: 22, justifyContent: 'center', borderRadius: 5, backgroundColor: C.raised },
+  steps: { marginVertical: 8, borderRadius: android ? 12 : 10, backgroundColor: C.deep, paddingVertical: 4 },
+  step: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: android ? 36 : 34, paddingHorizontal: android ? 12 : 10 },
+  cmd: { paddingHorizontal: 6, minHeight: 22, justifyContent: 'center', borderRadius: 5, backgroundColor: C.raised },
   detail: { marginHorizontal: 10, marginBottom: 8, padding: 10, borderRadius: 8, backgroundColor: C.base },
 });

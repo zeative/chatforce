@@ -2,15 +2,22 @@
   "expo": {
     "name": "Chatforce",
     "slug": "chatforce",
-    "version": "0.1.0",
+    "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "chatforce",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#27282c",
+    "primaryColor": "#ff7a2b",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "app.chatforce.hq"
+      "bundleIdentifier": "app.chatforce.hq",
+      "config": {
+        "usesNonExemptEncryption": false
+      },
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "Chatforce connects to your HQ when it runs on your own network."
+      }
     },
     "android": {
       "package": "app.chatforce.hq",
@@ -19,7 +26,18 @@
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": true,
+      "allowBackup": false,
+      "permissions": [
+        "android.permission.CAMERA"
+      ],
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.VIBRATE"
+      ]
     },
     "plugins": [
       "expo-router",
@@ -28,18 +46,70 @@
         {
           "backgroundColor": "#27282c",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 88
+          "imageWidth": 88,
+          "android": {
+            "backgroundColor": "#27282c",
+            "image": "./assets/images/splash-mark.png",
+            "imageWidth": 120
+          }
         }
       ],
+      [
+        "expo-navigation-bar",
+        {
+          "enforceContrast": false,
+          "style": "light"
+        }
+      ],
+      "expo-asset",
       "expo-font",
-      "expo-secure-store",
-      "expo-audio"
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": false
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": false
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Chatforce uses the camera to scan the code that connects this phone to your HQ.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Chatforce sends the photos you pick to your team.",
+          "microphonePermission": false
+        }
+      ],
+      "expo-sharing",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ],
+      "./plugins/with-android"
     ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
     },
     "extra": {
+      "privacyUrl": "https://github.com/zeative/chatforce/blob/main/docs/privacy.md",
+      "reportUrl": "",
       "router": {
         "asyncRoutes": {
           "web": true

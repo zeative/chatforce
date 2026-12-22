@@ -1,10 +1,10 @@
 // HQ's answers, turned into what the screens draw. Each rule follows the web client (hq/public/app.js) so a message,
 // a reaction or a pin means the same thing on both.
-import type { SFSymbol } from 'expo-symbols';
 
 import type { Channel, ChannelId, Msg, Notif, Person, PersonId, Reaction, Src, Task, Workspace, World, WorkLog } from '@/data';
 import { fileSource } from '@/hq/client';
 import { hueOf, peep, type Look } from '@/hq/peeps';
+import type { IconName } from '@/icons';
 
 // ---------- what HQ sends ----------
 export type ApiMeta = { brand: string; company: string; owner: string };
@@ -26,7 +26,12 @@ export type ApiState = {
   links: { from: string; to: string; n: number; last: string; kind: string }[];
   commands: { manager: { state: 'busy' | 'idle' | 'down'; since: string | null } } | null;
   voice?: { speak: string; dictation: string };
+  // What a new HQ still needs, until it's done or dismissed.
+  setup?: { items: SetupItem[] } | null;
+  // What the models of added providers are called: "openrouter/z-ai/glm-5" → GLM-5.
+  models?: Record<string, { label: string; logo?: string }>;
 };
+export type SetupItem = { id: string; label: string; done: boolean; to: string; optional?: boolean };
 export type ApiFile = { file?: string; name: string; type?: string; size?: number };
 export type FeedItem = { id?: string; at: string; from: string; to?: string | string[] | null; kind: 'wake' | 'msg' | 'post' | 'system'; project: string | null; text: string; files?: ApiFile[]; live?: boolean };
 export type CmdMsg = {
@@ -112,21 +117,21 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…`
 const base = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 const shortCmd = (s: string) => clip(s.replace(/^cd [^;&]+(?:&&|;)\s*/, '').split('\n')[0], 48);
 const hostOfUrl = (u: string) => /^https?:\/\/([^/]+)/.exec(u)?.[1] ?? clip(u, 32);
-export function stepPhrase(s: ApiStep | undefined): { text: string; icon: SFSymbol } {
-  if (!s) return { text: 'Working…', icon: 'apple.terminal' };
-  if (s.kind === 'write') return { text: 'Writing…', icon: 'text.cursor' };
-  if (s.kind !== 'tool') return { text: 'Thinking…', icon: 'sparkles' };
+export function stepPhrase(s: ApiStep | undefined): { text: string; icon: IconName } {
+  if (!s) return { text: 'Working…', icon: 'agent' };
+  if (s.kind === 'write') return { text: 'Writing…', icon: 'writing' };
+  if (s.kind !== 'tool') return { text: 'Thinking…', icon: 'sparkle' };
   const n = s.name ?? '';
   const sum = s.sum ?? '';
   if (n === 'Bash') return { text: s.desc ? clip(s.desc, 60) : sum ? `Running ${shortCmd(sum)}` : 'Running a command', icon: 'terminal' };
-  if (n === 'Read') return { text: `Reading ${clip(base(sum), 40)}`, icon: 'doc.text' };
-  if (/^(Edit|MultiEdit|Write|NotebookEdit)$/.test(n)) return { text: `Editing ${clip(base(sum), 40)}`, icon: 'pencil' };
-  if (n === 'Grep' || n === 'Glob') return { text: `Searching for “${clip(sum, 32)}”`, icon: 'magnifyingglass' };
+  if (n === 'Read') return { text: `Reading ${clip(base(sum), 40)}`, icon: 'file' };
+  if (/^(Edit|MultiEdit|Write|NotebookEdit)$/.test(n)) return { text: `Editing ${clip(base(sum), 40)}`, icon: 'edit' };
+  if (n === 'Grep' || n === 'Glob') return { text: `Searching for “${clip(sum, 32)}”`, icon: 'search' };
   if (n === 'WebFetch') return { text: `Opening ${hostOfUrl(sum)}`, icon: 'globe' };
   if (n === 'WebSearch') return { text: sum ? `Searching the web for “${clip(sum, 32)}”` : 'Searching the web', icon: 'globe' };
-  if (n === 'Task' || n === 'Agent') return { text: s.desc ? clip(s.desc, 60) : 'Handing off a task', icon: 'person.2' };
-  if (n === 'TodoWrite') return { text: 'Updating the plan', icon: 'checklist' };
-  return { text: `Using ${n.startsWith('mcp__') ? (n.split('__').pop() ?? n).replace(/_/g, ' ') : n}`, icon: 'wrench.and.screwdriver' };
+  if (n === 'Task' || n === 'Agent') return { text: s.desc ? clip(s.desc, 60) : 'Handing off a task', icon: 'team' };
+  if (n === 'TodoWrite') return { text: 'Updating the plan', icon: 'tasks' };
+  return { text: `Using ${n.startsWith('mcp__') ? (n.split('__').pop() ?? n).replace(/_/g, ' ') : n}`, icon: 'tools' };
 }
 // "Ran 3 commands, read 2 files, edited 1 file", as the web sums up a stretch of work.
 const KINDS: [RegExp, (n: number) => string][] = [
@@ -222,7 +227,7 @@ export function buildWorld(meta: ApiMeta, st: ApiState, server: string, prev: Wo
       live = { step: s.text, icon: s.icon, channel: where(r.project), since: hhmm(r.since), at: ms(r.since) || undefined, log: r.file ? `${m.key}~${r.file}` : undefined };
     } else if (m.key === mgr && st.commands?.manager.state === 'busy') {
       const since = st.commands.manager.since;
-      live = { step: 'Working…', icon: 'apple.terminal', channel: 'commands', since: hhmm(since), at: ms(since) || undefined };
+      live = { step: 'Working…', icon: 'agent', channel: 'commands', since: hhmm(since), at: ms(since) || undefined };
     }
     people[m.key] = {
       id: m.key,
@@ -233,7 +238,8 @@ export function buildWorld(meta: ApiMeta, st: ApiState, server: string, prev: Wo
       color: hueOf(m.key, look(m.key)),
       avatar: peep(m.key, look(m.key)),
       parent: parent.get(m.key),
-      model: modelName(m.model),
+      model: st.models?.[m.model ?? '']?.label ?? modelName(m.model),
+      modelLogo: st.models?.[m.model ?? '']?.logo,
       live,
       gone: m.gone || !!m.merged || undefined,
     };

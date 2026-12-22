@@ -5,6 +5,7 @@ import { View } from 'react-native';
 import { Chat } from '@/components/chat';
 import { TopBar } from '@/components/topbar';
 import { Avatar, T } from '@/components/ui';
+import { android } from '@/platform';
 import { personOf, useActions, useSel, useThread, useWorld } from '@/store';
 
 export default function DM() {
@@ -21,7 +22,7 @@ export default function DM() {
   const working = p.live ? [{ who: p.id, step: p.live.step, at: p.live.at, secs: 152 }] : undefined;
   return (
     <>
-      <TopBar line lead={<Avatar id={p.id} size={28} />} title={p.name} onPress={() => router.push(`/profile/${p.id}`)} />
+      <TopBar line lead={<Avatar id={p.id} size={android ? 32 : 28} />} title={p.name} onPress={() => router.push(`/profile/${p.id}`)} />
       <Chat
         thread={thread}
         list={list}

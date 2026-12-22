@@ -6,6 +6,7 @@ import { Chat } from '@/components/chat';
 import { TopBar } from '@/components/topbar';
 import { Icon, T } from '@/components/ui';
 import type { Channel, World } from '@/data';
+import { android } from '@/platform';
 import { useActions, useSel, useThread, useWorld } from '@/store';
 import { C } from '@/theme';
 
@@ -50,14 +51,14 @@ export default function ChannelScreen() {
     <>
       <TopBar
         line
-        lead={<Icon name="number" size={18} color={C.muted} weight="semibold" />}
+        lead={<Icon name="hash" size={android ? 24 : 18} color={C.muted} weight={android ? 'medium' : 'semibold'} />}
         title={ch.name}
         onPress={isProject ? () => router.push(`/tasks/${ch.id}`) : undefined}
         actions={
           isProject
             ? [
-                { icon: 'checklist', label: 'Tasks', onPress: () => router.push(`/tasks/${ch.id}`) },
-                { icon: 'text.bubble', label: 'Work logs', onPress: () => router.push(`/logs/${ch.id}`) },
+                { icon: 'tasks', label: 'Tasks', onPress: () => router.push(`/tasks/${ch.id}`) },
+                { icon: 'logs', label: 'Work logs', onPress: () => router.push(`/logs/${ch.id}`) },
               ]
             : [{ icon: 'pin', label: 'Pinned messages', onPress: () => router.push(`/pins/${ch.id}`) }]
         }
@@ -91,7 +92,7 @@ function Intro({ ch }: { ch: Channel }) {
   return (
     <View style={{ paddingHorizontal: 16, paddingTop: 24, paddingBottom: 8 }}>
       <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: C.raised, alignItems: 'center', justifyContent: 'center', marginBottom: 12 }}>
-        <Icon name="number" size={32} color={C.text} weight="semibold" />
+        <Icon name="hash" size={32} color={C.text} weight="semibold" />
       </View>
       <T w="heavy" size={26} lh={32} color="#fff">{`Welcome to #${ch.name}`}</T>
     </View>

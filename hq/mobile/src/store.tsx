@@ -4,10 +4,10 @@
 // every screen. Live data comes the way the web gets it: /api/state for the team, and the open conversation asked
 // about every few seconds (faster while a reply streams in). Nothing is polled while the app is in the background.
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { router } from 'expo-router';
 import { useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react';
-import { Alert, AppState } from 'react-native';
+import { AppState } from 'react-native';
 
+import { tell } from '@/ask';
 import { cannedReplies, demo, notifications as demoNotifs, seedMessages, seedPins, type Msg, type Notif, type Person, type PersonId, type World } from '@/data';
 import * as hq from '@/hq/client';
 import {
@@ -29,7 +29,8 @@ import {
   type DmData,
   type FeedItem,
 } from '@/hq/map';
-import type { Look } from '@/hq/peeps';
+import { hueOf, peep, type Look } from '@/hq/peeps';
+import { land } from '@/land';
 
 export type Pin = { id: string; author: PersonId; when: string; text: string };
 type Settings = { replies: boolean; blocked: boolean; finished: boolean; anyMessage: boolean; liveActivity: boolean };
@@ -141,6 +142,11 @@ const savePrefs = (() => {
   };
 })();
 
+// The demo company changes when its settings do (hq/demo.ts).
+export function changeDemo(edit: (w: World) => World) {
+  if (S.mode === 'demo') set((s) => ({ world: edit(s.world) }));
+}
+
 // ---------- threads ----------
 export const pathOf = (thread: string) =>
   thread === 'commands' ? '/api/commands' : thread === 'team-activity' ? '/api/feed' : thread.startsWith('dm:') ? `/api/dm/${encodeURIComponent(thread.slice(3))}` : `/api/feed?project=${encodeURIComponent(thread)}`;
@@ -229,13 +235,15 @@ async function pull(thread: string) {
   if (watching.get(thread)) markSeen(thread);
 }
 
-function watch(thread: string) {
-  watching.set(thread, (watching.get(thread) ?? 0) + 1);
-  if (watching.get(thread)! > 1 || S.mode !== 'live') return () => unwatch(thread);
+const loops = new Map<string, ReturnType<typeof setTimeout> | null>();
+// Asks about an open conversation again and again. A screen can be open before HQ is (a cold start from a link), so this
+// also runs for every open one once the app is signed in.
+function follow(thread: string) {
+  if (S.mode !== 'live' || !watching.get(thread) || loops.has(thread)) return;
+  loops.set(thread, null);
   newSince.set(thread, seenOf(thread));
-  let timer: ReturnType<typeof setTimeout> | null = null;
   const loop = async () => {
-    if (!watching.get(thread) || S.mode !== 'live') return;
+    if (!watching.get(thread) || S.mode !== 'live') return void loops.delete(thread);
     if (AppState.currentState === 'active') {
       try {
         await pull(thread);
@@ -243,13 +251,15 @@ function watch(thread: string) {
         failed(e);
       }
     }
-    if (watching.get(thread)) timer = setTimeout(loop, hot(thread) ? 900 : 2500);
+    if (watching.get(thread) && S.mode === 'live') loops.set(thread, setTimeout(loop, hot(thread) ? 900 : 2500));
+    else loops.delete(thread);
   };
   loop();
-  return () => {
-    if (timer) clearTimeout(timer);
-    unwatch(thread);
-  };
+}
+function watch(thread: string) {
+  watching.set(thread, (watching.get(thread) ?? 0) + 1);
+  follow(thread);
+  return () => unwatch(thread);
 }
 function unwatch(thread: string) {
   const n = (watching.get(thread) ?? 1) - 1;
@@ -257,6 +267,9 @@ function unwatch(thread: string) {
   else {
     watching.delete(thread);
     newSince.delete(thread);
+    const t = loops.get(thread);
+    if (t) clearTimeout(t);
+    loops.delete(thread);
   }
 }
 
@@ -320,6 +333,7 @@ async function pullState() {
 async function stateLoop() {
   if (stateTimer) clearTimeout(stateTimer);
   if (S.mode !== 'live') return;
+  for (const t of watching.keys()) follow(t);
   if (AppState.currentState === 'active') {
     try {
       await pullState();
@@ -338,16 +352,32 @@ export function failed(e: unknown) {
   if (!S.offline) set({ offline: true });
 }
 
-function goOut(notice: string | null) {
+// Nothing of one HQ stays behind for the next.
+function forget() {
   if (stateTimer) clearTimeout(stateTimer);
   raw.clear();
   pending.clear();
+  sentAt.clear();
+  newSince.clear();
   cmdForNotifs = null;
   feedForNotifs = null;
+}
+// Signed in: a clean start with this server.
+async function arrive() {
+  forget();
+  const base = hq.current()!.base;
+  savePrefs({ mode: 'live', server: base, ...(S.mode === 'live' || prefs.server !== base ? { seen: undefined, read: undefined, seenAt: undefined, ws: undefined } : {}) });
+  set({ ...initial, mode: 'live', world: blank(), messages: {}, pins: {}, read: new Set(), unreadThreads: new Set(), settings: S.settings });
+  await pullState();
+  stateLoop();
+}
+
+function goOut(notice: string | null) {
+  forget();
   hq.signOut();
   savePrefs({ mode: undefined, seen: undefined, read: undefined, seenAt: undefined });
   set({ ...initial, mode: 'out', notice, settings: S.settings });
-  router.replace('/signin');
+  land('/signin');
 }
 
 // ---------- actions ----------
@@ -387,7 +417,7 @@ async function sendLive(thread: string, text: string, photos: string[], re?: str
     sentAt.delete(thread);
     derive(thread);
     if (e instanceof hq.SignedOut) return failed(e);
-    Alert.alert('Not sent', e instanceof Error ? e.message : String(e));
+    tell('Not sent', e instanceof Error ? e.message : String(e));
   }
 }
 
@@ -414,7 +444,7 @@ async function markLive(body: Record<string, unknown>) {
     await pullState();
   } catch (e) {
     if (e instanceof hq.SignedOut) return failed(e);
-    Alert.alert('Not saved', e instanceof Error ? e.message : String(e));
+    tell('Not saved', e instanceof Error ? e.message : String(e));
   }
 }
 
@@ -497,6 +527,24 @@ const actions = {
     set({ settings });
   },
   setHair: (i: number) => set({ hair: i }),
+  // Get started: one step looked at, or the whole card put away.
+  async setupStep(id: string | null) {
+    if (S.mode !== 'live' || !S.st) return;
+    if (id === null) set((s) => ({ st: s.st && { ...s.st, setup: null } }));
+    try {
+      await hq.post('/api/settings', id === null ? { op: 'hq.setup.dismiss', args: {} } : { op: 'hq.setup.seen', args: { id } });
+      hq.forget('/api/state');
+      await pullState();
+    } catch (e) {
+      failed(e);
+    }
+  },
+  // Asks HQ again right now, for a list that was pulled down.
+  async refresh() {
+    if (S.mode !== 'live') return;
+    hq.forget('/api/state');
+    await pullState().catch(failed);
+  },
   openWorkspace(id: string) {
     if (S.world.workspace === id) return;
     savePrefs({ ws: id });
@@ -517,6 +565,7 @@ const actions = {
   },
   // Your face as HQ keeps it, for the web and the app alike.
   async saveLook(look: Look | null) {
+    if (S.mode === 'demo') return changeDemo((w) => ({ ...w, people: { ...w.people, owner: { ...w.people.owner, avatar: peep('owner', look), color: hueOf('owner', look) } } }));
     try {
       if (look) await hq.put('/api/avatar/owner', look);
       else await hq.del('/api/avatar/owner');
@@ -524,15 +573,18 @@ const actions = {
       await pullState();
     } catch (e) {
       if (e instanceof hq.SignedOut) return failed(e);
-      Alert.alert('Not saved', e instanceof Error ? e.message : String(e));
+      tell('Not saved', e instanceof Error ? e.message : String(e));
     }
   },
-  async signIn(server: string, password: string) {
-    await hq.signIn(server, password);
-    savePrefs({ mode: 'live', server: hq.current()!.base });
-    set({ ...initial, mode: 'live', world: blank(), messages: {}, pins: {}, read: new Set(), unreadThreads: new Set(), settings: S.settings });
-    await pullState();
-    stateLoop();
+  // With the password, or a code from HQ's Connect a phone page in its place.
+  async signIn(server: string, secret: string) {
+    await hq.signIn(server, secret);
+    await arrive();
+  },
+  // With the link behind HQ's QR code.
+  async pair(base: string, code: string) {
+    await hq.claim(base, code);
+    await arrive();
   },
   tryDemo() {
     savePrefs({ mode: 'demo' });
@@ -543,7 +595,7 @@ const actions = {
     else {
       savePrefs({ mode: undefined });
       set({ mode: 'out', notice: null });
-      router.replace('/signin');
+      land('/signin');
     }
   },
   lastServer: () => prefs.server ?? null,
@@ -608,6 +660,7 @@ export const useActions = () => actions;
 const worldOf = () => S.world;
 export const useWorld = () => useSyncExternalStore(subscribe, worldOf, worldOf);
 const modeOf = () => S.mode;
+export const modeNow = modeOf;
 export const useMode = () => useSyncExternalStore(subscribe, modeOf, modeOf);
 // One value out of the store; the selector must return something stable (a primitive or a stored object).
 export function useSel<T>(sel: (s: State) => T) {

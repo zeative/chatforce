@@ -1,23 +1,26 @@
-import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
-import { SymbolView, type SFSymbol, type SymbolWeight } from 'expo-symbols';
 import { useEffect, type ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View, type PressableProps, type StyleProp, type TextProps, type TextStyle, type ViewStyle } from 'react-native';
+import { StyleSheet, Text, View, type StyleProp, type TextProps, type TextStyle, type ViewStyle } from 'react-native';
 import Animated, { Easing, interpolateColor, useAnimatedStyle, useSharedValue, withRepeat, withTiming, useReducedMotion } from 'react-native-reanimated';
 import { SvgXml } from 'react-native-svg';
 
+import { tap } from '@/components/haptics';
+import { Icon } from '@/components/icon';
+import { Press, type PressProps } from '@/components/press';
 import { hairStyles, type PersonId } from '@/data';
 import { LOGOS } from '@/logos';
+import { android } from '@/platform';
 import { usePerson, useSel } from '@/store';
 import { C, F } from '@/theme';
 
+// The parts every screen reaches for, whichever platform file draws them.
+export { tap, thud } from '@/components/haptics';
+export { Icon } from '@/components/icon';
+export { Press } from '@/components/press';
+
 type W = 'regular' | 'medium' | 'semibold' | 'bold' | 'heavy';
 export function T({ w = 'regular', size = 16, lh, color = C.sub, style, ...rest }: TextProps & { w?: W; size?: number; lh?: number; color?: string }) {
-  return <Text {...rest} style={[{ fontFamily: F[w], fontSize: size, lineHeight: lh ?? Math.round(size * 1.375), color }, style]} />;
-}
-
-export function Icon({ name, size = 20, color = C.icon, weight = 'medium', style }: { name: SFSymbol; size?: number; color?: string; weight?: SymbolWeight; style?: StyleProp<ViewStyle> }) {
-  return <SymbolView name={name} size={size} tintColor={color} weight={weight} style={[{ width: size, height: size }, style]} />;
+  return <Text {...rest} style={[{ fontFamily: F[w], fontSize: size, lineHeight: lh ?? Math.round(size * 1.375), color, ...(android ? { includeFontPadding: false } : {}) }, style]} />;
 }
 
 // A brand's own logo, in its own colours (hq/public/logos). False when we don't have it, so a plain icon can stand in.
@@ -26,16 +29,9 @@ export function Logo({ name, size = 22, faint }: { name: string; size?: number; 
   return <SvgXml xml={LOGOS[name]} width={size} height={size} opacity={faint ? 0.4 : 1} />;
 }
 
-export const tap = () => Haptics.selectionAsync();
-export const thud = () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-
-// A row that dims while pressed, the way iOS list rows do.
-export function Row({ style, children, ...rest }: PressableProps & { style?: StyleProp<ViewStyle>; children: ReactNode }) {
-  return (
-    <Pressable {...rest} style={({ pressed }) => [style, pressed && { backgroundColor: 'rgba(255,255,255,0.06)' }]}>
-      {children}
-    </Pressable>
-  );
+// A row of a list: lighter while it's held down.
+export function Row(props: PressProps) {
+  return <Press down="rgba(255,255,255,0.06)" {...props} />;
 }
 
 // Open Peeps on the member's colour, the web's own faces.
@@ -128,20 +124,33 @@ export function Shimmer({ children, size = 13, style }: { children: ReactNode; s
   );
 }
 
+// Filters a list: a pill on iOS, Material's filter chip with a check on Android.
 export function Chip({ label, on, onPress }: { label: string; on?: boolean; onPress?: () => void }) {
   return (
-    <Pressable
+    <Press
       onPress={() => {
         tap();
         onPress?.();
       }}
-      style={{ height: 34, paddingHorizontal: 14, borderRadius: 17, justifyContent: 'center', backgroundColor: on ? '#f1f1f2' : C.raised }}>
-      <T w="semibold" size={14} lh={18} color={on ? C.ink : C.sub}>{label}</T>
-    </Pressable>
+      hitSlop={android ? { top: 8, bottom: 8 } : undefined}
+      accessibilityRole="button"
+      accessibilityState={{ selected: !!on }}
+      style={android ? [s.chip, on && s.chipOn] : { height: 34, paddingHorizontal: 14, borderRadius: 17, justifyContent: 'center', backgroundColor: on ? '#f1f1f2' : C.raised }}>
+      {android && on ? <Icon name="check" size={18} color={C.ink} /> : null}
+      <T w="semibold" size={14} lh={android ? 20 : 18} color={on ? C.ink : C.sub}>{label}</T>
+    </Press>
   );
 }
 
 export function Divider({ label, red }: { label: string; red?: boolean }) {
+  if (android && red)
+    return (
+      <View style={s.fresh}>
+        <View style={s.freshTag}>
+          <T w="heavy" size={11} lh={16} color="#fff" style={{ letterSpacing: 0.4 }}>{label}</T>
+        </View>
+      </View>
+    );
   return (
     <View style={s.div}>
       <View style={[s.divLine, red && { backgroundColor: C.red }]} />
@@ -158,6 +167,7 @@ export function Divider({ label, red }: { label: string; red?: boolean }) {
 }
 
 export function Section({ children, style }: { children: string; style?: StyleProp<ViewStyle> }) {
+  if (android) return <T w="semibold" size={14} lh={20} color="#b3b5bc" style={{ marginTop: 20, marginBottom: 8, marginHorizontal: 16 }} accessibilityRole="header">{children}</T>;
   return (
     <View style={[{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 6 }, style]}>
       <T w="bold" size={12} lh={16} color={C.muted} style={{ letterSpacing: 0.3, textTransform: 'uppercase' }}>{children}</T>
@@ -166,7 +176,11 @@ export function Section({ children, style }: { children: string; style?: StylePr
 }
 
 const s = StyleSheet.create({
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 32, paddingHorizontal: 16, borderRadius: 8, borderWidth: 1, borderColor: '#5a5c63' },
+  chipOn: { paddingLeft: 8, borderColor: C.text, backgroundColor: C.text },
   div: { flexDirection: 'row', alignItems: 'center', marginVertical: 10, marginHorizontal: 16 },
   divLine: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: 'rgba(255,255,255,0.12)' },
+  fresh: { height: 1, marginTop: 20, marginBottom: 6, marginLeft: 16, backgroundColor: C.red },
+  freshTag: { position: 'absolute', right: 0, top: -8, paddingLeft: 7, paddingRight: 8, borderTopLeftRadius: 4, borderBottomLeftRadius: 4, backgroundColor: C.red },
   newTag: { backgroundColor: C.red, borderRadius: 4, paddingHorizontal: 4, marginLeft: -1 },
 });

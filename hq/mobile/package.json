@@ -1,5 +1,5 @@
 {
-  "name": "mobile",
+  "name": "chatforce-mobile",
   "version": "1.0.0",
   "main": "expo-router/entry",
   "dependencies": {
@@ -9,19 +9,25 @@
     "@expo/ui": "~58.2.0",
     "@react-native-async-storage/async-storage": "2.2.0",
     "expo": "~58.1.4",
+    "expo-asset": "~58.0.21",
     "expo-audio": "~58.0.12",
-    "expo-blur": "~58.0.7",
+    "expo-build-properties": "~58.0.12",
+    "expo-camera": "~58.0.15",
     "expo-clipboard": "~58.0.4",
     "expo-constants": "~58.0.16",
+    "expo-dev-client": "~58.0.23",
     "expo-device": "~58.0.5",
+    "expo-file-system": "~58.0.18",
     "expo-font": "~58.0.12",
     "expo-glass-effect": "~58.0.6",
     "expo-haptics": "~58.0.8",
     "expo-image": "~58.0.19",
     "expo-image-picker": "~58.0.10",
     "expo-linking": "~58.0.17",
+    "expo-navigation-bar": "~58.0.4",
     "expo-router": "~58.1.1",
     "expo-secure-store": "~58.0.4",
+    "expo-sharing": "~58.0.24",
     "expo-speech": "~58.0.4",
     "expo-splash-screen": "~58.0.15",
     "expo-status-bar": "~58.0.6",
@@ -47,12 +53,17 @@
     "typescript": "~6.0.3"
   },
   "scripts": {
-    "start": "expo start",
-    "reset-project": "node ./scripts/reset-project.js",
-    "android": "expo start --android",
-    "ios": "expo start --ios",
+    "start": "expo start --go",
+    "start:dev": "expo start --dev-client",
+    "android": "expo start --go --android",
+    "ios": "expo start --go --ios",
     "web": "expo start --web",
-    "lint": "expo lint"
+    "web:android": "EXPO_PUBLIC_LOOK=android expo start --web --clear",
+    "glyphs": "node scripts/glyphs.mjs",
+    "check": "node --no-warnings scripts/check.mjs",
+    "typecheck": "tsc --noEmit",
+    "lint": "expo lint",
+    "doctor": "npx expo-doctor"
   },
   "private": true
 }

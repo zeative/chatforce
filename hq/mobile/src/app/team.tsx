@@ -1,14 +1,17 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Segmented } from '@/components/segmented';
 import { TopBar } from '@/components/topbar';
 import { Avatar, Icon, Row, Section, Shimmer, T, tap } from '@/components/ui';
 import type { PersonId, World } from '@/data';
-import { useWorld } from '@/store';
-import { C } from '@/theme';
+import { useScrolled } from '@/components/scrolled';
+import { android } from '@/platform';
+import { useActions, useSel, useWorld } from '@/store';
+import { C, TILES } from '@/theme';
 
 type Node = { id: PersonId; depth: number; last: boolean; on: boolean; trunkIn: boolean; trunkOut: boolean };
 const ROW = 58;
@@ -33,18 +36,27 @@ function tree({ people }: World): Node[] {
 }
 
 export default function Team() {
+  // "Meet your team" on the Get started card is done by coming here.
+  const { setupStep } = useActions();
+  const unmet = useSel((s) => !!s.st?.setup?.items.some((i) => i.id === 'team' && !i.done));
+  useEffect(() => {
+    if (unmet) setupStep('team');
+  }, [unmet, setupStep]);
   const [view, setView] = useState<'Graph' | 'List'>('Graph');
+  const insets = useSafeAreaInsets();
+  const { over, down: _, ...onScroll } = useScrolled();
   return (
     <View style={{ flex: 1, backgroundColor: C.base }}>
       <TopBar
+        over={over}
         center={
           <View style={{ alignItems: 'center' }}>
-            <Segmented options={['Graph', 'List'] as const} value={view} onChange={setView} style={{ width: 190, height: 32 }} />
+            <Segmented options={['Graph', 'List'] as const} value={view} onChange={setView} style={{ width: 190, height: android ? 40 : 32 }} />
           </View>
         }
-        actions={[{ icon: 'magnifyingglass', label: 'Search', onPress: () => router.push('/jump') }]}
+        actions={[{ icon: 'search', label: 'Search', onPress: () => router.push('/jump') }]}
       />
-      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ paddingBottom: 40, paddingTop: 8 }}>
+      <ScrollView {...onScroll} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ paddingBottom: android ? insets.bottom + 16 : 40, paddingTop: 8 }}>
         {view === 'Graph' ? <Graph /> : <List />}
       </ScrollView>
     </View>
@@ -77,7 +89,7 @@ function Graph() {
               <View style={{ flex: 1, minWidth: 0 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
                   <T w="semibold" size={15.5} lh={20} color={live ? '#fff' : C.sub}>{p.name}</T>
-                  {p.owner ? <Icon name="crown.fill" size={12} color="#f0b232" /> : null}
+                  {p.owner ? <Icon name="crown" size={12} color="#f0b232" /> : null}
                 </View>
                 {live ? (
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
@@ -107,12 +119,12 @@ function List() {
         const p = people[id];
         return (
           <Row key={id} style={[st.lrow, i > 0 && st.rule]} onPress={() => { tap(); router.push(`/profile/${id}`); }}>
-            <Avatar id={id} size={36} status={!!p.live} ringColor={C.surface} />
+            <Avatar id={id} size={android ? 40 : 36} status={!!p.live} ringColor={android ? C.raised : C.surface} />
             <View style={{ flex: 1, minWidth: 0 }}>
-              <T w="semibold" size={16} lh={20} color={C.text}>{p.name}</T>
-              {p.live ? <Shimmer size={13}>{`${p.live.step} · #${p.live.channel}`}</Shimmer> : <T size={13} lh={17} color={C.muted} numberOfLines={1}>{p.role}</T>}
+              <T w={android ? 'medium' : 'semibold'} size={16} lh={android ? 24 : 20} color={android ? '#fff' : C.text}>{p.name}</T>
+              {p.live ? <Shimmer size={android ? 14 : 13}>{`${p.live.step} · #${p.live.channel}`}</Shimmer> : <T size={android ? 14 : 13} lh={android ? 20 : 17} color={android ? '#b3b5bc' : C.muted} numberOfLines={1}>{p.role}</T>}
             </View>
-            <Icon name="chevron.right" size={12} color={C.dim} weight="semibold" />
+            {android ? null : <Icon name="next" size={12} color={C.dim} weight="semibold" />}
           </Row>
         );
       })}
@@ -131,7 +143,7 @@ function List() {
 const st = StyleSheet.create({
   v: { position: 'absolute', width: 2, borderRadius: 1 },
   elbow: { position: 'absolute', top: 0, borderLeftWidth: 2, borderBottomWidth: 2, borderBottomLeftRadius: 10 },
-  group: { marginHorizontal: 16, borderRadius: 14, backgroundColor: C.surface, overflow: 'hidden' },
-  lrow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 58, paddingHorizontal: 14 },
-  rule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.1)' },
+  group: { marginHorizontal: 16, borderRadius: 14, backgroundColor: C.surface, overflow: 'hidden', ...TILES.group },
+  lrow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: android ? 72 : 58, paddingHorizontal: 14, ...TILES.row },
+  rule: android ? {} : { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.1)' },
 });
