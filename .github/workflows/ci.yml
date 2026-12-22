@@ -17,6 +17,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
+      # The tools start each other with a fixed PATH; in the image Bun is in /usr/local/bin.
+      - run: sudo ln -s "$(command -v bun)" /usr/local/bin/bun
       - name: JavaScript parses
         run: |
           fail=0
