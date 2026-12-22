@@ -1,9 +1,9 @@
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Alert, FlatList, Pressable, StyleSheet, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent, type TextInputInstance } from 'react-native';
-import { KeyboardAvoidingView, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
-import Animated, { FadeIn, FadeOut, interpolate, LinearTransition, useAnimatedStyle } from 'react-native-reanimated';
+import { ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent, type TextInputInstance } from 'react-native';
+import { useKeyboardHandler, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
+import Animated, { FadeIn, FadeOut, interpolate, LinearTransition, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MessageRow } from '@/components/message';
@@ -44,6 +44,7 @@ export function Chat({ thread, list, placeholder, onSend, needsMention, mentions
   const data = useMemo(() => [...list].reverse(), [list]);
   const byId = useMemo(() => new Map(list.map((m) => [m.id, m])), [list]);
   const { setReply } = useActions();
+  const loading = useSel((s) => s.mode === 'live' && !s.messages[thread]);
   const re = useSel((s) => s.replyTo[thread]);
   const reMsg = re ? byId.get(re) : undefined;
 
@@ -62,7 +63,7 @@ export function Chat({ thread, list, placeholder, onSend, needsMention, mentions
 
   return (
     <View style={{ flex: 1, backgroundColor: C.base }}>
-      <KeyboardAvoidingView behavior="padding" automaticOffset style={{ flex: 1 }}>
+      <AboveKeyboard>
         <FlatList
           ref={ref}
           data={data}
@@ -74,7 +75,7 @@ export function Chat({ thread, list, placeholder, onSend, needsMention, mentions
             const compact = !!prev && prev.author === m.author && near && !m.day && !m.isNew && !m.replyTo && !m.quote && !m.system && !prev.system && !prev.thinking && !m.thinking && prev.where === m.where && prev.name === m.name;
             return <MessageRow m={m} thread={thread} compact={compact} replyOf={m.replyTo ? byId.get(m.replyTo) : undefined} />;
           }}
-          ListFooterComponent={<>{intro}</>}
+          ListFooterComponent={loading ? <ActivityIndicator color={C.muted} style={{ marginVertical: 24 }} /> : <>{intro}</>}
           contentInsetAdjustmentBehavior="never"
           automaticallyAdjustContentInsets={false}
           keyboardDismissMode="interactive"
@@ -148,9 +149,35 @@ export function Chat({ thread, list, placeholder, onSend, needsMention, mentions
           }}
         />
         )}
-      </KeyboardAvoidingView>
+      </AboveKeyboard>
     </View>
   );
+}
+
+// Chat always ends at the bottom of the screen, so making room for the keyboard is just its height. The library's
+// KeyboardAvoidingView measures where it sits instead, and under our own top bar it got that wrong by the bar's height,
+// which left the box behind the keys.
+function AboveKeyboard({ children }: { children: ReactNode }) {
+  const height = useSharedValue(0);
+  useKeyboardHandler(
+    {
+      onMove: (e) => {
+        'worklet';
+        height.set(e.height);
+      },
+      onInteractive: (e) => {
+        'worklet';
+        height.set(e.height);
+      },
+      onEnd: (e) => {
+        'worklet';
+        height.set(e.height);
+      },
+    },
+    [],
+  );
+  const room = useAnimatedStyle(() => ({ paddingBottom: Math.max(0, height.get()) }));
+  return <Animated.View style={[{ flex: 1 }, room]}>{children}</Animated.View>;
 }
 
 function ReadOnly({ text }: { text: string }) {
