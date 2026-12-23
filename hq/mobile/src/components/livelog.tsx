@@ -1,4 +1,4 @@
-// A real work log: what an agent wrote and every tool it ran, read from HQ while it happens.
+// A real work log: what an agent wrote and every tool it ran, read from the server while it happens.
 import { router } from 'expo-router';
 import { useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewInstance } from 'react-native';

@@ -1,17 +1,17 @@
 #!/usr/bin/env bun
-// Chatforce HQ: a Discord-style window into the agent team.
+// Chatforce: a Discord-style window into the agent team.
 // Reads the agents' home folder (mounted read-only) and sends the owner's messages through the chat bridge outbox.
 //
 //   DATA_DIR      the agents' home, read-only (default /data): workspace/team.json, agents/, projects/
 //   OUTBOX_DIR    the chat bridge outbox, writable (default /outbox), read by tools/webchat.mjs: direct messages,
 //                 channel messages and #commands messages from the owner (images for #commands go in att/)
-//   STATE_DIR     HQ's own small writable state, such as custom avatars (default /state)
-//   HQ_PASSWORD   login password (empty = the first visit sets one, with the setup code printed below)
-//   HQ_BRAND      product name shown in the title (default Chatforce)
-//   HQ_COMPANY    name of the home server (default: company in workspace/config.json)
-//   HQ_OWNER      how the owner is called (default: owner.title in workspace/config.json)
-//   HQ_INSECURE_COOKIE=1   for a client that doesn't say how it reached HQ, assume plain http (a browser always says)
-//   HQ_TRUST_CLOUDFLARE=1  HQ can only be reached through Cloudflare, so its CF-Connecting-IP header says who is asking
+//   STATE_DIR     its own small writable state, such as custom avatars (default /state)
+//   CHATFORCE_PASSWORD   login password (empty = the first visit sets one, with the setup code printed below)
+//   CHATFORCE_BRAND      product name shown in the title (default Chatforce)
+//   CHATFORCE_COMPANY    name of the home server (default: company in workspace/config.json)
+//   CHATFORCE_OWNER      how the owner is called (default: owner.title in workspace/config.json)
+//   CHATFORCE_INSECURE_COOKIE=1   for a client that doesn't say how it got here, assume plain http (a browser says)
+//   CHATFORCE_TRUST_CLOUDFLARE=1  only Cloudflare can reach this server, so its CF-Connecting-IP header says who is asking
 //   PORT          default 3000
 import { readFileSync, statSync, readdirSync, writeFileSync, renameSync, unlinkSync, existsSync, mkdirSync, chmodSync } from "node:fs";
 import { join, extname } from "node:path";
@@ -23,13 +23,15 @@ import { readBytes, readTail, readJson, parseJson, parseLines, plainText, cut, c
 const DATA = process.env.DATA_DIR || "/data";
 const OUTBOX = process.env.OUTBOX_DIR || "/outbox";
 const STATE = process.env.STATE_DIR || "/state";
-const PASSWORD = process.env.HQ_PASSWORD || "";
+// These began with HQ_ once; an .env file from then still works.
+const env = (name) => process.env[`CHATFORCE_${name}`] || process.env[`HQ_${name}`] || "";
+const PASSWORD = env("PASSWORD");
 const PORT = Number(process.env.PORT) || 3000;
-// The session cookie may only travel over https, unless the browser itself says it opened HQ over plain http (a first
+// The session cookie may only travel over https, unless the browser itself says it came over plain http (a first
 // run on localhost or a home network): a Secure cookie would be dropped there and signing in would seem to do nothing.
 const secure = (req) => {
   const from = req.headers.get("origin") || "";
-  return /^https:/i.test(from) || (!/^http:/i.test(from) && !process.env.HQ_INSECURE_COOKIE);
+  return /^https:/i.test(from) || (!/^http:/i.test(from) && !env("INSECURE_COOKIE"));
 };
 const PUB = join(import.meta.dir, "public");
 const AGENTS = join(DATA, "agents");
@@ -42,7 +44,7 @@ const CHANNEL = join(AGENTS, "_channel.jsonl"); // channel messages: the owner's
 const FILES = join(AGENTS, "_hq-files"); // files attached to channel messages
 const FILE_NAME = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\.[a-z0-9]{1,8})?$/;
 // #commands: the owner ⇄ Manager conversation, the Manager's own channel. The bridge mirrors it here, files included;
-// without this file HQ has no #commands channel.
+// without this file there is no #commands channel.
 const COMMANDS = join(AGENTS, "_commands.json");
 const COMMAND_FILES = join(AGENTS, "_commands-files");
 const RUNNING = join(AGENTS, "_running.json");
@@ -61,14 +63,14 @@ const MAX_UPLOAD = 50 * 1024 * 1024; // all of one message's files together
 
 // Interface text is English only for now.
 const MSG = {
-  noPassword: "HQ has no password yet. Open it in a browser to set one.",
+  noPassword: "This server has no password yet. Open it in a browser to set one.",
   tooMany: "Too many attempts. Try again in 15 minutes.",
   wrong: "Wrong password.",
-  busy: "HQ is checking too many passwords right now. Try again in a moment.",
-  wrongCode: "That code isn't right. It's in HQ's log, and new each time HQ starts.",
-  badPair: "That code isn't right, or it has run out. Get a new one in HQ.",
-  setUp: "HQ already has a password. Log in instead.",
-  stateStore: "HQ can't save its settings: STATE_DIR isn't writable.",
+  busy: "The server is checking too many passwords right now. Try again in a moment.",
+  wrongCode: "That code isn't right. It's in the server's log, and new each time the server starts.",
+  badPair: "That code isn't right, or it has run out. Get a new one on your computer.",
+  setUp: "This server already has a password. Log in instead.",
+  stateStore: "The server can't save its settings: STATE_DIR isn't writable.",
   login: "Please log in.",
   badProject: "invalid project",
   noProject: "project not found",
@@ -133,12 +135,12 @@ const teamFile = () => TEAM.find((f) => existsSync(f)) ?? TEAM[0];
 let settings = null; // settings.mjs, set up once the helpers below exist
 function meta() {
   const c = obj(readJSON(CONFIG));
-  const brand = process.env.HQ_BRAND || "Chatforce";
+  const brand = env("BRAND") || "Chatforce";
   return {
     brand,
     lang: "en",
-    company: settings?.overrides().company || process.env.HQ_COMPANY || str(c.company, 60) || brand,
-    owner: settings?.overrides().owner || process.env.HQ_OWNER || str(c.owner?.title, 60) || "Owner",
+    company: settings?.overrides().company || env("COMPANY") || str(c.company, 60) || brand,
+    owner: settings?.overrides().owner || env("OWNER") || str(c.owner?.title, 60) || "Owner",
   };
 }
 const metaFull = () => ({ ...meta(), lead: lead() });
@@ -173,8 +175,8 @@ function members() {
 }
 const memberKeys = () => new Set(members().map((m) => m.key));
 
-// Avatars are Open Peeps faces drawn in the browser from the member's key. A look picked in HQ's avatar editor is
-// saved in STATE_DIR/avatars.json. (team.json's "avatar" is a different thing: the image URL of the member's
+// Avatars are Open Peeps faces drawn in the browser from the member's key. A look picked in the web app's avatar editor
+// is saved in STATE_DIR/avatars.json. (team.json's "avatar" is a different thing: the image URL of the member's
 // Discord webhook.) Part names are checked against the style in the browser; here only their shape is checked.
 const AVATAR_PARTS = ["head", "expression", "facialHair", "accessories", "mask"];
 const AVATAR_COLORS = ["skin", "hair", "clothing", "bg"];
@@ -215,8 +217,8 @@ function writeState(file, data) {
 }
 
 // ---------- reactions and pins ----------
-// The owner's reactions and pinned messages live in HQ, not in the agents' files. A message is named by a short id
-// the browser derives from it (see sidOf in app.js), the same wherever the message shows.
+// The owner's reactions and pinned messages live in the web app, not in the agents' files. A message is named by a
+// short id the browser derives from it (see sidOf in app.js), the same wherever the message shows.
 const SID = /^[a-z0-9]{4,16}$/;
 const CONV = /^[fdc]:[a-z0-9-]{1,64}$/; // f: a channel feed, d: a direct message, c:commands
 const EMOJI = /^[\p{Extended_Pictographic}\p{Emoji_Component}\u200d\ufe0f]{1,16}$/u;
@@ -672,8 +674,8 @@ function bridgeStatus() {
 }
 
 // ---------- auth ----------
-// Password and sessions live in settings.mjs: HQ_PASSWORD until the password is changed in Settings, one session per
-// signed-in device so each can be listed and signed out.
+// Password and sessions live in settings.mjs: CHATFORCE_PASSWORD until the password is changed in Settings, one session
+// per signed-in device so each can be listed and signed out.
 const auth = authModule({ STATE, PASSWORD, SESSION_DAYS, secure, createHmac });
 const validSession = (req) => !!auth.valid(req);
 // Wrong passwords and codes: five from one address, and that way in is closed to it for 15 minutes. Each way in counts its
@@ -704,7 +706,7 @@ const limiter = {
 // that, visitors who come through Cloudflare and a second proxy share Cloudflare's addresses, and one of them can use up
 // the tries of all: that is why a browser that has signed in before counts by itself (see `remembered` in settings.mjs).
 const PRIVATE = /^(::1$|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|f[cd]|fe80:)/i;
-const CLOUDFLARE = process.env.HQ_TRUST_CLOUDFLARE === "1";
+const CLOUDFLARE = env("TRUST_CLOUDFLARE") === "1";
 function ipOf(v) {
   const ip = String(v ?? "").trim().replace(/^\[(.+)\](:\d+)?$/, "$1").replace(/^(\d+\.\d+\.\d+\.\d+):\d+$/, "$1").replace(/^::ffff:(?=\d+\.)/i, "").replace(/%.*$/, "");
   return isIP(ip) ? ip.toLowerCase() : "";
@@ -718,7 +720,7 @@ function addressOf(req, server) {
   const hop = ipOf(req.headers.get("x-forwarded-for")?.split(",").pop());
   if (cf && cf !== hop && !shared) {
     shared = true;
-    console.log("Visitors seem to come through Cloudflare and share its addresses here. If that is the only way to reach HQ, set HQ_TRUST_CLOUDFLARE=1.");
+    console.log("Visitors seem to come through Cloudflare and share its addresses here. If that is the only way to reach it, set CHATFORCE_TRUST_CLOUDFLARE=1.");
   }
   return hop || peer || "local";
 }
@@ -925,7 +927,7 @@ async function api(req, url, server) {
   const post = req.method === "POST";
 
   if (path === "/api/meta" && req.method === "GET") return json(meta());
-  // The first visit: no password anywhere yet. The code in HQ's log shows that whoever sets one runs this server.
+  // The first visit: no password anywhere yet. The code in the log shows that whoever sets one runs this server.
   if (path === "/api/setup" && req.method === "GET") {
     const m = meta();
     return json({ needed: !auth.enabled(), brand: m.brand, company: m.company });
@@ -1218,6 +1220,6 @@ Bun.serve({
     });
   },
 });
-console.log(`Chatforce HQ on :${PORT} · data ${DATA} · outbox ${OUTBOX}`);
-if (PASSWORD && PASSWORD.length < 12 && !auth.custom()) console.log("HQ_PASSWORD is short. Use 12 characters or more if HQ can be reached from the internet.");
-if (auth.setupCode()) console.log(`\n  HQ has no password yet. Open it in your browser and enter this setup code:\n\n      ${auth.setupCode()}\n`);
+console.log(`Chatforce on :${PORT} · data ${DATA} · outbox ${OUTBOX}`);
+if (PASSWORD && PASSWORD.length < 12 && !auth.custom()) console.log("CHATFORCE_PASSWORD is short. Use 12 characters or more if Chatforce can be reached from the internet.");
+if (auth.setupCode()) console.log(`\n  Chatforce has no password yet. Open it in your browser and enter this setup code:\n\n      ${auth.setupCode()}\n`);

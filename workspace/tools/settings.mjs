@@ -1,13 +1,13 @@
 #!/usr/bin/env bun
-// settings.mjs — applies what the owner changes in HQ's Settings, and tells HQ how things stand.
+// settings.mjs — applies what the owner changes in Settings, and tells the web app how things stand.
 //
-// HQ runs in another container and can only write to the outbox. It leaves each change in
+// The web app runs in another container and can only write to the outbox. It leaves each change in
 // ~/hq-outbox/settings/<uuid>.json as { id, op, args, at } (mode 600, it may hold a key). This service
 //   1. takes the file and deletes it first, so a key isn't left lying around, checks the operation against the list
 //      below and applies it. Providers, tools, skills, members, the company and secrets are in manage.mjs; run limits,
 //      services, Discord and GitHub are here.
-//   2. writes ~/agents/_settings.json, the snapshot HQ draws Settings from: at least every 15 seconds, and right after a
-//      change. It never holds a secret value, and neither does the log; errors are cleaned as well.
+//   2. writes ~/agents/_settings.json, the snapshot the web app draws Settings from: at least every 15 seconds, and
+//      right after a change. It never holds a secret value, and neither does the log; errors are cleaned as well.
 //
 // Usage:
 //   bun tools/settings.mjs loop          the service
@@ -24,7 +24,7 @@ import { Refused, writeAtomic, SECRET_NAME } from "./manage.mjs";
 
 const INBOX = join(OUTBOX, "settings");
 const SNAP = join(AGENTS, "_settings.json");
-const OPEN = join(AGENTS, "_settings-running.json"); // changes taken from HQ that it has no answer to yet
+const OPEN = join(AGENTS, "_settings-running.json"); // changes taken from the web app that it has no answer to yet
 const ADDED = join(AGENTS, "_discord.json"); // { guild, owner }: the account added when Discord was connected here
 const MANAGER_TOOLS = join(AGENTS, "_manager-tools.json"); // read by bin/run-manager.sh
 const STOP = join(AGENTS, "STOP");
@@ -33,14 +33,14 @@ const ACCESS = join(HOME, ".claude", "channels", "discord", "access.json");
 const LAYOUT_WAIT_MS = Number(process.env.CF_LAYOUT_WAIT_MS) || 30_000;
 const DISCORD_API = process.env.CF_DISCORD_API || "https://discord.com/api/v10";
 const GITHUB_API = process.env.CF_GITHUB_API || "https://api.github.com";
-const NO_STOP = ["webchat", "settings"]; // without these two, HQ couldn't turn anything back on
+const NO_STOP = ["webchat", "settings"]; // without these two, the web app couldn't turn anything back on
 const ABOUT = {
   agents: "Queues and starts every run",
-  webchat: "Carries messages between HQ and the team",
+  webchat: "Carries messages between you and the team",
   settings: "Applies what you change in Settings",
   access: "Opens new Discord channels to you",
 };
-// Limits: the name HQ uses → [the key in config.json, lowest, highest].
+// Limits: the name the web app uses → [the key in config.json, lowest, highest].
 const LIMITS = {
   maxParallel: ["maxParallel", 1, 50],
   runTimeoutMin: ["runTimeoutMinutes", 5, 720],
@@ -174,14 +174,14 @@ const OPS = {
   },
   "service.restart": async ({ name }) => {
     known(name);
-    // This very service: finish first, so the answer still reaches HQ (see main).
+    // This very service: finish first, so the answer still reaches the web app (see main).
     if (name === "settings") restartSelf = true;
     else if (!(await services("restart", name)).ok) no(`Couldn't restart ${name}.`);
     return `Restarted ${name}.`;
   },
   "service.stop": async ({ name }) => {
     known(name);
-    if (NO_STOP.includes(name)) no(`HQ needs ${name}. Restart it instead.`);
+    if (NO_STOP.includes(name)) no(`Chatforce needs ${name}. Restart it instead.`);
     if (!(await services("stop", name)).ok) no(`Couldn't stop ${name}.`);
     return `Stopped ${name}.`;
   },
@@ -211,7 +211,7 @@ const OPS = {
     if (before && (before.guild !== g || before.token !== t)) await services("discord-off");
     link = { key: null, at: 0, state: null };
     // Adds the channels Chatforce uses, and never touches one that is there. Discord makes a new server wait between two
-    // channels, while HQ gives up on an answer after two minutes: past half a minute the rest goes on by itself.
+    // channels, while the web app gives up on an answer after two minutes: past half a minute the rest goes on by itself.
     const layout = run("bun", [join(TOOLS, "discord.mjs"), "apply", join(WORKSPACE, "layouts", "server.json")], { timeout: 600_000 });
     const why = (r) => mgr.redact(r.out.split("\n").at(-1)).replace(/^FAILED: /, "").slice(0, 200);
     let timer;
@@ -355,18 +355,18 @@ async function snapshot() {
   };
   mkdirSync(AGENTS, { recursive: true });
   writeJson(SNAP, snap);
-  if (unanswered.some((j) => j.answer)) saveOpen(unanswered.filter((j) => !j.answer)); // HQ can read those now
+  if (unanswered.some((j) => j.answer)) saveOpen(unanswered.filter((j) => !j.answer)); // the web app can read those now
   return snap;
 }
 
 // ---------- taking changes ----------
 let restartSelf = false;
 let changed = false; // a change was applied since the last snapshot
-let queue = Promise.resolve(); // changes are applied one at a time, in the order HQ sent them
+let queue = Promise.resolve(); // changes are applied one at a time, in the order the web app sent them
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-// Every change that was taken gets an answer, also when this service stops before it is done: HQ waits for one. Kept until
-// the snapshot with the answer is written: { id, op, target, started?, answer? }, never what was typed.
+// Every change that was taken gets an answer, also when this service stops before it is done: the web app waits for
+// one. Kept until the snapshot with the answer is written: { id, op, target, started?, answer? }, never what was typed.
 let unanswered = [];
 function saveOpen(list) {
   unanswered = list;
@@ -407,13 +407,13 @@ function take() {
     try {
       unlinkSync(path);
     } catch {}
-    if (!UUID.test(id)) log(`ignored ${f.slice(0, 80)}: not a change from HQ`);
+    if (!UUID.test(id)) log(`ignored ${f.slice(0, 80)}: not a change from the web app`);
     else if (!known) queue = queue.then(() => finish(j, { ok: false, error: "This server doesn't know that change." }));
     else plan(j, job.args);
   }
   return files.length;
 }
-// What a change was about, for the list in HQ: a name, never a value.
+// What a change was about, for the list in the web app: a name, never a value.
 function targetOf({ op, args }) {
   if (op === "skill.import") return String(args?.url ?? "").replace(/[?#].*$/, "").slice(0, 120);
   if (op === "discord.connect" || op === "github.connect") return "";
@@ -433,7 +433,7 @@ async function apply(j, args) {
     const message = await OPS[j.op](args && typeof args === "object" ? args : {});
     finish(j, { ok: true, message: mgr.redact(message) });
   } catch (e) {
-    // A sentence meant for the owner is passed on. Anything else is a bug: the log gets it, HQ a short answer.
+    // A sentence meant for the owner is passed on. Anything else is a bug: the log gets it, the web app a short answer.
     if (!(e instanceof Refused)) log(`${j.op} ${j.target} broke: ${e.stack}`);
     finish(j, { ok: false, error: e instanceof Refused ? mgr.redact(e.message) : "That didn't work. The settings log on the server says why." });
   }

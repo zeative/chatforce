@@ -1,5 +1,5 @@
-// HQ's server, run for real on a demo home: the first visit, signing in, pairing a phone, what Settings shows and what a
-// change becomes on its way to the agent server. From the repository root:
+// The web app's server, run for real on a demo home: the first visit, signing in, pairing a phone, what Settings shows
+// and what a change becomes on its way to the agent server. From the repository root:
 //
 //   docker run --rm -v "$PWD:/repo:ro" -w /repo/hq oven/bun:1-alpine bun test
 import { test, expect, describe, beforeAll, afterAll, setDefaultTimeout } from "bun:test";
@@ -11,11 +11,11 @@ import { readForm, splitCommand, clean, reachable, CODE_CHARS } from "../setting
 import { PROVIDERS, TOOLS } from "../catalog.mjs";
 
 setDefaultTimeout(60_000); // each test starts servers of its own, which takes a while on a busy machine
-const HQ = join(import.meta.dir, "..");
+const ROOT = join(import.meta.dir, "..");
 const PASSWORD = "demo-password-1";
 let nextPort = 4900 + Math.floor(Math.random() * 90);
 
-// One HQ on its own port, with its own home, outbox and state.
+// One server on its own port, with its own home, outbox and state.
 async function hq(kind = "v2", { password = PASSWORD, env = {}, edit } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "hq-"));
   const home = join(dir, "home"), outbox = join(dir, "outbox"), state = join(dir, "state");
@@ -25,7 +25,7 @@ async function hq(kind = "v2", { password = PASSWORD, env = {}, edit } = {}) {
   const port = nextPort++;
   const origin = `http://127.0.0.1:${port}`;
   let log = "";
-  const proc = Bun.spawn(["bun", join(HQ, "server.mjs")], { env: { PATH: process.env.PATH, HOME: dir, PORT: String(port), DATA_DIR: home, OUTBOX_DIR: outbox, STATE_DIR: state, HQ_PASSWORD: password, ...env }, stdout: "pipe", stderr: "pipe" });
+  const proc = Bun.spawn(["bun", join(ROOT, "server.mjs")], { env: { PATH: process.env.PATH, HOME: dir, PORT: String(port), DATA_DIR: home, OUTBOX_DIR: outbox, STATE_DIR: state, CHATFORCE_PASSWORD: password, ...env }, stdout: "pipe", stderr: "pipe" });
   for (const s of [proc.stdout, proc.stderr]) (async () => { for await (const c of s) log += Buffer.from(c).toString(); })();
   for (let i = 0; i < 100; i++) {
     if (await fetch(`${origin}/healthz`).then((r) => r.ok).catch(() => false)) break;
@@ -52,7 +52,7 @@ async function hq(kind = "v2", { password = PASSWORD, env = {}, edit } = {}) {
       return h;
     },
     settings: async () => (await h.call("/api/settings")).j.data,
-    // Sends one change, and takes what HQ wrote for the agent server.
+    // Sends one change, and takes what the web app wrote for the agent server.
     async send(op, args = {}) {
       const r = await h.call("/api/settings", { method: "POST", body: { op, args } });
       const box = join(outbox, "settings");
@@ -224,10 +224,10 @@ describe("signing in", () => {
     const st = [];
     for (let i = 0; i < 7; i++) st.push(await guess(h, { "x-forwarded-for": "203.0.113.9", "cf-connecting-ip": `198.51.100.${i}` }));
     expect(st).toEqual([401, 401, 401, 401, 401, 429, 429]);
-    expect(h.log()).toContain("HQ_TRUST_CLOUDFLARE=1");
+    expect(h.log()).toContain("CHATFORCE_TRUST_CLOUDFLARE=1");
     // Nor can someone else's address be used up with it.
     expect(await guess(h, { "x-forwarded-for": "198.51.100.3" }, PASSWORD)).toBe(200);
-    const cf = await hq("v2", { env: { HQ_TRUST_CLOUDFLARE: "1" } });
+    const cf = await hq("v2", { env: { CHATFORCE_TRUST_CLOUDFLARE: "1" } });
     for (let i = 0; i < 6; i++) await guess(cf, { "x-forwarded-for": "172.70.1.1", "cf-connecting-ip": "198.51.100.1" });
     expect(await guess(cf, { "x-forwarded-for": "172.70.1.1", "cf-connecting-ip": "198.51.100.1" }, PASSWORD)).toBe(429);
     expect(await guess(cf, { "x-forwarded-for": "172.70.1.1", "cf-connecting-ip": "198.51.100.2" }, PASSWORD)).toBe(200);
@@ -261,7 +261,7 @@ describe("signing in", () => {
     for (let i = 0; i < 6; i++) st.push(await back("guess"));
     expect(st).toEqual([401, 401, 401, 401, 401, 429]);
   });
-  test("many checks at once: a few at a time, the rest told to wait, and HQ goes on answering", async () => {
+  test("many checks at once: a few at a time, the rest told to wait, and the server goes on answering", async () => {
     const h = await hq("new", { password: "" });
     const code = h.log().match(/^\s+([A-Z0-9]{8})$/m)[1];
     expect((await h.call("/api/setup", { method: "POST", body: { code, password: "a long enough one" } })).status).toBe(200);
@@ -274,7 +274,7 @@ describe("signing in", () => {
     const busy = r.filter((x) => x.status === 429);
     expect(r.filter((x) => x.status === 401).length + busy.length).toBe(60);
     expect(busy.length).toBeGreaterThan(20);
-    expect(busy[0].j.error).toMatch(/^HQ is checking too many passwords/);
+    expect(busy[0].j.error).toMatch(/^The server is checking too many passwords/);
     // Being told to wait isn't a wrong password.
     for (let i = 0; i < 5; i++) expect((await h.call("/api/login", { method: "POST", body: { password: "guess" }, cookie: "", headers: { "x-forwarded-for": "203.0.113.59" } })).status).toBe(401);
     expect(await guess(h, { "x-forwarded-for": "198.51.100.1" }, "a long enough one")).toBe(200);
@@ -317,7 +317,7 @@ describe("connecting a phone", () => {
   let h;
   beforeAll(async () => (h = await (await hq()).login()));
   const claim = (code, extra = {}) => h.call("/api/pair/claim", { method: "POST", body: { code, ...extra }, cookie: "", headers: { "user-agent": "okhttp/4.12.0" } });
-  test("only someone signed in, from HQ's own page, gets a code", async () => {
+  test("only someone signed in, from the web app's own page, gets a code", async () => {
     expect((await h.call("/api/pair", { method: "POST", cookie: "" })).status).toBe(401);
     expect((await h.call("/api/pair", { method: "POST", headers: { origin: "https://evil.example" } })).status).toBe(403);
     const r = await h.call("/api/pair", { method: "POST" });
@@ -471,12 +471,12 @@ describe("what Settings shows", () => {
         go("Made up", { op: "x.y" }),
         go("Typed", { inputs: [{ key: "a", label: "Phrase", type: "secret" }] }),
         go("Legacy", { inputs: [{ key: "a", label: "Phrase", secret: true }] }),
-        go("In the open", { inputs: [{ key: "a", label: "HQ password" }] }),
+        go("In the open", { inputs: [{ key: "a", label: "Chatforce password" }] }),
         go("By title", { title: "Confirm your password", inputs: [{ key: "a", label: "Here" }] }),
         go("Secret", { op: "secret.set", inputs: [{ key: "value", label: "Here" }] }),
         go("Rename", { inputs: [{ key: "label", label: "Name", value: "Main" }] }),
       ] },
-      { kind: "text", id: "t", label: "Your HQ password", op: "account.label", value: "" },
+      { kind: "text", id: "t", label: "Your Chatforce password", op: "account.label", value: "" },
     ] }], runs: [{ title: "Content", rows: PRIVATE.map((op) => ({ kind: "button", label: op, button: "Go", op })) }] } }));
     const d = await h.settings();
     const c = d.sections.providers.find((x) => x.title === "Update available");
@@ -484,7 +484,7 @@ describe("what Settings shows", () => {
     expect(c.rows.map((r) => r.label)).toEqual(["Chatforce 2.1"]);
     expect(c.rows[0].actions.map((a) => a.label)).toEqual(["Rename"]);
     expect(JSON.stringify(c)).not.toMatch(/command|curl|password/);
-    // What HQ knows still works, in the card and when it's sent.
+    // What the web app knows still works, in the card and when it's sent.
     expect(d.sections.runs.find((x) => x.title === "Content").rows.map((r) => r.op)).toEqual(PRIVATE);
     for (const op of PRIVATE) expect((await h.send(op, { key: "a" })).job).toMatchObject({ op, args: { key: "a" } });
     const made = await h.send("x.y", { password: "the owner's" });
@@ -558,9 +558,9 @@ function* spoilt(v, all) {
     }
 }
 describe("whatever is in the agents' files", () => {
-  test("one odd line, a number for a name, half an emoji: HQ answers, and what it says can be shown", async () => {
-    // HQ_ODD=all tries every odd value in every place instead of two.
-    const all = process.env.HQ_ODD === "all";
+  test("one odd line, a number for a name, half an emoji: the web app answers, and what it says can be shown", async () => {
+    // ODD=all tries every odd value in every place instead of two.
+    const all = process.env.ODD === "all";
     const wrong = new Set();
     let tick = 0;
     const put = (f, text) => (writeFileSync(f, text), utimesSync(f, 1e9 + ++tick, 1e9 + tick)); // a new time, so it's read again
@@ -625,7 +625,7 @@ describe("whatever is in the agents' files", () => {
       appendFileSync(join(h.home, "agents/frontend/live", f), [{ type: "assistant", message: { content: [{ type: "text", text: long }, { type: "tool_use", id: "z", name: long, input: { command: long, description: long } }] } }, { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "z", content: long }] } }, { type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: `${long}b` } } }].map((x) => `${JSON.stringify(x)}\n`).join(""));
       for (const a of ["/api/state", "/api/feed", "/api/commands", "/api/dm/frontend", "/api/settings", `/api/run/frontend/${f}`]) await answer(h, a);
     }
-    // Also in what HQ writes: the name of a file sent along.
+    // Also in what the web app writes: the name of a file sent along.
     const fd = new FormData();
     fd.append("json", JSON.stringify({ text: "hi" }));
     fd.append("file", new File([new Uint8Array(10)], `${"a".repeat(99)}🎨${"b".repeat(40)}.pdf`));
@@ -659,7 +659,7 @@ describe("whatever is in the agents' files", () => {
 // ---------- the page ----------
 // Some of the page's own functions, taken out of its script by name.
 function fromPage(file, names, globals = {}) {
-  const src = readFileSync(join(HQ, "public", file), "utf8");
+  const src = readFileSync(join(ROOT, "public", file), "utf8");
   const parts = names.map((n) => src.match(new RegExp(`^(?:async )?(?:function ${n}\\(|(?:const|let) ${n} = ).*\\n(?:[ \\t].*\\n|\\n)*(?:\\}.*\\n)?`, "m"))?.[0] ?? "");
   return new Function(...Object.keys(globals), `${parts.join("")}return { ${names.filter((_, i) => parts[i]).join(", ")} };`)(...Object.values(globals));
 }
@@ -706,9 +706,27 @@ describe("the page", () => {
     }
   });
 });
+test("links from when #/home was #/hq still open the same place", () => {
+  const at = (hash) => fromPage("app.js", ["parseRoute"], { location: { hash }, S: {} }).parseRoute();
+  for (const rest of ["", "/logs", "/overview", "/run/designer/x.jsonl", "/activity/m1"]) expect(at(`#/hq${rest}`)).toEqual(at(`#/home${rest}`));
+  expect(at("#/home/overview")).toMatchObject({ server: "hq", view: "overview" });
+  expect(at("#/home/activity/m1")).toMatchObject({ view: "activity", m: "m1" });
+});
+test("an .env from when the names began with HQ_ still works", async () => {
+  const h = await hq("v2", { env: { CHATFORCE_PASSWORD: "", HQ_PASSWORD: PASSWORD, HQ_COMPANY: "Old Name Ltd" } });
+  expect((await h.call("/api/login", { method: "POST", body: { password: PASSWORD } })).status).toBe(200);
+  expect((await h.call("/api/meta")).j.company).toBe("Old Name Ltd");
+});
+// "HQ" is a name from the code. People see "Chatforce" (the app) or "server" (what they connect to).
+test("nobody reads HQ on the web, the desktop or the phone", () => {
+  const files = (dir) => (existsSync(join(ROOT, dir)) ? readdirSync(join(ROOT, dir), { recursive: true }).map((f) => join(dir, String(f))) : []);
+  const all = ["server.mjs", "settings.mjs", "catalog.mjs", ...files("public"), ...files("desktop/ui"), ...files("desktop/src-tauri/src"), ...files("mobile/src")];
+  const found = all.filter((f) => /\.(mjs|js|html|css|rs|tsx?)$/.test(f) && !f.includes("vendor") && /\bHQ\b|compose logs hq/.test(readFileSync(join(ROOT, f), "utf8")));
+  expect(found).toEqual([]);
+});
 test("the privacy text says where reports go", () => {
-  const read = (p) => readFileSync(join(HQ, p), "utf8");
-  if (!existsSync(join(HQ, "../docs/privacy.md"))) return;
+  const read = (p) => readFileSync(join(ROOT, p), "utf8");
+  if (!existsSync(join(ROOT, "../docs/privacy.md"))) return;
   const says = read("../docs/privacy.md").replace(/<!--[\s\S]*?-->/g, "").replace(/\s+/g, " ");
   const app = JSON.parse(read("mobile/app.json")).expo.extra.reportUrl;
   expect(says.includes("the report goes to the server you are signed in to")).toBe(!app);
@@ -719,7 +737,7 @@ test("the privacy text says where reports go", () => {
 describe("what a change becomes", () => {
   let h;
   beforeAll(async () => (h = await (await hq()).login()));
-  test("only for someone signed in, from HQ's own page, and only what the server takes", async () => {
+  test("only for someone signed in, from the web app's own page, and only what the server takes", async () => {
     expect((await h.call("/api/settings", { method: "POST", body: { op: "runs.pause" }, headers: { origin: "https://evil.example" } })).status).toBe(403);
     expect((await h.call("/api/settings", { method: "POST", body: { op: "runs.pause" }, cookie: "" })).status).toBe(401);
     for (const op of ["provider.save", "tool.save", "member.save", "skill.save", "skill.import", "constructor", "__proto__", "toString", "content.pause", "nope"]) {

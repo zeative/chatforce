@@ -1,6 +1,6 @@
 # Design
 
-How Chatforce HQ looks and why. `PRODUCT.md` holds who it is for and the owner's binding decisions; this file is
+How Chatforce looks and why. `PRODUCT.md` holds who it is for and the owner's binding decisions; this file is
 the visual system that follows from them. The source of truth for every value is `public/app.css`.
 
 ## Direction
@@ -34,7 +34,7 @@ long reading sessions stay comfortable.
 
 ## Texture
 
-Two quiet materials give HQ its own feel without moving away from Discord's greys:
+Two quiet materials give Chatforce its own feel without moving away from Discord's greys:
 
 - **Grain**: one 180px fractal-noise tile (`--grain`) on every surface (window, sidebar, channel, member list, user
   panel, popouts, menus, modals, login), blended with `overlay` in sRGB so each surface keeps its measured colour
@@ -96,10 +96,10 @@ header (40px), the channel and the member list (222px). The user panel floats ov
 - **Hover toolbar**: hovering a message (or focusing into it) floats a compact toolbar over its top right edge:
   Add Reaction, Reply, More (⋯), 28px buttons. It's one element moved between rows, so it never multiplies, and it
   stays put while its menu is open. Touch has no hover; a long press opens the menu instead.
-- **Message menu**: Discord's, minus what HQ has no use for (threads, reminders, apps, reports): four quick
+- **Message menu**: Discord's, minus what Chatforce has no use for (threads, reminders, apps, reports): four quick
   reactions on top (the most used first), Add Reaction › (an 8-column emoji grid beside the menu), then Reply,
   Forward; Copy Text, Pin Message, Mark Unread, Copy Message Link, Speak Message; and Copy Message ID last.
-- **Reactions**: the owner's, kept by HQ (`STATE_DIR/marks.json`), not sent to agents. They sit under the message as
+- **Reactions**: the owner's, kept by the server (`STATE_DIR/marks.json`), not sent to agents. They sit under the message as
   24px pills, emoji and count, tinted orange; clicking one takes it back, the smiley after them (on hover) adds one.
 - **Pins**: a pin in the header opens the conversation's pinned messages, newest first, each with Jump and ×.
   `#team-activity` lists the pins of every channel. Jump scrolls to the message and flashes it.
@@ -226,7 +226,7 @@ Open Peeps faces (Pablo Stanley, CC0) rendered by DiceBear in the browser. Nothi
   `#5b7cf0 #e0a526 #2f9e62 #d9534f #9b6ae0 #2aa6b8 #e07a3f #d1609c`. A custom look may use any color. The profile
   banner always matches the avatar background.
 - **Sizes**: 16, 20, 24, 32, 40, 64, 80 and 96px. Status dots sit bottom right with a ring in the surface color.
-- **Motion**: faces hold still. Nothing grows or lifts on hover anywhere in HQ; hover is a background or ring
+- **Motion**: faces hold still. Nothing grows or lifts on hover anywhere; hover is a background or ring
   change. A shuffled or reset look cross-fades in (0.32s, a short blur).
 - **Editing**: from any profile, click the avatar (a dark overlay with a pencil shows on hover) or the pencil on the
   banner. The editor has four tabs: Hair, Face (expression and facial hair), Extras (glasses and mask) and
@@ -266,7 +266,7 @@ Motion explains a change; it never decorates. One easing everywhere, `--ease` = 
 The Crescendo mark: a chat bubble whose three typing dots grow from left to right, a conversation turning into
 work. The source files and usage rules live in `assets/brand/` at the repository root.
 
-- In HQ it is a single `currentColor` path in the `cf-mark` sprite symbol, in orange: on the login card, and once in
+- On the web it is a single `currentColor` path in the `cf-mark` sprite symbol, in orange: on the login card, and once in
   the app, at the left of the title bar. Never a second copy on the same screen.
 - The favicon is the orange tile with the mark drawn larger (72% of the tile) so it still reads at 16px;
   `apple-touch-icon.png` is the full-bleed square version, which the OS rounds itself.

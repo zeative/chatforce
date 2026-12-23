@@ -1,12 +1,12 @@
 "use strict";
-// Two things that keep HQ current without anyone thinking about it: this page loads a new version of HQ by itself, and in
-// the desktop app (hq/desktop, which adds window.chatforceDesktop) the app's own updates get the same Update button.
-// Also here: the desktop app's section in Settings, which offers the app to whoever opens HQ in a browser.
+// Two things that keep Chatforce current without anyone thinking about it: this page loads a new version by itself, and
+// in the desktop app (hq/desktop, which adds window.chatforceDesktop) the app's own updates get the same Update button.
+// Also here: the desktop app's section in Settings, which offers the app to whoever is in a browser.
 const DESK = window.chatforceDesktop ?? null;
 const DESKTOP_FILES = "https://github.com/zeative/chatforce/releases/latest/download";
 const FRESH = { page: document.documentElement.dataset.build || null, hq: null, app: null, about: null, badge: 0, asked: false };
 
-// ---------- a new version of HQ ----------
+// ---------- a new version of the web app ----------
 // Every /api/state says which version of the page the server has now (loadState in app.js).
 function serverBuild(build) {
   askToNotify();
@@ -122,7 +122,7 @@ function desktopSection() {
         rows: [
           { kind: "button", id: "version", label: a ? `Version ${a.version}` : "Version", ...(FRESH.app ? { button: "Restart to update", run: updateNow } : { button: "Check for updates", run: checkDesktop }) },
           { kind: "toggle", id: "autostart", label: "Open at login", value: !!a?.autostart, local: true },
-          { kind: "button", id: "hq", label: a?.hq || location.host, button: "Change HQ", run: () => DESK.changeHq() },
+          { kind: "button", id: "hq", label: a?.hq || location.host, button: "Change server", run: () => DESK.changeHq() },
         ],
       },
     ];

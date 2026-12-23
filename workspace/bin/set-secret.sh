@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Store a secret (an API token, say) from a shell on the server. HQ's Settings, Secrets does the same in the browser.
+# Store a secret (an API token, say) from a shell on the server. Settings, Secrets does the same in the browser.
 # Usage: bin/set-secret.sh <NAME>        e.g. bin/set-secret.sh CONTEXT7_API_KEY
 # Saved in ~/.config/chatforce/secrets.env (mode 600). Agents get it on their next run;
 # the Manager after bin/restart-manager.sh.

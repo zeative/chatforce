@@ -25,18 +25,18 @@
 
 <form id="connect" class="card" novalidate hidden>
   <p class="brand"><svg class="mark" viewBox="6 7.5 88 88" aria-hidden="true"><path fill-rule="evenodd" d="M30 14H70C82.15 14 92 23.85 92 36V52C92 64.15 82.15 74 70 74H36.07Q24.9 84.75 13 89L17.86 70.35C11.92 66.41 8 59.66 8 52V36C8 23.85 17.85 14 30 14ZM58.5 44.5C58.5 50.3 63.2 55 69 55C74.8 55 79.5 50.3 79.5 44.5C79.5 38.7 74.8 34 69 34C63.2 34 58.5 38.7 58.5 44.5ZM37 47C37 51.42 40.58 55 45 55C49.42 55 53 51.42 53 47C53 42.58 49.42 39 45 39C40.58 39 37 42.58 37 47ZM20.5 49.5C20.5 52.54 22.96 55 26 55C29.04 55 31.5 52.54 31.5 49.5C31.5 46.46 29.04 44 26 44C22.96 44 20.5 46.46 20.5 49.5Z"/></svg>Chatforce</p>
-  <h1>Connect to your HQ</h1>
+  <h1>Connect to your server</h1>
   <label for="address">Address</label>
-  <input id="address" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="hq.example.com" aria-describedby="error">
+  <input id="address" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="chatforce.example.com" aria-describedby="error">
   <p class="error" id="error" role="alert"></p>
   <button type="submit" id="go">Connect</button>
-  <button type="button" class="plain" id="guide">Set up an HQ</button>
+  <button type="button" class="plain" id="guide">Set up a server</button>
 </form>
 
 <section id="away" class="card" hidden>
   <h1 id="away-title"></h1>
   <button type="button" id="retry">Try again</button>
-  <button type="button" class="plain" id="change">Change HQ</button>
+  <button type="button" class="plain" id="change">Change server</button>
 </section>
 
 <script src="start.js"></script>

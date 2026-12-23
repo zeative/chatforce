@@ -11,7 +11,7 @@ import { channels, people, scriptFor, workLogs, type Step } from '@/data';
 import { android } from '@/platform';
 import { C, F } from '@/theme';
 
-// A real HQ's work logs are named agent~file; the demo's are l1, l2…
+// A real server's work logs are named agent~file; the demo's are l1, l2…
 export default function WorkLogScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   return id?.includes('~') ? <LiveWorkLog id={id} /> : <DemoWorkLog />;

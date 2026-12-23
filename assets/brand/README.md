@@ -39,7 +39,7 @@ On light backgrounds keep the mark orange and set the wordmark in ink; orange is
 
 ## Type
 
-The wordmark is DM Sans (weight 720, optical size 40, tracking −2.2%), outlined in the files. HQ uses DM Sans for its
+The wordmark is DM Sans (weight 720, optical size 40, tracking −2.2%), outlined in the files. The app uses DM Sans for its
 interface too. DM Sans is licensed under the SIL Open Font License 1.1.
 
 ## Use

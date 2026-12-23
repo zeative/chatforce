@@ -1,4 +1,4 @@
-// What HQ offers to add: model providers, tools (MCP servers), team members and voice services. Plain data, no imports.
+// What there is to add: model providers, tools (MCP servers), team members and voice services. Plain data, no imports.
 //
 //   inputs          the form a person fills in
 //   env / server    what is saved: {{key}} is an input's value, ${NAME} a secret by its name (a secret input's key IS that name)
@@ -539,7 +539,7 @@ export const TOOLS = [
   },
 
   {
-    // https://code.claude.com/docs/en/mcp. HQ keeps the values of `headers` and `env` as secrets.
+    // https://code.claude.com/docs/en/mcp. The web app keeps the values of `headers` and `env` as secrets.
     id: "custom", name: "Custom", logo: "mcp", group: "Custom", keyUrl: null,
     inputs: [
       { key: "name", label: "Name", max: 40 },
@@ -739,7 +739,7 @@ export const ROLES = [
   },
 ];
 
-// Voice, for HQ itself: Speak Message and voice typing.
+// Voice, for the app itself: Speak Message and voice typing.
 export const SERVICES = [
   // https://elevenlabs.io/docs/api-reference/authentication
   { id: "elevenlabs", name: "ElevenLabs", logo: "elevenlabs", secret: "ELEVENLABS_API_KEY", keyUrl: "https://elevenlabs.io/app/developers/api-keys" },

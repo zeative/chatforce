@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Starts the agent container. Needs nothing from the outside: no Discord, no Claude sign-in, no .env. What is missing is
-# connected later in HQ's Settings.
+# connected later in Settings.
 set -euo pipefail
 
 WS="$HOME/workspace"
@@ -15,8 +15,8 @@ cp -R /opt/workspace/tools /opt/workspace/bin "$WS/"
 chmod +x "$WS/bin/"*.sh
 [ -f "$WS/.env" ] || cp "$WS/.env.example" "$WS/.env"
 
-# Discord from .env, for a setup without HQ. Only when it changed since the last start: what was connected or
-# disconnected in HQ after that stays.
+# Discord from .env, for a setup without the web app. Only when it changed since the last start: what was connected or
+# disconnected in Settings after that stays.
 token_file="$HOME/.claude/channels/discord/.env"
 seeded="$HOME/agents/.discord-seeded"
 if [ -n "${DISCORD_BOT_TOKEN:-}" ] && [ -n "${DISCORD_GUILD_ID:-}" ]; then
@@ -42,7 +42,7 @@ fi
 # Left over from before the container stopped.
 rm -f "$HOME/agents/manager.state" "$HOME/agents/.services/"*.json
 
-echo "[entrypoint] Chatforce is starting. Open HQ, or see the services: docker compose exec chatforce workspace/bin/services.sh ls"
+echo "[entrypoint] Chatforce is starting. Open it in your browser, or see the services: docker compose exec chatforce workspace/bin/services.sh ls"
 stop() {
   trap - TERM INT
   tmux kill-server 2>/dev/null || true
@@ -50,7 +50,7 @@ stop() {
   exit 0
 }
 trap stop TERM INT
-# Keep the services running. One that was stopped in HQ stays stopped.
+# Keep the services running. One that was stopped in Settings stays stopped.
 while true; do
   "$WS/bin/services.sh" up || true
   sleep 10 &

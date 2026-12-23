@@ -1,13 +1,13 @@
 #!/usr/bin/env bun
-// webchat.mjs — the chat bridge between the HQ web app and the agents.
+// webchat.mjs — the chat bridge between the web app and the agents.
 //
-// The HQ app has no access to the agents. It only drops messages into an outbox, ~/hq-outbox/<anything>.json:
+// The web app has no access to the agents. It only drops messages into an outbox, ~/hq-outbox/<anything>.json:
 //   { chatId, to, text, files?, at }                       a direct message to one agent
 //   { type: "channel", project, to?, text, files?, at }    a message in a channel: a project's (project = its slug) or
 //                                                          #team-activity (project = null); to = the agents it @mentions
 //   { type: "commands", text, reply?, files?, at }         a message to the Manager in #commands (see commands.mjs)
 // files = [{ file, name }], already waiting in ~/hq-outbox/att/. (~/hq-outbox/settings/ belongs to settings.mjs.)
-// This bridge validates each message, records it where HQ reads it, and answers it:
+// This bridge validates each message, records it where the web app reads it, and answers it:
 //   - a direct message goes to ~/agents/<to>/chat/<chatId>.jsonl
 //   - a channel message goes to ~/agents/_channel.jsonl (see channelPost in lib.mjs); it is for the agents it
 //     mentions, or for the team lead when it mentions no one
@@ -251,7 +251,7 @@ async function fastReply({ key, text, history, where, more, id, put, place }) {
   return { text: shown, escalate: full.includes(MARK) || !ok, ok };
 }
 
-// Who a channel message is for: the agents HQ says it mentions, else any @key in the text, else the team lead.
+// Who a channel message is for: the agents the web app says it mentions, else any @key in the text, else the team lead.
 function recipients(m, text) {
   const members = team();
   const isAgent = (k) => typeof k === "string" && members[k]?.agent === true;
@@ -274,7 +274,7 @@ function handleDM(m, text, project) {
   const owner = config().owner.title;
   const place = { chat: { key: to, id: chatId } };
   // Not awaited: other messages are served while the model answers.
-  fastReply({ key: to, text: forFast(text, files), history, where: "in a direct message in HQ, the team's web app", id: chatId, put: (e) => record(to, chatId, e), place })
+  fastReply({ key: to, text: forFast(text, files), history, where: "in a direct message in the team's web app", id: chatId, put: (e) => record(to, chatId, e), place })
     .catch((e) => ({ text: "", escalate: true, ok: false, err: e.message }))
     .then((r) => {
       log("FAST", to, chatId, `${Date.now() - t0}ms`, r.ok ? "ok" : `failed ${r.err ?? ""}`, r.escalate || files.length ? "→ agent" : "answered");
@@ -283,12 +283,12 @@ function handleDM(m, text, project) {
       enqueue({
         target: to,
         kind: "owner",
-        from: `${owner} (HQ chat)`,
+        from: `${owner} (web chat)`,
         edge: false, // the conversation is already in the DM; the team feed doesn't need a copy
         project,
         hq: place,
         content:
-          `Direct message from ${owner} in HQ (chatId ${chatId}):\n"${text}"${forAgent(files)}\n\n` +
+          `Direct message from ${owner} in the web app (chatId ${chatId}):\n"${text}"${forAgent(files)}\n\n` +
           (r.text
             ? `A quick reply was already shown: "${r.text}". Don't repeat that greeting or confirmation; do the work, then send the result with:\n`
             : "They are waiting for an answer in the chat. Reply briefly with:\n") +
@@ -313,7 +313,7 @@ function handleChannel(m, text, active) {
   const owner = config().owner.title;
   const id = `ch-${project ?? "team"}-${Date.now().toString(36)}`;
   // The first agent it is for answers quickly; when there is work, every agent it is for is woken.
-  fastReply({ key: to[0], text: forFast(text, files), history, where: `in the ${where} channel of HQ, the team's web app`, id, put: (e) => channelPost({ project, ...e }), place: { project } })
+  fastReply({ key: to[0], text: forFast(text, files), history, where: `in the ${where} channel of the team's web app`, id, put: (e) => channelPost({ project, ...e }), place: { project } })
     .catch((e) => ({ text: "", escalate: true, ok: false, err: e.message }))
     .then((r) => {
       log("FAST", to[0], where, `${Date.now() - t0}ms`, r.ok ? "ok" : `failed ${r.err ?? ""}`, r.escalate || files.length ? `→ ${to.join(",")}` : "answered");
@@ -323,12 +323,12 @@ function handleChannel(m, text, active) {
         enqueue({
           target,
           kind: "owner",
-          from: `${owner} (HQ ${where})`,
+          from: `${owner} (web ${where})`,
           edge: false, // the message is already in the channel
           project: project ?? undefined,
           hq: { project },
           content:
-            `Message from ${owner} in the ${where} channel on HQ${others.length ? ` (also for ${others.map((k) => `@${k}`).join(", ")})` : ""}:\n"${text}"${forAgent(files)}\n\n` +
+            `Message from ${owner} in the ${where} channel of the web app${others.length ? ` (also for ${others.map((k) => `@${k}`).join(", ")})` : ""}:\n"${text}"${forAgent(files)}\n\n` +
             (r.text && target === to[0]
               ? `A quick reply was already shown: "${r.text}". Don't repeat that greeting or confirmation; do the work, then post the result with:\n`
               : "They are waiting for an answer in the channel. Reply there with:\n") +

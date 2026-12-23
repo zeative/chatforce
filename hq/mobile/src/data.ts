@@ -1,7 +1,7 @@
 // Demo data. A made-up company: no real names, servers or keys. The same story the iOS board tells.
 import type { IconName } from '@/icons';
 
-// Ids are a member's key and a channel's slug: the demo's are fixed, a real HQ brings its own.
+// Ids are a member's key and a channel's slug: the demo's are fixed, a real server brings its own.
 export type PersonId = string;
 export type ChannelId = string;
 
@@ -12,7 +12,7 @@ export type Person = {
   role: string;
   about: string;
   color: string;
-  // A bundled SVG (the demo) or SVG markup drawn on the phone (a real HQ).
+  // A bundled SVG (the demo) or SVG markup drawn on the phone (a real server).
   avatar: number | string;
   owner?: boolean;
   parent?: PersonId;
@@ -275,7 +275,7 @@ export const hairStyles: number[] = [require('@/assets/avatars/hair-1.svg'), req
 export const server = 'chat.kitelabs.example';
 export const company = 'Kite Labs';
 
-// Everything a screen needs to know about the company, from the demo or from a real HQ.
+// Everything a screen needs to know about the company, from the demo or from a real server.
 export type World = {
   live: boolean;
   company: string;
@@ -297,7 +297,7 @@ export type World = {
   links: { from: PersonId; to: PersonId; n: number }[];
   // Messages still waiting for the chat bridge to pick them up.
   bridge: { ok: boolean; pending?: number; reason?: string | null } | null;
-  // Settings → Voice on HQ: who makes the sound for Speak Message ("device" is the phone's own voice).
+  // Settings → Voice on the server: who makes the sound for Speak Message ("device" is the phone's own voice).
   voice: { speak: string; dictation: string };
 };
 

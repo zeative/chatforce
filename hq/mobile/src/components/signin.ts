@@ -8,7 +8,7 @@ import { land } from '@/land';
 import { useActions } from '@/store';
 
 // Where the address field starts: the last server you used, or one set for this build in .env.local (never committed).
-const PRESET = process.env.EXPO_PUBLIC_HQ_URL ?? '';
+const PRESET = process.env.EXPO_PUBLIC_SERVER_URL ?? '';
 
 export type Failure = { at: 'address' | 'secret'; text: string; setup?: string };
 export const failure = (e: unknown): Failure => ({ at: e instanceof BadAddress || e instanceof NeedsSetup ? 'address' : 'secret', text: e instanceof Error ? e.message : String(e), setup: e instanceof NeedsSetup ? e.base : undefined });
@@ -59,7 +59,7 @@ export function useSignIn() {
         return null;
       }
       if (!server.trim()) {
-        setError({ at: 'address', text: 'Type the address you open HQ at.' });
+        setError({ at: 'address', text: 'Type the address you open Chatforce at.' });
         return 'address';
       }
       if (!secret) {

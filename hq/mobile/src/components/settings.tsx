@@ -1,7 +1,8 @@
-// Draws HQ's settings sections (see hq/settings.ts). On iOS they look the way Discord's phone settings do: a small heading
-// over a rounded card, white icons, and lines that start under the text. On Android they are Material's segmented rows.
-// Either way a row has one shape, its name on the left and its value, switch or button on the right, and no explanations;
-// anything that needs choosing or typing opens its own page (app/settings/{edit,form,choose,catalog}.tsx).
+// Draws the server's settings sections (see hq/settings.ts). On iOS they look the way Discord's phone settings do: a
+// small heading over a rounded card, white icons, and lines that start under the text. On Android they are Material's
+// segmented rows. Either way a row has one shape, its name on the left and its value, switch or button on the right,
+// and no explanations; anything that needs choosing or typing opens its own page
+// (app/settings/{edit,form,choose,catalog}.tsx).
 import * as Clipboard from 'expo-clipboard';
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
@@ -47,7 +48,7 @@ export async function runAction(a: Action, rowId: string, speak: string, { pop =
   if (a.catalog) return router.push({ pathname: '/settings/catalog', params: { name: a.catalog } });
   if (a.to) return goTo(a.to);
   if (a.inputs?.length) return openForm({ action: a, rowId, pop, about, more });
-  // Nothing is deleted or removed without asking, also when HQ forgot to say so.
+  // Nothing is deleted or removed without asking, also when the server forgot to say so.
   const ask = a.confirm || (a.danger ? `${[a.label || a.button || 'Continue', about].filter(Boolean).join(' ')}?` : null);
   if (ask && !(await confirm({ title: ask, ok: a.danger ? a.label || 'OK' : 'Continue', danger: a.danger }))) return;
   leave?.();

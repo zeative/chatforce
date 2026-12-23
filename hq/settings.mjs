@@ -3,16 +3,16 @@
 // each, so both always show the same settings.
 //
 // Two kinds of change:
-//   HQ's own settings (company name, voice engines, password, signed-in devices) are saved right here in STATE_DIR.
-//   The agents' settings (providers, models, tools, skills, the team, connections, run limits, services) are written as a
-//   request into OUTBOX_DIR/settings/, where the agent server picks them up, checks them against its own allowlist and
-//   applies them. It answers in DATA_DIR/agents/_settings.json (the "snapshot"), a summary without any secret value, which
-//   also says what this server can do: `can` lists features, `ops` the changes it accepts. HQ forwards only those. An
-//   older snapshot (v1) has neither, and gets the fixed list below.
-// What there is to add (providers, tools, roles, voice services) is data in catalog.mjs; HQ turns the filled-in form into
-// the exact change, so a client never builds one.
-// Secret values are never read into a page: HQ lists secret names only. The one exception is server-side: Speak and
-// voice typing use a voice service's key to call that service, and the key never leaves this process.
+//   The web app's own settings (company name, voice engines, password, signed-in devices) are saved right here in
+//   STATE_DIR. The agents' settings (providers, models, tools, skills, the team, connections, run limits, services) are
+//   written as a request into OUTBOX_DIR/settings/, where the agent server picks them up, checks them against its own
+//   allowlist and applies them. It answers in DATA_DIR/agents/_settings.json (the "snapshot"), a summary without any
+//   secret value, which also says what this server can do: `can` lists features, `ops` the changes it accepts. The web
+//   app forwards only those. An older snapshot (v1) has neither, and gets the fixed list below.
+// What there is to add (providers, tools, roles, voice services) is data in catalog.mjs; the web app turns the
+// filled-in form into the exact change, so a client never builds one.
+// Secret values are never read into a page: the web app lists secret names only. The one exception is server-side:
+// Speak and voice typing use a voice service's key to call that service, and the key never leaves this process.
 //
 // What a client draws, beyond { label, op, args, inputs, confirm, danger, to }:
 //   action.title, .submit, .link { label, href }     the form's title, its button, and "Get a key"
@@ -32,7 +32,7 @@ import { readText, readJson, parseLines, plainText, cut, clean, isObj, obj, obje
 
 const SECRET_NAME = /^[A-Z][A-Z0-9_]{1,63}$/;
 const ID = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
-// Claude subscription sign-ins belong to Claude Code itself (`claude auth login` in the container), never to HQ.
+// Claude subscription sign-ins belong to Claude Code itself (`claude auth login` in the container), never to the web app.
 const CLAUDE_LOGIN = /^CLAUDE(_CODE)?_?(OAUTH|SETUP)/;
 const CLAUDE_TOKEN = /^\s*sk-ant-o[ar]t/;
 const LOGIN_COMMAND = "docker compose exec chatforce claude auth login";
@@ -41,7 +41,7 @@ const MAX_SECRET = 16_384;
 const LANGUAGES = [["ar", "Arabic"], ["bn", "Bengali"], ["zh", "Chinese"], ["cs", "Czech"], ["da", "Danish"], ["nl", "Dutch"], ["en", "English"], ["tl", "Filipino"], ["fi", "Finnish"], ["fr", "French"], ["de", "German"], ["el", "Greek"], ["he", "Hebrew"], ["hi", "Hindi"], ["hu", "Hungarian"], ["id", "Indonesian"], ["it", "Italian"], ["ja", "Japanese"], ["ko", "Korean"], ["ms", "Malay"], ["no", "Norwegian"], ["fa", "Persian"], ["pl", "Polish"], ["pt", "Portuguese"], ["ro", "Romanian"], ["ru", "Russian"], ["es", "Spanish"], ["sv", "Swedish"], ["ta", "Tamil"], ["th", "Thai"], ["tr", "Turkish"], ["uk", "Ukrainian"], ["ur", "Urdu"], ["vi", "Vietnamese"]];
 // What the agent server accepted before it listed its own ops.
 const V1_OPS = ["secret.set", "secret.delete", "account.use", "account.order", "account.label", "model.member", "model.project", "runtime.set", "runs.pause", "runs.resume", "content.pause", "content.resume", "voice.set", "service.restart", "service.stop", "service.start", "manager.restart", "servers.check"];
-// Ops HQ builds from a form. A client asks for provider.add, never for provider.save.
+// Ops the web app builds from a form. A client asks for provider.add, never for provider.save.
 const BUILT = new Set(["provider.save", "tool.save", "member.save", "skill.save", "skill.import"]);
 
 export { clean };
@@ -295,7 +295,7 @@ export function settingsModule(ctx) {
 
   // ---------- workspaces: named groups of projects ----------
   // The first one ("main") is the company itself and holds every project that isn't filed elsewhere, so a new project
-  // always has a home. The agents don't know about workspaces; only HQ and the phone app show them.
+  // always has a home. The agents don't know about workspaces; only the web app and the phone app show them.
   const SPACE_COLORS = ["#5b9cf5", "#2fc46b", "#f25ca2", "#9b7bf7", "#f0b232", "#2bb8c4", "#e5534b"];
   function spaces() {
     const w = read(SPACES, {}) || {};
@@ -510,7 +510,8 @@ export function settingsModule(ctx) {
     const x = own(team(), m.key) ?? {};
     return memberForm(s, { ...x, key: m.key, name: m.name, emoji: m.emoji, role: String(x.role ?? ""), instructions: String(x.instructions ?? "") }, "Edit");
   }
-  // A skill written or imported in HQ, read back from its SKILL.md. Never through a link that leaves the agents' home.
+  // A skill written or imported in the web app, read back from its SKILL.md. Never through a link that leaves the
+  // agents' home.
   function readSkill(id) {
     for (const dir of SKILL_DIRS) {
       const f = join(dir, id, "SKILL.md");
@@ -599,7 +600,7 @@ export function settingsModule(ctx) {
     const m = meta();
     return [
       {
-        title: "Your HQ",
+        title: "Your company",
         rows: [
           { kind: "text", id: "company", label: "Company name", value: h.company ?? "", placeholder: m.company, op: "hq.set", args: { field: "company" }, max: 40 },
           { kind: "text", id: "owner", label: "Your name", value: h.owner ?? "", placeholder: m.owner, op: "hq.set", args: { field: "owner" }, max: 40 },
@@ -1039,7 +1040,7 @@ export function settingsModule(ctx) {
     if (s.can.has("discord") && may(s, "discord.connect")) {
       const d = s.discord ?? { state: "off" };
       const form = (label) => ({ label, title: "Connect Discord", submit: "Connect", op: "discord.connect", args: {}, inputs: DISCORD_INPUTS, link: { label: "Create a bot", href: "https://discord.com/developers/applications" } });
-      const off = may(s, "discord.disconnect") ? danger("Disconnect", "discord.disconnect", {}, "Disconnect Discord? HQ keeps working on its own.") : null;
+      const off = may(s, "discord.disconnect") ? danger("Disconnect", "discord.disconnect", {}, "Disconnect Discord? Chatforce keeps working without it.") : null;
       const at = { on: { detail: d.bot ? `Connected as ${d.bot}` : "Connected", status: "ok", actions: [form("Replace token"), off] }, connecting: { detail: "Connecting…", status: "warn", actions: [off] }, error: { detail: String(d.error || "Can't connect"), status: "bad", actions: [form("Reconnect"), off] }, off: { detail: "Not connected", status: "off", actions: [form("Connect")] } };
       const now = own(at, d.state) ?? at.off;
       rows.push({ kind: "item", id: "discord", logo: "discord", label: d.state === "on" && d.server ? String(d.server) : "Discord", ...now, actions: now.actions.filter(Boolean), agents: true });
@@ -1097,7 +1098,7 @@ export function settingsModule(ctx) {
         });
     }
     cards.push({
-      title: "HQ",
+      title: "Web server",
       rows: [
         { kind: "info", label: "Chat bridge", value: b.ok ? "Connected" : b.reason === "outbox" ? "Can't write to the outbox" : "Not answering", tone: b.ok ? "ok" : "bad" },
         { kind: "info", label: "Running since", value: `${since(STARTED)}` },
@@ -1221,7 +1222,7 @@ export function settingsModule(ctx) {
       {
         title: m.brand,
         rows: [
-          { kind: "info", label: "HQ server", value: `Bun ${Bun.version}`, mono: true },
+          { kind: "info", label: "Web server", value: `Bun ${Bun.version}`, mono: true },
           { kind: "info", label: "Deployed", value: `${since(STARTED)} ago` },
           { kind: "client", label: "This app" },
         ],
@@ -1255,10 +1256,10 @@ export function settingsModule(ctx) {
   }
 
   // ---------- cards the agent server adds to a section ----------
-  // Same format as HQ's own, but they come from a file the agents can write, so only what can't be turned against the owner
-  // gets through: changes HQ itself knows and the server accepts (never one of HQ's own, like the password), http links and
-  // logo names, not paths. No command to run on the owner's computer, and no form that asks for a key or a password: what is
-  // typed there would end up where the agents can read it.
+  // Same format as the web app's own, but they come from a file the agents can write, so only what can't be turned
+  // against the owner gets through: changes the web app itself knows and the agent server accepts (never one of its
+  // own, like the password), http links and logo names, not paths. No command to run on the owner's computer, and no
+  // form that asks for a key or a password: what is typed there would end up where the agents can read it.
   const CARD_KINDS = new Set(["info", "text", "select", "number", "toggle", "button", "link", "item", "order", "voice", "meter"]);
   const CARD_INPUTS = new Set(["text", "multiline", "select", "toggle", "people", "pairs", "list", "emoji"]);
   const TAKES_KEY = new Set(["secret.set", "discord.connect", "github.connect"]);
@@ -1359,8 +1360,8 @@ export function settingsModule(ctx) {
     h.setup = { ...(h.setup || {}), ...change(h.setup || {}) };
     saveHq(h);
   }
-  // The company's and owner's names are HQ's to show and the agents' to know: a change made here is passed on as soon as
-  // there is an agent server that takes it (the first one is typed before it is even up).
+  // The company's and owner's names are the web app's to show and the agents' to know: a change made here is passed on
+  // as soon as there is an agent server that takes it (the first one is typed before it is even up).
   function tellAgents(s) {
     if (!snapFresh(s) || !may(s, "company.set")) return;
     const h = hq();
@@ -1373,7 +1374,7 @@ export function settingsModule(ctx) {
     } catch {}
   }
 
-  // ---------- HQ's own settings ----------
+  // ---------- the web app's own settings ----------
   const ENGINES = ["device", "elevenlabs", "openai", "custom"];
   const HQ_FIELDS = {
     company: (v) => typeof v === "string" && v.length <= 40 && plainText(v) === v && !/[\r\n\t]/.test(v),
@@ -1568,8 +1569,8 @@ export function settingsModule(ctx) {
       "manager.restart": () => [op, {}],
     };
     const make = own(DO, op);
-    // One that HQ knows only by name (behind the agent server's own cards) goes through as it is. What the snapshot lists
-    // but HQ has never heard of doesn't: an agent can write anything there.
+    // One that the web app knows only by name (behind the agent server's own cards) goes through as it is. What the
+    // snapshot lists but the web app has never heard of doesn't: an agent can write anything there.
     if (!make && (!own(OPS, op) || BUILT.has(op))) refuse("Unknown setting.");
     const [to, args] = make ? make() : [op, a];
     if (!may(s, to)) refuse("Unknown setting.");
@@ -1813,7 +1814,7 @@ export function settingsModule(ctx) {
     const h = hq();
     return { speak: h.speak.engine || "device", dictation: h.dictation.engine || "device", lang: h.dictation.lang || "auto" };
   };
-  // For the rest of HQ: whether the agent server is there, and what a member's model is called.
+  // For the rest of the web app: whether the agent server is there, and what a member's model is called.
   // An older server (v1) never says it is down here: its owner may run the team without the settings service.
   const agent = () => {
     const s = snap();
@@ -1855,9 +1856,9 @@ export function settingsModule(ctx) {
 }
 
 // ---------- password and sessions, kept in STATE_DIR/auth.json ----------
-// The first password comes from HQ_PASSWORD, or from the setup screen when there is none. Once it's set there or changed
-// in Settings, a scrypt hash in auth.json takes over. Each sign-in is a session with an id, so a device can be listed and
-// signed out on its own. `secure(req)` says whether the session cookie may only travel over https.
+// The first password comes from CHATFORCE_PASSWORD, or from the setup screen when there is none. Once it's set there or
+// changed in Settings, a scrypt hash in auth.json takes over. Each sign-in is a session with an id, so a device can be
+// listed and signed out on its own. `secure(req)` says whether the session cookie may only travel over https.
 export const CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // nothing that reads as something else (0 O, 1 I L)
 const newCode = () => Array.from({ length: 8 }, () => CODE_CHARS[randomInt(CODE_CHARS.length)]).join("");
 const tidyCode = (c) => String(c ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 32);
@@ -2006,7 +2007,7 @@ export function authModule({ STATE, PASSWORD, SESSION_DAYS, secure, createHmac }
     return `hq_browser=${id}.${mark(id)}; HttpOnly;${secure(req) ? " Secure;" : ""} SameSite=Lax; Path=/api/login; Max-Age=${400 * 86400}`;
   }
 
-  // The first password, set in the browser with the code from HQ's log. New on every start, gone once it's used.
+  // The first password, set in the browser with the code from the log. New on every start, gone once it's used.
   let setupCode = enabled() ? null : newCode();
   // Codes that sign a phone in: single use, five minutes, only in memory. A new password drops them.
   const codes = new Map(); // code → expiry
@@ -2026,7 +2027,7 @@ export function authModule({ STATE, PASSWORD, SESSION_DAYS, secure, createHmac }
     setupCode: () => (enabled() ? null : setupCode),
     isSetupCode: (c) => !enabled() && !!setupCode && same(tidyCode(c), setupCode),
     firstPassword(next) {
-      if (enabled()) return "HQ already has a password.";
+      if (enabled()) return "This server already has a password.";
       const bad = store(next);
       if (!bad) setupCode = null;
       return bad;

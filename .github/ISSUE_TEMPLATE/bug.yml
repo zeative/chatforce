@@ -18,7 +18,7 @@ body:
       label: Where
       options:
         - Installing or upgrading
-        - HQ in the browser
+        - Web app
         - The phone app
         - The desktop app
         - Settings (providers, tools, skills, team)

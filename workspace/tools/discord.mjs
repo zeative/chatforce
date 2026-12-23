@@ -5,8 +5,8 @@
 // The bot token is read from ~/.claude/channels/discord/.env (the same file the official Discord plugin uses),
 // the server ID from workspace/.env (DISCORD_GUILD_ID). Channels can be given by ID or by name.
 //
-// Discord is optional. Without it, "say" and "read" work on HQ's channels instead, with the same arguments, so agents
-// and the other tools never have to know; the commands that arrange a server say that Discord is off.
+// Discord is optional. Without it, "say" and "read" work on the web app's channels instead, with the same arguments, so
+// agents and the other tools never have to know; the commands that arrange a server say that Discord is off.
 
 import { readFileSync, existsSync, writeFileSync, renameSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
@@ -235,9 +235,11 @@ async function cmdApply(pos, flags) {
 
   const chans = await getChannels();
   for (const cat of layout.categories ?? []) {
-    let catObj = chans.find((c) => c.type === 4 && norm(c.name) === norm(cat.name));
+    // `was`: names it had in older layouts, so a server set up with one of those doesn't get its channels twice.
+    const names = [cat.name, ...(cat.was ?? [])].map(norm);
+    let catObj = chans.find((c) => c.type === 4 && names.includes(norm(c.name)));
     const overwrites = cat.private ? await privateOverwrites() : undefined;
-    if (catObj) console.log(`= category "${cat.name}" exists`);
+    if (catObj) console.log(`= category "${catObj.name}" exists`);
     else {
       console.log(`${tag}+ category "${cat.name}"${cat.private ? " (private)" : ""}`);
       if (!dry) {
@@ -303,7 +305,7 @@ async function channelWebhook(channelId) {
 const projects = async () => (await import("./board.mjs")).listProjects();
 const attach = (paths, dir) => paths.map((p) => keepAttachment(p, dir) ?? die(`File ${p} can't be attached (missing, empty, or over 25 MB).`));
 
-// HQ shows each project's channel as well: what is said in a project's Discord channel is copied to its HQ channel.
+// The web app shows each project's channel as well: what is said in a project's Discord channel is copied to that one.
 async function mirrorToHq(key, channelId, content, paths) {
   try {
     const { listProjects } = await import("./board.mjs");
@@ -314,7 +316,7 @@ async function mirrorToHq(key, channelId, content, paths) {
   } catch {}
 }
 
-// Without Discord (or when Discord doesn't take the message): the same message, in HQ.
+// Without Discord (or when Discord doesn't take the message): the same message, in the web app.
 async function sayHq(key, channel, content, paths) {
   const all = await projects();
   const place = all.find((p) => p.channel === channel)?.slug ?? channel;
@@ -361,7 +363,7 @@ async function cmdSay(pos, flags, many) {
   try {
     ({ channelId, sent } = await sayOnDiscord(member, channel, content, flags, paths));
   } catch (e) {
-    // The message still reaches the owner and the team in HQ, and an agent isn't left retrying.
+    // The message still reaches the owner and the team in the web app, and an agent isn't left retrying.
     console.log(`OK: ${member.name} posted in ${await sayHq(key, channel, content, paths)} (Discord didn't take it: ${e.message})`);
     return wake(flags, { key, content, channel });
   }
@@ -407,7 +409,7 @@ async function sayOnDiscord(member, channel, content, flags, paths) {
   return { channelId, sent };
 }
 
-// The last messages of an HQ channel, for "read" without Discord.
+// The last messages of a channel in the web app, for "read" without Discord.
 async function readHq(channel, limit) {
   const at = hqPlace(channel, (await projects()).map((p) => p.slug));
   let list;
@@ -434,7 +436,7 @@ async function readHq(channel, limit) {
 // further lines of a message are indented: nothing in a message can look like a line of its own.
 const indent = (text) => String(text).replace(/\r?\n|[\u2028\u2029\u0085\u000b\u000c\r]/g, "\n    ");
 // Read messages, including webhook and bot posts (the official plugin drops those). The owner's are the ones from an
-// account the Manager is paired with, and what they wrote in HQ (known by its ID, never by its name).
+// account the Manager is paired with, and what they wrote in the web app (known by its ID, never by its name).
 async function cmdRead(pos, flags) {
   const [ref] = pos;
   if (!ref) die("Usage: read <channel> [--limit 20] [--after <msgId>]");
@@ -513,5 +515,5 @@ const commands = {
 // Agents may only speak and read; arranging the server is the Manager's job.
 if (process.env.CF_AGENT && !["say", "read", "members", "channel-id"].includes(cmd)) die(`Agent ${process.env.CF_AGENT} may not run "${cmd}".`);
 if (!commands[cmd]) die(`Unknown command "${cmd}".\n\n${USAGE}`);
-if (!TOKEN && !["say", "read", "members", "channel-id"].includes(cmd)) die("Discord is off. Connect it in HQ: Settings, Discord & GitHub.");
+if (!TOKEN && !["say", "read", "members", "channel-id"].includes(cmd)) die("Discord is off. Connect it in Chatforce: Settings, Discord & GitHub.");
 commands[cmd]().catch((e) => die(`FAILED: ${e.message}`));

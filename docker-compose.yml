@@ -1,16 +1,18 @@
-# Chatforce: the agent team and the HQ web app.
+# Chatforce: the agent team and the web app.
 #
 #   docker compose up -d --build
 #
-# Nothing has to be filled in first. HQ opens on http://localhost:3000 and asks for the setup code from its log
-# (docker compose logs hq); the rest is connected in its Settings. See .env.example for what can be set here.
+# Nothing has to be filled in first. Chatforce opens on http://localhost:3000 and asks for the setup code from its log
+# (docker compose logs web); the rest is connected in its Settings. See .env.example for what can be set here.
+#
+# The names in .env began with HQ_ once, and those still work.
 services:
   chatforce:
     build: .
     restart: unless-stopped
     init: true
     environment:
-      # Discord can be connected in HQ instead.
+      # Discord can be connected in Settings instead.
       - DISCORD_BOT_TOKEN=${DISCORD_BOT_TOKEN:-}
       - DISCORD_GUILD_ID=${DISCORD_GUILD_ID:-}
       # No permission prompts: the container is the sandbox (non-root, no Docker socket).
@@ -20,7 +22,7 @@ services:
     extra_hosts:
       # Lets a model server on this machine (Ollama, LM Studio) be added as http://host.docker.internal:<port>.
       - "host.docker.internal:host-gateway"
-    # Not on HQ's network: the two only share files, so an agent can't try passwords there.
+    # Not on the web app's network: the two only share files, so an agent can't try passwords there.
     networks: [agents]
     stop_grace_period: 30s
     deploy:
@@ -28,7 +30,7 @@ services:
         limits:
           memory: ${AGENT_MEMORY:-8G}
 
-  hq:
+  web:
     build: ./hq
     restart: unless-stopped
     init: true
@@ -37,15 +39,15 @@ services:
         # The outbox folder is part of the agents' volume, and mounting it fails until the agent container has made it.
         condition: service_healthy
     environment:
-      # Empty: HQ asks for the setup code from its log and lets you choose a password there.
-      - HQ_PASSWORD=${HQ_PASSWORD:-}
-      # HQ sees by itself whether a browser came over http or https and marks the sign-in cookie to match. Only for other
-      # clients on plain http that don't say (a script, say): 1.
-      - HQ_INSECURE_COOKIE=${HQ_INSECURE_COOKIE:-}
-      # 1 only when HQ can be reached through Cloudflare alone.
-      - HQ_TRUST_CLOUDFLARE=${HQ_TRUST_CLOUDFLARE:-}
+      # Empty: the first page asks for the setup code from the log and lets you choose a password.
+      - CHATFORCE_PASSWORD=${CHATFORCE_PASSWORD:-${HQ_PASSWORD:-}}
+      # The web app sees by itself whether a browser came over http or https and marks the sign-in cookie to match. Only
+      # for other clients on plain http that don't say (a script, say): 1.
+      - CHATFORCE_INSECURE_COOKIE=${CHATFORCE_INSECURE_COOKIE:-${HQ_INSECURE_COOKIE:-}}
+      # 1 only when Chatforce can be reached through Cloudflare alone.
+      - CHATFORCE_TRUST_CLOUDFLARE=${CHATFORCE_TRUST_CLOUDFLARE:-${HQ_TRUST_CLOUDFLARE:-}}
     volumes:
-      # HQ reads the agents' home read-only; the only thing it can write is the outbox.
+      # The web app reads the agents' home read-only; the only thing it can write is the outbox.
       - type: volume
         source: agent_home
         target: /data
@@ -55,11 +57,11 @@ services:
         target: /outbox
         volume:
           subpath: hq-outbox
-      # HQ's own state: the password, signed-in devices, avatars.
+      # The web app's own state: the password, signed-in devices, avatars.
       - hq_state:/state
     ports:
-      # Only this computer by default: whoever signs in to HQ can run code in the agent container (see SECURITY.md).
-      - "${HQ_BIND:-127.0.0.1}:${HQ_PORT:-3000}:3000"
+      # Only this computer by default: whoever signs in can run code in the agent container (see SECURITY.md).
+      - "${CHATFORCE_BIND:-${HQ_BIND:-127.0.0.1}}:${CHATFORCE_PORT:-${HQ_PORT:-3000}}:3000"
     mem_limit: 256m
 
 networks:

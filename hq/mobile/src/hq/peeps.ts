@@ -1,5 +1,5 @@
 // Open Peeps faces, drawn on the phone exactly as the web draws them: the same DiceBear version, the member's key as the
-// seed, and the look picked in HQ's avatar editor on top. Same input, byte-for-byte the same SVG.
+// seed, and the look picked in the server's avatar editor on top. Same input, byte-for-byte the same SVG.
 import { Avatar, Style } from '@dicebear/core/lite';
 import def from '@dicebear/styles/open-peeps.json';
 

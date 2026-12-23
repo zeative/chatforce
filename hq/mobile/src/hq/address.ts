@@ -1,11 +1,11 @@
-// What people type (or paste) where the app asks for their HQ, turned into addresses to try. No React Native in here, so
-// it can be tested on its own (scripts/check.mjs).
+// What people type (or paste) where the app asks for their server, turned into addresses to try. No React Native in
+// here, so it can be tested on its own (scripts/check.mjs).
 
 export type PairLink = { base: string; code: string };
 
-// "192.168.1.20", "10.0.0.4", "172.20.0.2", Tailscale's 100.64/10, "localhost", "nas", "nas.local", "hq.lan", "[fd00::1]":
-// places without a public certificate, where plain http is the normal way in. Anywhere else http would send the password
-// across the internet in the open, so there it isn't an option.
+// "192.168.1.20", "10.0.0.4", "172.20.0.2", Tailscale's 100.64/10, "localhost", "nas", "nas.local", "chat.lan",
+// "[fd00::1]": places without a public certificate, where plain http is the normal way in. Anywhere else http would
+// send the password across the internet in the open, so there it isn't an option.
 export function isLocal(host: string) {
   const h = host.toLowerCase().replace(/:\d+$/, '');
   const v6 = /^\[(.+)\]$/.exec(h)?.[1];
@@ -21,10 +21,10 @@ export function isLocal(host: string) {
 const BAD = "That doesn't look like a server address.";
 
 // The addresses worth trying, best first. Spaces, a missing https://, capitals, a trailing slash and a whole page address
-// ("https://hq.example.com/#/commands") are all fine.
+// ("https://chat.example.com/#/commands") are all fine.
 export function candidates(input: string): string[] {
   const s = input.trim().replace(/\s+/g, '').replace(/^<|>$/g, '');
-  if (!s) throw new Error('Type the address you open HQ at.');
+  if (!s) throw new Error('Type the address you open Chatforce at.');
   const m = /^(?:([a-z][a-z0-9+.-]*):\/\/)?(?:[^/@]*@)?(\[[0-9a-f:]+\]|[^/?#:[\]]+)(:\d{1,5})?(?:[/?#].*)?$/i.exec(s);
   if (!m) throw new Error(BAD);
   const scheme = m[1]?.toLowerCase();
@@ -42,7 +42,7 @@ export function candidates(input: string): string[] {
 
 export const hostOf = (base: string) => base.replace(/^https?:\/\//, '');
 
-// chatforce://pair?u=https://hq.example.com&c=ABCD2345, from a QR code, a link or the clipboard.
+// chatforce://pair?u=https://chat.example.com&c=ABCD2345, from a QR code, a link or the clipboard.
 export function parsePair(text: string): PairLink | null {
   const m = /^chatforce:(?:\/\/)?\/?pair\/?\?(.+)$/i.exec(text.trim());
   if (!m) return null;
@@ -69,5 +69,5 @@ export const tidyCode = (c: string) => {
   const s = c.toUpperCase().replace(/[^A-Z0-9]/g, '');
   return s.length >= 4 && s.length <= 32 ? s : '';
 };
-// Eight letters and digits, however they were grouped: the shape of HQ's codes.
+// Eight letters and digits, however they were grouped: the shape of the server's codes.
 export const looksLikeCode = (s: string) => /^[A-Za-z0-9]{4}[ -]?[A-Za-z0-9]{4}$/.test(s.trim());

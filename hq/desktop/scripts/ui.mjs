@@ -1,4 +1,4 @@
-// The start page uses HQ's font. Copied when the app is built, so the file is in the repository once.
+// The start page uses the web app's font. Copied when the app is built, so the file is in the repository once.
 import { copyFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 

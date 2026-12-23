@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Keeps the Manager (Claude Code with the Discord channel plugin) alive: when it exits or crashes, it starts again.
 # Runs inside the tmux session "claude" (it needs a terminal), and only while Discord is connected; without Discord,
-# #commands in HQ answers by itself (tools/commands.mjs). Discord channels in Claude Code need a Claude sign-in, so it
-# waits for one; no restart is needed after `claude auth login`.
+# #commands on the web answers by itself (tools/commands.mjs). Discord channels in Claude Code need a Claude sign-in, so
+# it waits for one; no restart is needed after `claude auth login`.
 export PATH="$HOME/.local/bin:$HOME/.bun/bin:/usr/local/bin:/usr/bin:/bin"
 cd "$HOME/workspace" || exit 1
 mkdir -p "$HOME/agents" "$HOME/projects"

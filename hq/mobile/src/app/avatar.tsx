@@ -103,7 +103,7 @@ const st = StyleSheet.create({
   on: { borderColor: C.accent },
 });
 
-// On a real HQ the face is the one the web draws, and saving changes it there too. Hair and background here;
+// On a real server the face is the one the web draws, and saving changes it there too. Hair and background here;
 // the web's editor has every part.
 const SHOWN = 24;
 function LiveEditor() {

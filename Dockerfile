@@ -37,11 +37,11 @@ COPY --chown=agent:agent workspace/ /opt/workspace/
 COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 
 USER agent
-# HQ mounts this folder of the volume by itself, so it has to exist before HQ starts. A new volume begins with it;
-# the entrypoint makes it in an older one.
+# The web app mounts this folder of the volume by itself, so it has to exist before that starts. A new volume begins
+# with it; the entrypoint makes it in an older one.
 RUN mkdir -p /home/agent/hq-outbox/settings /home/agent/hq-outbox/att
 WORKDIR /home/agent
-# Healthy = HQ can start: the outbox is there and the services are up.
+# Healthy = the web app can start: the outbox is there and the services are up.
 HEALTHCHECK --interval=30s --start-period=60s --start-interval=1s --timeout=5s \
   CMD test -d "$HOME/hq-outbox/settings" && tmux has-session -t =svc-settings
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

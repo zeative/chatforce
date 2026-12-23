@@ -1,4 +1,4 @@
-// The app's state: the demo company, or a real Chatforce HQ the owner signed in to.
+// The app's state: the demo company, or a real server the owner signed in to.
 //
 // One store outside React, read with selectors, so a poll that changes one agent's step redraws that agent and not
 // every screen. Live data comes the way the web gets it: /api/state for the team, and the open conversation asked
@@ -53,7 +53,7 @@ type State = {
   offline: boolean;
   // Why the sign-in screen is showing, when it wasn't the owner's choice.
   notice: string | null;
-  // What each conversation's HQ answer says beyond its messages.
+  // What the server's answer about a conversation says beyond its messages.
   extra: Record<string, { canChat?: boolean; working?: boolean; manager?: CmdData['manager']; sync?: CmdData['sync']; bridge?: World['bridge'] }>;
 };
 
@@ -78,7 +78,7 @@ const initial: State = {
   extra: {},
 };
 
-// A real HQ before its first answer: nobody, nothing, never the demo's made-up company.
+// A real server before its first answer: nobody, nothing, never the demo's made-up company.
 function blank(): World {
   const server = hq.hostOf(hq.current()?.base ?? '');
   return {
@@ -167,7 +167,7 @@ function derive(thread: string) {
     else list = feedMsgs(data as FeedItem[], thread, c);
   }
 
-  // The owner's own messages stay until HQ has them.
+  // The owner's own messages stay until the server has them.
   const mine = pending.get(thread) ?? [];
   if (mine.length) {
     const arrived = (p: Msg) => list.some((m) => m.author === 'owner' && m.text.trim() === p.text.trim() && ms(m.at) >= ms(p.at) - 120_000);
@@ -236,8 +236,8 @@ async function pull(thread: string) {
 }
 
 const loops = new Map<string, ReturnType<typeof setTimeout> | null>();
-// Asks about an open conversation again and again. A screen can be open before HQ is (a cold start from a link), so this
-// also runs for every open one once the app is signed in.
+// Asks about an open conversation again and again. A screen can be open before the server is (a cold start from a
+// link), so this also runs for every open one once the app is signed in.
 function follow(thread: string) {
   if (S.mode !== 'live' || !watching.get(thread) || loops.has(thread)) return;
   loops.set(thread, null);
@@ -352,7 +352,7 @@ export function failed(e: unknown) {
   if (!S.offline) set({ offline: true });
 }
 
-// Nothing of one HQ stays behind for the next.
+// Nothing of one server stays behind for the next.
 function forget() {
   if (stateTimer) clearTimeout(stateTimer);
   raw.clear();
@@ -460,7 +460,7 @@ const actions = {
   },
   react(thread: string, id: string, emoji: string) {
     if (S.mode === 'live') {
-      // Shown at once; HQ's answer confirms it.
+      // Shown at once; the server's answer confirms it.
       if (S.st) {
         const list = S.st.marks.react[id] ?? [];
         const next = list.includes(emoji) ? list.filter((e) => e !== emoji) : [...list, emoji];
@@ -539,7 +539,7 @@ const actions = {
       failed(e);
     }
   },
-  // Asks HQ again right now, for a list that was pulled down.
+  // Asks the server again right now, for a list that was pulled down.
   async refresh() {
     if (S.mode !== 'live') return;
     hq.forget('/api/state');
@@ -550,7 +550,7 @@ const actions = {
     savePrefs({ ws: id });
     set((s) => ({ world: seenFrom(s.world, id) }));
   },
-  // Makes a workspace (no id) or changes one, then opens it. Throws with HQ's reason when it's refused.
+  // Makes a workspace (no id) or changes one, then opens it. Throws with the server's reason when it's refused.
   async saveWorkspace(w: { id?: string; name: string; projects?: string[] }) {
     const { id } = await hq.post<{ ok: boolean; id: string }>('/api/settings', { op: 'workspace.save', args: w });
     savePrefs({ ws: id });
@@ -563,7 +563,7 @@ const actions = {
     hq.forget('/api/state');
     await pullState();
   },
-  // Your face as HQ keeps it, for the web and the app alike.
+  // Your face as the server keeps it, for the web and the app alike.
   async saveLook(look: Look | null) {
     if (S.mode === 'demo') return changeDemo((w) => ({ ...w, people: { ...w.people, owner: { ...w.people.owner, avatar: peep('owner', look), color: hueOf('owner', look) } } }));
     try {
@@ -576,12 +576,12 @@ const actions = {
       tell('Not saved', e instanceof Error ? e.message : String(e));
     }
   },
-  // With the password, or a code from HQ's Connect a phone page in its place.
+  // With the password, or a code from the server's Connect a phone page in its place.
   async signIn(server: string, secret: string) {
     await hq.signIn(server, secret);
     await arrive();
   },
-  // With the link behind HQ's QR code.
+  // With the link behind the server's QR code.
   async pair(base: string, code: string) {
     await hq.claim(base, code);
     await arrive();
@@ -612,7 +612,7 @@ async function boot() {
   const settings = prefs.settings ?? initial.settings;
   const session = await hq.restore();
   if (session && prefs.mode === 'live') {
-    // Still 'loading' (the opening stays up) until HQ answers, so the demo never shows through.
+    // Still 'loading' (the opening stays up) until the server answers, so the demo never shows through.
     set({ world: blank(), settings, messages: {}, pins: {}, read: new Set(prefs.read ?? []), unreadThreads: new Set() });
     try {
       // A server that never answers counts as one that can't be reached: Android's network library waits forever.

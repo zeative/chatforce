@@ -1,4 +1,4 @@
-// What reaches a file that HQ shows: no secret value, however it is written, and whatever pieces it comes in.
+// What reaches a file that the web app shows: no secret value, however it is written, and whatever pieces it comes in.
 import { test, expect, beforeEach, afterEach } from "bun:test";
 import { tempHome, manager } from "./helpers.mjs";
 

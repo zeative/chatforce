@@ -13,13 +13,13 @@ export const WORKSPACE = process.env.CF_WORKSPACE || join(TOOLS, "..");
 export const AGENTS = join(HOME, "agents"); // per-agent folders, queue, state, live run logs
 export const PROJECTS = join(HOME, "projects"); // one git repo per project
 export const SECRETS = join(HOME, ".config", "chatforce", "secrets.env");
-export const OUTBOX = process.env.CF_OUTBOX || join(HOME, "hq-outbox"); // messages written by the HQ web app
-export const CHANNEL_LOG = join(AGENTS, "_channel.jsonl"); // channel messages, read by the HQ web app
-export const HQ_FILES = join(AGENTS, "_hq-files"); // files attached to channel messages and DMs, served by HQ
-export const COMMAND_FILES = join(AGENTS, "_commands-files"); // files in #commands, served by HQ
+export const OUTBOX = process.env.CF_OUTBOX || join(HOME, "hq-outbox"); // messages written by the web app
+export const CHANNEL_LOG = join(AGENTS, "_channel.jsonl"); // channel messages, read by the web app
+export const HQ_FILES = join(AGENTS, "_hq-files"); // files attached to channel messages and DMs, served by the web app
+export const COMMAND_FILES = join(AGENTS, "_commands-files"); // files in #commands, served by the web app
 export const COMMAND_INBOX = join(AGENTS, "_commands-inbox"); // what an agent posts in #commands, taken by the bridge
-export const RUNTIME = join(AGENTS, "runtime.json"); // limits and models changed in HQ, over config.json
-export const GITHUB = join(AGENTS, "_github.json"); // exists while the team's GitHub account was connected in HQ
+export const RUNTIME = join(AGENTS, "runtime.json"); // limits and models changed in the web app, over config.json
+export const GITHUB = join(AGENTS, "_github.json"); // exists while the team's GitHub account was connected in the web app
 export const PATHS = `${HOME}/.local/bin:${HOME}/.bun/bin:/usr/local/bin:/usr/bin:/bin`;
 export const CLAUDE = Bun.which("claude", { PATH: `${process.env.PATH}:${PATHS}` }) ?? "claude";
 
@@ -60,8 +60,9 @@ const DEFAULTS = {
   },
 };
 
-// workspace/config.json, merged over the defaults one level deep. With `runtime`, what was changed in HQ's Settings
-// (~/agents/runtime.json) goes on top; it is read on every call, so a change applies to the next run without a restart.
+// workspace/config.json, merged over the defaults one level deep. With `runtime`, what was changed in the web app's
+// Settings (~/agents/runtime.json) goes on top; it is read on every call, so a change applies to the next run without a
+// restart.
 export function config({ runtime = true } = {}) {
   const c = readJson(join(WORKSPACE, "config.json"), {});
   const out = { ...DEFAULTS, ...c };
@@ -86,7 +87,7 @@ export function config({ runtime = true } = {}) {
 export const team = () => readJson(join(WORKSPACE, "team.json"), {});
 export const nameOf = (key) => (key === "owner" ? config().owner.title : (team()[key]?.name ?? key));
 
-// Providers, tools and secrets as HQ's Settings saved them (see manage.mjs).
+// Providers, tools and secrets as the web app's Settings saved them (see manage.mjs).
 let managed;
 export const manager = () =>
   (managed ??= createManager({
@@ -128,7 +129,8 @@ export function usage(url) {
 
 // ---------- Discord (optional) ----------
 // The token lives in the official Discord plugin's own file, the server's ID in workspace/.env. Both are read on every
-// call, so connecting or disconnecting in HQ applies at once. null = Discord is off, and everything stays in HQ.
+// call, so connecting or disconnecting in the web app applies at once. null = Discord is off, and everything stays in
+// the web app.
 export const DISCORD_ENV = join(HOME, ".claude", "channels", "discord", ".env");
 export const WORKSPACE_ENV = join(WORKSPACE, ".env");
 function envValue(file, name) {
@@ -145,7 +147,7 @@ export function discord() {
   return token && guild ? { token, guild } : null;
 }
 
-// ---------- HQ channels ----------
+// ---------- the web app's channels ----------
 // One line per message in ~/agents/_channel.jsonl: { at, from, project, text, to?, files? }, where project is a project
 // slug or null for #team-activity and files is [{ file, name, size }]. A reply that streams in is several lines with one
 // stream id: { stream, delta } chunks, then { stream, text } with the whole text.
@@ -168,8 +170,8 @@ export function commandPost(entry) {
 }
 
 const norm = (s) => String(s).trim().toLowerCase().replace(/^#/, "").replace(/\s+/g, "-");
-// Where a message for a Discord channel goes while Discord is off: a project's channel is that project's in HQ; what the
-// owner should read (#commands, #reports, #alerts) is #commands; the rest (#system-log) is #team-activity.
+// Where a message for a Discord channel goes while Discord is off: a project's channel is that project's in the web
+// app; what the owner should read (#commands, #reports, #alerts) is #commands; the rest (#system-log) is #team-activity.
 export function hqPlace(channel, slugs) {
   const name = norm(channel);
   if (slugs.includes(name)) return { project: name };
@@ -186,13 +188,13 @@ export function sayInHq(from, channel, text, slugs, files = []) {
 }
 
 // ---------- files in messages ----------
-export const MAX_ATTACHMENT = 25 * 1024 * 1024; // the same limit as in HQ
+export const MAX_ATTACHMENT = 25 * 1024 * 1024; // the same limit as in the web app
 const KEEP_FILES = 600;
 const KEEP_BYTES = 3 * 1024 ** 3;
 const UPLOAD = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[a-z0-9]{1,8}$/;
 const extOf = (file) => extname(file).slice(1).toLowerCase();
 
-// How HQ shows a file, and how it is described to an agent.
+// How the web app shows a file, and how it is described to an agent.
 export function kindOf(ext, type = "") {
   if (/^(png|jpe?g|gif|webp)$/.test(ext) || /^image\/(png|jpeg|gif|webp)/.test(type)) return "image";
   if (/^(ogg|oga|opus|mp3|m4a|wav)$/.test(ext) || type.startsWith("audio/")) return "audio";
@@ -218,8 +220,8 @@ function prune(dir) {
       });
   } catch {}
 }
-// Move the owner's uploads out of the outbox (att/) to where HQ serves them: [{ file, name }] → [{ file, name, size, type }].
-// A file that isn't there or has another shape of name is skipped.
+// Move the owner's uploads out of the outbox (att/) to where the web app serves them: [{ file, name }] → [{ file, name,
+// size, type }]. A file that isn't there or has another shape of name is skipped.
 export function takeUploads(list, dir = HQ_FILES, onSkip = () => {}) {
   const out = [];
   for (const it of (Array.isArray(list) ? list : []).slice(0, 10)) {
@@ -234,7 +236,7 @@ export function takeUploads(list, dir = HQ_FILES, onSkip = () => {}) {
       if (!size || size > MAX_ATTACHMENT) throw new Error(`size ${size}`);
       mkdirSync(dir, { recursive: true });
       copyFileSync(src, join(dir, file));
-      chmodSync(join(dir, file), 0o644); // HQ reads it through its read-only mount
+      chmodSync(join(dir, file), 0o644); // the web app reads it through its read-only mount
       const ext = extOf(file);
       out.push({ file, name: cleanName(it?.name, ext), size, type: kindOf(ext) });
     } catch (e) {
@@ -251,7 +253,7 @@ export function takeUploads(list, dir = HQ_FILES, onSkip = () => {}) {
 export const filesNote = (files, dir = HQ_FILES) =>
   files.map((f) => `- ${f.name} (${f.type === "file" ? extOf(f.file) || "file" : f.type}, ${sizeText(f.size)}): ${join(dir, f.file)}`).join("\n");
 
-// Copy a file an agent attaches to where HQ can serve it. Returns { file, name, size, type }, or null.
+// Copy a file an agent attaches to where the web app can serve it. Returns { file, name, size, type }, or null.
 export function keepAttachment(path, dir = HQ_FILES) {
   try {
     const s = statSync(path);

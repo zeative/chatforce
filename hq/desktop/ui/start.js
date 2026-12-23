@@ -1,5 +1,5 @@
-// The start page: the mark while the app looks for an update and opens HQ, a form when there is no HQ yet, and a way on
-// when HQ can't be reached. Opening HQ replaces this page (src-tauri/src/lib.rs).
+// The start page: the mark while the app looks for an update and opens your server, a form when there is none yet, and
+// a way on when it can't be reached. Opening it replaces this page (src-tauri/src/lib.rs).
 const $ = (id) => document.getElementById(id);
 const call = (name, args) => window.__TAURI_INTERNALS__.invoke(name, args);
 const changing = location.search === "?change";
@@ -11,7 +11,7 @@ function show(id) {
 
 async function boot() {
   clearTimeout(retry);
-  // Once per run of the app: coming back to this page is about HQ, not about updates.
+  // Once per run of the app: coming back to this page is about the server, not about updates.
   const first = !sessionStorage.getItem("booted");
   sessionStorage.setItem("booted", "1");
   const { hq, open } = await call("boot", { first }).catch(() => ({ hq: null, open: false }));

@@ -18,7 +18,7 @@ import { C, TILES } from '@/theme';
 export default function Logs() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const world = useWorld();
-  // Opened from a link before HQ has answered, the project is only a name yet.
+  // Opened from a link before the server has answered, the project is only a name yet.
   const ch = world.channels[id] ?? { id, name: id };
   const runs = usePoll<RunRef[]>(world.live ? `/api/runs?project=${encodeURIComponent(ch.id)}` : null, 6000);
   const logs = useMemo(() => (world.live ? (runs.data ? runLogs(runs.data) : null) : workLogs.filter((l) => l.channel === ch.id)), [world.live, runs.data, ch.id]);

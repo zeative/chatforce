@@ -1,17 +1,17 @@
-// manage.mjs — everything HQ's Settings can change about the team: model providers, tools (MCP servers), skills, members,
+// manage.mjs — everything Settings can change about the team: model providers, tools (MCP servers), skills, members,
 // the company and secrets. Self-contained on purpose (no import from lib.mjs): createManager() takes every path it uses,
 // so an installation with another folder layout runs this same file unchanged.
 //
 //   const m = createManager({ home, workspace, agents });
-//   await m.ops["provider.save"]({ … })      the operations HQ sends; each returns a sentence, or throws Refused
+//   await m.ops["provider.save"]({ … })      the operations the web app sends; each returns a sentence, or throws Refused
 //   m.snapshot()                             the matching part of ~/agents/_settings.json; never holds a secret value
 //   m.route("openrouter/z-ai/glm-5")         which model a run uses, and the environment that reaches its provider
 //   m.toolsFor("designer")                   the MCP servers a member gets, and the environment they need
 //   m.redact(text), m.liveMask()             take secret values out of a text, or out of a run's output as it streams
 //
-// Everything is checked here, at the boundary, whatever HQ already checked. Files are replaced whole (temporary file,
-// then rename), and the last few versions of a changed file are kept in agents/_backups. The secrets file is the
-// exception: it gets no backup, because a key you replace or delete has to be gone.
+// Everything is checked here, at the boundary, whatever the web app already checked. Files are replaced whole
+// (temporary file, then rename), and the last few versions of a changed file are kept in agents/_backups. The secrets
+// file is the exception: it gets no backup, because a key you replace or delete has to be gone.
 
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, copyFileSync, chmodSync, openSync, closeSync, fsyncSync, realpathSync, createReadStream, createWriteStream, mkdtempSync } from "node:fs";
 import { join, dirname, basename } from "node:path";
@@ -254,8 +254,8 @@ export function createManager(opts) {
   const claudeModels = opts.claudeModels ?? ["opus", "sonnet", "haiku"];
   const http = opts.fetch ?? globalThis.fetch;
   const PATH = opts.path ?? `${home}/.local/bin:${home}/.bun/bin:/usr/local/bin:/usr/bin:/bin`;
-  // Secrets HQ or another part of the system uses by itself, so deleting a provider or a tool never takes them along.
-  // Claude Code's own key is always one: the "Anthropic" provider shares it.
+  // Secrets the web app or another part of the system uses by itself, so deleting a provider or a tool never takes them
+  // along. Claude Code's own key is always one: the "Anthropic" provider shares it.
   const keepSecrets = new Set([...(opts.keepSecrets ?? ["OPENAI_API_KEY", "ELEVENLABS_API_KEY"]), "ANTHROPIC_API_KEY"]);
 
   const backupName = (file) => basename(file).replace(/^\./, "");
@@ -453,8 +453,8 @@ export function createManager(opts) {
   }
 
   // ---------- taking keys out of what is saved ----------
-  // Everything but secrets.env can be read by HQ, so a key typed into a header, an address, an argument or a variable is
-  // kept there under a name of its own (<thing>_<setting>), and only ${NAME} stays where it was.
+  // Everything but secrets.env can be read by the web app, so a key typed into a header, an address, an argument or a
+  // variable is kept there under a name of its own (<thing>_<setting>), and only ${NAME} stays where it was.
   function keyTaker(id, taken = () => false) {
     const found = {}; // name → value
     const raws = []; // [what stood there, ${NAME}]
@@ -523,7 +523,7 @@ export function createManager(opts) {
   };
 
   // ---------- what is saved ----------
-  // Without a prototype, so an id like "constructor" from HQ finds nothing.
+  // Without a prototype, so an id like "constructor" from the web app finds nothing.
   const own = (o) => Object.assign(Object.create(null), isObj(o) ? o : {});
   const providers = () => own(peek(F.providers, {}).providers);
   const mcpServers = () => own(peek(F.mcp, {}).mcpServers);
@@ -689,7 +689,8 @@ export function createManager(opts) {
 
   // ---------- providers ----------
   const theProvider = (id) => providers()[id] ?? no("That provider isn't there any more.");
-  // HQ's "Custom" forms all name their key the same; each saved one gets a name of its own, or two would share a key.
+  // The web app's "Custom" forms all name their key the same; each saved one gets a name of its own, or two would share
+  // a key.
   const envName = (s) => String(s).toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "").replace(/^([^A-Z])/, "X_$1") || "X";
   const ownKey = (id, name) => (/^CUSTOM_(API|TOOL)_KEY$/.test(name) ? `${envName(id).slice(0, 50)}_${name.slice(7)}` : name);
   function renameKeys(id, value, typed) {
@@ -931,7 +932,7 @@ export function createManager(opts) {
   }
   const splitCommand = (s) => [...s.matchAll(/"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g)].map((m) => m[1]?.replace(/\\(.)/g, "$1") ?? m[2] ?? m[3]);
 
-  // Check a server that comes from HQ, and take the keys out of it.
+  // Check a server that comes from the web app, and take the keys out of it.
   function checkServer(id, s, old) {
     if (!isObj(s)) no("The tool's settings aren't in the right form.");
     checkRefs(s);
@@ -965,7 +966,7 @@ export function createManager(opts) {
     const env = pairs(s.env, "Environment", /^[A-Za-z_][A-Za-z0-9_]{0,80}$/);
     return done({ type: "stdio", command, args, ...(Object.keys(env).length ? { env } : {}) });
   }
-  // The values the form was filled in with, for editing later: no secret, whatever HQ sent along.
+  // The values the form was filled in with, for editing later: no secret, whatever the web app sent along.
   function checkFields(fields, typed, { raws, server }, given) {
     if (fields === undefined || fields === null) return {};
     if (!isObj(fields) || JSON.stringify(fields).length > 16_000) no("The tool's settings aren't in the right form.");
@@ -1248,7 +1249,7 @@ export function createManager(opts) {
   // ---------- skills ----------
   // A skill is a folder with a SKILL.md. `claude -p` loads personal skills from ~/.claude/skills in every folder it runs
   // in (code.claude.com/docs/en/skills, "Choose where skills load"), so that is where they go; a skill that is off waits
-  // in a folder Claude Code doesn't read. A marker file says which ones were written or imported in HQ.
+  // in a folder Claude Code doesn't read. A marker file says which ones were written or imported in the web app.
   const MARK = ".chatforce.json";
   function skillDir(id) {
     for (const [root, off] of [[F.skills, false], [F.skillsOff, true]]) if (existsSync(join(root, id, "SKILL.md"))) return { path: join(root, id), off };
@@ -1271,7 +1272,7 @@ export function createManager(opts) {
   function ownSkill(id) {
     const s = /^[a-z0-9][a-z0-9-]{0,63}$/.test(String(id ?? "")) ? skillDir(id) : null;
     if (!s) no("That skill isn't there any more.");
-    if (!existsSync(join(s.path, MARK))) no("That skill wasn't added in HQ, so it can't be changed here.");
+    if (!existsSync(join(s.path, MARK))) no("That skill wasn't added in Settings, so it can't be changed here.");
     return s;
   }
   // Put a finished folder in place of the skill's old one. `tmp` is on the same disk, so each step is one rename.
@@ -1394,7 +1395,7 @@ export function createManager(opts) {
   // A branch may have slashes in its name, and the address doesn't say where it ends: try the short reading first.
   async function download({ owner, repo, rest }, file) {
     const tries = rest.length ? rest.slice(0, 4).map((_, i) => [rest.slice(0, i + 1).join("/"), rest.slice(i + 1).join("/")]) : [["HEAD", ""]];
-    const signal = AbortSignal.timeout(90_000); // for all of them together: HQ waits two minutes for an answer
+    const signal = AbortSignal.timeout(90_000); // for all of them together: the web app waits two minutes for an answer
     for (const [ref, path] of tries) {
       let res;
       try {
@@ -1571,7 +1572,7 @@ export function createManager(opts) {
   }
 
   // ---------- members ----------
-  // The emoji is part of the name in team.json ("Designer 🎨"), which is how Discord and HQ show it.
+  // The emoji is part of the name in team.json ("Designer 🎨"), which is how Discord and the web app show it.
   const nameParts = (m) => {
     const x = String(m?.name ?? "").match(/^(.+?)\s+([^\s\p{L}\p{N}]+)$/u);
     return x ? { name: x[1], emoji: x[2] } : { name: String(m?.name ?? ""), emoji: "" };
@@ -1720,7 +1721,7 @@ export function createManager(opts) {
     const servers = Object.keys(mcpServers()).map(toolOf);
     const target = (s) => (s.url ? s.url : [s.command, ...(s.args ?? [])].join(" "));
     // Nothing here should hold a value. If a file was edited by hand and does, its name is shown instead. Ids, catalog
-    // names and models are left as they are: HQ needs them to edit and remove the thing.
+    // names and models are left as they are: the web app needs them to edit and remove the thing.
     const provider = ([id, p]) => {
       const env = named(takeEnvKeys(id, p.env ?? {}).env);
       return { id, catalog: p.catalog ?? null, name: p.name ?? id, base: Object.entries(env).find(([k]) => /BASE_URL$/.test(k))?.[1] ?? null, env, models: p.models ?? [], missing: missingOf(p.env), test: tests[`provider:${id}`] ?? null };

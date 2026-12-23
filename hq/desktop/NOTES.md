@@ -1,4 +1,4 @@
-Chatforce HQ in a window of its own, with notifications. It asks for the address of your HQ the first time and updates itself after that.
+Chatforce in a window of its own, with notifications. It asks for your server's address the first time and updates itself after that.
 
 | | |
 | --- | --- |

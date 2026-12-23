@@ -17,7 +17,7 @@ case $name in
   *) echo "Unknown service: $name" >&2; exit 1 ;;
 esac
 
-# Read by tools/settings.mjs, which shows the services in HQ.
+# Read by tools/settings.mjs, which shows the services in the web app.
 save() {
   printf '{"up":%s,"since":%s,"restarts":%s,"fails":%s}\n' "$1" "$start" "$restarts" "$fails" > "$state.tmp" && mv "$state.tmp" "$state"
 }

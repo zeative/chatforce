@@ -1,4 +1,4 @@
-// Talking to a Chatforce HQ server: the same JSON API the web uses, nothing added to the server.
+// Talking to a Chatforce server: the same JSON API the web uses, nothing added to the server.
 //
 // The web signs in with a password and keeps an HttpOnly session cookie. The app does the same, or trades a one-time code
 // for that cookie, and keeps it in the phone's keystore (never the password). Writes need an Origin header that names the
@@ -24,7 +24,7 @@ export class SignedOut extends Error {
     super('Signed out');
   }
 }
-// An HQ that answers but has no password yet. `base` is where to open it and finish setting it up.
+// A server that answers but has no password yet. `base` is where to open it and finish setting it up.
 export class NeedsSetup extends Error {
   base: string;
   constructor(base: string) {
@@ -33,13 +33,13 @@ export class NeedsSetup extends Error {
   }
 }
 
-// The address is what's wrong: no such server, no HQ there, a bad certificate.
+// The address is what's wrong: no such server, nothing of Chatforce there, a bad certificate.
 export class BadAddress extends Error {}
 
 export const current = () => session;
 
-// What HQ lists this phone as. iOS names the app in its own User-Agent; Android's network library only names itself, so
-// the app and the phone are added to that.
+// What the server lists this phone as. iOS names the app in its own User-Agent; Android's network library only names
+// itself, so the app and the phone are added to that.
 const plain = (s: string | null | undefined) => (s ?? '').replace(/[^\x20-\x7e]/g, '').replace(/[();]/g, ' ').trim();
 const AGENT: Record<string, string> = Platform.OS === 'android' ? { 'User-Agent': `okhttp/4 Chatforce/${Constants.expoConfig?.version ?? '1'} (Android ${plain(Device.osVersion)}; ${plain(Device.modelName) || 'phone'})` } : {};
 export const deviceName = () => Device.deviceName || Device.modelName || (Platform.OS === 'android' ? 'Android phone' : 'iPhone');
@@ -116,14 +116,14 @@ function reason(e: unknown, base: string) {
 }
 
 type Found = { base: string; setup: boolean; company?: string };
-// Is there an HQ behind this address, and is it ready? Follows a redirect to where HQ really lives.
+// Is there a server behind this address, and is it ready? Follows a redirect to where the server really lives.
 async function look(base: string): Promise<Found | null> {
   const read = async (r: Response) => ((r.headers.get('content-type') ?? '').includes('json') ? ((await r.json().catch(() => null)) as Record<string, unknown> | null) : null);
   const at = (r: Response) => /^https?:\/\/[^/]+/.exec(r.url || '')?.[0] ?? base;
   const s = await ask(`${base}/api/setup`);
   const j = await read(s);
   if (s.ok && typeof j?.needed === 'boolean') return { base: at(s), setup: j.needed, company: j.company as string };
-  // An HQ from before the setup page: it says who it is and nothing more.
+  // A server from before the setup page: it says who it is and nothing more.
   const m = await ask(`${base}/api/meta`);
   const k = await read(m);
   return m.ok && typeof k?.company === 'string' ? { base: at(m), setup: false, company: k.company } : null;
@@ -139,7 +139,7 @@ export async function find(input: string): Promise<Found> {
     tries.map((base) =>
       look(base).then(
         (f) => {
-          if (!f) return `There's no Chatforce HQ at ${hostOf(base)}.`;
+          if (!f) return `There's no Chatforce server at ${hostOf(base)}.`;
           // Never let a redirect turn a safe address into one that isn't.
           return base.startsWith('https:') && !f.base.startsWith('https:') ? `${hostOf(base)} has to be opened with https.` : f;
         },
@@ -165,11 +165,11 @@ async function enter(base: string, path: string, body: unknown) {
   // The app reads the session out of Set-Cookie; when the system keeps it to itself, its own cookie jar has it.
   const m = /hq_session=([^;,\s]+)/.exec(r.headers.get('set-cookie') ?? '');
   await keep({ base, cookie: m ? `hq_session=${m[1]}` : null });
-  // One HQ at a time: the one this phone was signed in to hears that it left.
+  // One server at a time: the one this phone was signed in to hears that it left.
   if (old?.cookie) fetch(`${old.base}/api/logout`, { method: 'POST', headers: { Accept: 'application/json', ...AGENT, ...(native ? { Origin: old.base, Cookie: old.cookie } : {}) }, credentials: native ? 'omit' : 'include' }).catch(() => {});
 }
-// What was typed next to the address: the password, or the code from HQ's Connect a phone page. Something that looks like
-// a code is tried as one first; when it isn't, it's the password.
+// What was typed next to the address: the password, or the code from the server's Connect a phone page. Something that
+// looks like a code is tried as one first; when it isn't, it's the password.
 export async function signIn(server: string, secret: string) {
   const f = await find(server);
   if (f.setup) throw new NeedsSetup(f.base);
@@ -182,7 +182,7 @@ export async function signIn(server: string, secret: string) {
   }
   await enter(f.base, '/api/login', { password: secret });
 }
-// A code from HQ's Connect a phone page, once, within five minutes.
+// A code from the server's Connect a phone page, once, within five minutes.
 export async function claim(server: string, code: string) {
   const f = await find(server);
   if (f.setup) throw new NeedsSetup(f.base);
@@ -225,7 +225,7 @@ export async function post<T = { ok: boolean }>(path: string, body: unknown, fil
   for (const f of files) fd.append('file', await part(f), f.name);
   return call<T>(path, { method: 'POST', body: fd });
 }
-// To an address that isn't the HQ (reports, for whoever published the app): no session goes along.
+// To an address that isn't the server (reports, for whoever published the app): no session goes along.
 export async function outside(url: string, body: unknown) {
   let r: Response;
   try {

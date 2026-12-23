@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
-// Starts the built app on a real desktop against an HQ with made-up data, signs in the way a person does, and takes
-// pictures. Passes when HQ saw the app sign in. Runs in CI on all three systems (.github/workflows/desktop.yml).
+// Starts the built app on a real desktop against a server with made-up data, signs in the way a person does, and takes
+// pictures. Passes when the server saw the app sign in. Runs in CI on all three systems (.github/workflows/desktop.yml).
 // GitHub's Macs run without Notification Center, so there the last picture has no notification.
 //
 //   bun scripts/smoke.mjs <the app's executable> <folder for the pictures>
@@ -11,7 +11,7 @@ import { make } from "../../test/demo-home/make.mjs";
 
 const [exe, pictures] = process.argv.slice(2).map((p) => resolve(p));
 const os = process.platform;
-const PASSWORD = "demo-password-1", PORT = 4030, HQ = `http://localhost:${PORT}`;
+const PASSWORD = "demo-password-1", PORT = 4030, SERVER = `http://localhost:${PORT}`;
 mkdirSync(pictures, { recursive: true });
 
 const run = (cmd, ...args) => {
@@ -55,13 +55,13 @@ const DESKTOP = {
   },
 }[os];
 
-// ---------- HQ ----------
+// ---------- the server ----------
 const dir = mkdtempSync(join(tmpdir(), "smoke-"));
 const at = (name) => (mkdirSync(join(dir, name), { recursive: true }), join(dir, name));
 const home = at("home"), outbox = at("outbox"), state = at("state");
 make(home, "v2");
 const server = Bun.spawn(["bun", resolve(import.meta.dir, "../../server.mjs")], {
-  env: { ...process.env, PORT: String(PORT), DATA_DIR: home, OUTBOX_DIR: outbox, STATE_DIR: state, HQ_PASSWORD: PASSWORD },
+  env: { ...process.env, PORT: String(PORT), DATA_DIR: home, OUTBOX_DIR: outbox, STATE_DIR: state, CHATFORCE_PASSWORD: PASSWORD },
   stdout: "inherit",
   stderr: "inherit",
 });
@@ -73,13 +73,13 @@ const until = async (what, test, seconds = 40) => {
   console.log(`✗ ${what}`);
   return false;
 };
-const answers = () => fetch(`${HQ}/healthz`).then((r) => r.ok).catch(() => false);
+const answers = () => fetch(`${SERVER}/healthz`).then((r) => r.ok).catch(() => false);
 const signedIn = () => readdirSync(state).some((f) => f.endsWith(".json") && readFileSync(join(state, f), "utf8").includes("Chatforce for "));
 
 // ---------- the app ----------
-await until("HQ starts", answers);
+await until("the server starts", answers);
 mkdirSync(DESKTOP.config, { recursive: true });
-writeFileSync(join(DESKTOP.config, "hq.json"), JSON.stringify({ hq: HQ }));
+writeFileSync(join(DESKTOP.config, "hq.json"), JSON.stringify({ hq: SERVER }));
 const app = Bun.spawn([exe], { stdout: "inherit", stderr: "inherit" });
 await Bun.sleep(12_000);
 DESKTOP.picture(join(pictures, "1-sign-in.png"));
@@ -112,5 +112,5 @@ DESKTOP.picture(join(pictures, "4-notification.png"));
 const alive = app.exitCode === null;
 app.kill();
 server.kill();
-console.log(ok && alive ? "✓ the app opened HQ and signed in" : `✗ signed in: ${ok}, still running: ${alive}`);
+console.log(ok && alive ? "✓ the app connected and signed in" : `✗ signed in: ${ok}, still running: ${alive}`);
 process.exit(ok && alive ? 0 : 1);

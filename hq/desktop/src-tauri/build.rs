@@ -1,5 +1,5 @@
 fn main() {
-    // Naming the commands puts them behind permissions: HQ's page only gets the ones hq.rs grants it.
+    // Naming the commands puts them behind permissions: the server's page only gets the ones hq.rs grants it.
     let commands = tauri_build::AppManifest::new().commands(&[
         "boot",
         "connect",

@@ -11,13 +11,13 @@ Thanks for helping. Bug reports, fixes, docs and new ideas are all welcome.
 ## Project layout
 
 ```
-docker-compose.yml         the full stack: agents + HQ
+docker-compose.yml         the full stack: agents + web app
 Dockerfile, docker/        the agent container (Claude Code, Bun, Node.js, uv, git, gh, Chromium, tmux)
 workspace/                 seeded into the agent container's home
   tools/agent.mjs          the daemon: queue, scheduler, one `claude -p` per run
   tools/manage.mjs         providers, tools, skills, members, secrets; which key goes where
-  tools/settings.mjs       applies what HQ's Settings sends, writes the snapshot HQ shows
-  tools/webchat.mjs        messages between HQ and the team; commands.mjs is #commands
+  tools/settings.mjs       applies what Settings sends, writes the snapshot the web app shows
+  tools/webchat.mjs        messages between the owner and the team; commands.mjs is #commands
   tools/board.mjs          projects and tasks; discord.mjs: the Discord server, `say`, `read`
   tools/agent-prompt.md    what every agent is told
   bin/                     services.sh and the scripts behind it
@@ -29,16 +29,16 @@ hq/mobile/                 the phone app (Expo)
 hq/desktop/                the desktop app (Tauri)
 ```
 
-HQ and the agents share nothing but files. HQ writes messages and changes into the outbox (`~/hq-outbox`), the services check and apply them, and HQ reads the result through its read-only mount. [hq/README.md](hq/README.md) describes the formats.
+The web app and the agents share nothing but files. The web app writes messages and changes into the outbox (`~/hq-outbox`), the services check and apply them, and it reads the result through its read-only mount. [hq/README.md](hq/README.md) describes the formats. The web app was once called HQ, which is where `hq` in folder, file and field names comes from; nobody who uses Chatforce should see that word.
 
 ## Development
 
-The tools and HQ run on [Bun](https://bun.sh) with nothing to install.
+The tools and the web app run on [Bun](https://bun.sh) with nothing to install.
 
 ```bash
 cd workspace && bun test            # the agent side, with a stand-in for Claude Code
-cd hq && bun test test              # HQ
-hq/test/demo.sh up                  # HQ with a made-up company, no agents needed
+cd hq && bun test test              # the web app
+hq/test/demo.sh up                  # the web app with a made-up company, no agents needed
 workspace/test/e2e/run.sh           # builds and drives the whole stack on port 4020, then removes it
 cd hq/mobile && npm ci && npx tsc --noEmit && npm run lint
 cd hq/desktop && npm ci && node scripts/ui.mjs && npm test    # needs Rust, see hq/desktop/README.md
@@ -50,16 +50,16 @@ To try a change by hand, `docker compose up -d --build`. `tools/` and `bin/` are
 
 ### Adding a provider or a tool
 
-Everything HQ offers is one entry in [`hq/catalog.mjs`](hq/catalog.mjs) with its logo in `hq/public/logos/`. Link the vendor's page the facts come from. No other code should be needed; if it is, open an issue.
+Everything there is to add is one entry in [`hq/catalog.mjs`](hq/catalog.mjs) with its logo in `hq/public/logos/`. Link the vendor's page the facts come from. No other code should be needed; if it is, open an issue.
 
 ## Style
 
 - Plain JavaScript modules, no build step, no framework, no dependencies in `hq/` and `workspace/`. Keep files readable top to bottom.
 - Comments explain why, not what. Every tool starts with a usage block; keep it in step with the code.
 - `workspace/tools/manage.mjs` stays self-contained: it takes every path it uses and imports nothing from the other tools.
-- Anything that comes from HQ, a model or the internet is checked where it enters. A key never appears in a log, a snapshot, an error or a command line.
+- Anything that comes from the web app, a model or the internet is checked where it enters. A key never appears in a log, a snapshot, an error or a command line.
 - Files are written whole and renamed into place (`writeAtomic`, `writeJson`): several processes read and write them at once.
-- Text in HQ and the app: titles only, in plain English, no helper lines under labels. Errors say what went wrong. Use the real logo of anything that has one.
+- Text on the web, the desktop and the phone: titles only, in plain English, no helper lines under labels. Errors say what went wrong. Use the real logo of anything that has one.
 
 ## Pull requests
 

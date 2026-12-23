@@ -35,7 +35,7 @@ export default function Address() {
           onChangeText={f.setServer}
           autoFocus={!f.server}
           error={f.error?.at === 'address' ? f.error.text : undefined}
-          placeholder="hq.example.com"
+          placeholder="chatforce.example.com"
           keyboardType="url"
           autoComplete="url"
           returnKeyType="next"

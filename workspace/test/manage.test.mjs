@@ -402,7 +402,7 @@ describe("skills", () => {
     mkdirSync(dir("mine"), { recursive: true });
     writeFileSync(join(dir("mine"), "SKILL.md"), "---\nname: mine\n---\nx");
     for (const id of ["../skills", "..", "a/b", "", null, "mine"]) await refuses("skill.delete", { id });
-    await refuses("skill.save", { id: "mine", name: "mine", about: "x", body: "y" }, /wasn't added in HQ/);
+    await refuses("skill.save", { id: "mine", name: "mine", about: "x", body: "y" }, /wasn't added in Settings/);
     await refuses("skill.save", { name: "mine", about: "x", body: "y" }, /already/);
     await refuses("skill.save", { name: "synced", about: "x", body: "y" });
   });

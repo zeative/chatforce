@@ -13,8 +13,8 @@ import { android } from '@/platform';
 import { useActions } from '@/store';
 import { C } from '@/theme';
 
-// Points the camera at the code on HQ's Connect a phone page. Coming here is what asks for the camera; anything that
-// isn't a Chatforce link is ignored.
+// Points the camera at the code on the server's Connect a phone page. Coming here is what asks for the camera; anything
+// that isn't a Chatforce link is ignored.
 export default function Scan() {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
@@ -89,7 +89,7 @@ export default function Scan() {
       </View>
       {on ? (
         <View style={[st.words, { top: 0, height: y - 20 }]} pointerEvents="none" accessibilityLiveRegion="polite">
-          <T w="bold" size={20} lh={28} color={error ? C.redText : '#fff'} style={{ textAlign: 'center' }}>{error?.text ?? (busy ? `Connecting to ${busy}` : 'Scan the code in HQ')}</T>
+          <T w="bold" size={20} lh={28} color={error ? C.redText : '#fff'} style={{ textAlign: 'center' }}>{error?.text ?? (busy ? `Connecting to ${busy}` : 'Scan the code on your computer')}</T>
         </View>
       ) : null}
       {busy ? <ActivityIndicator size="large" color="#fff" style={{ position: 'absolute', left: x, top: y, width: box, height: box }} /> : null}

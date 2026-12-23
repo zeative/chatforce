@@ -1,8 +1,10 @@
-//! Chatforce on the desktop: a window onto your own HQ.
+//! Chatforce on the desktop: a window onto your own server.
 //!
-//! HQ's page is loaded from your server, so a new version of HQ is in the app right away. The app adds what a browser tab
-//! can't: a window of its own, notifications while it's closed to the tray or the Dock, and starting with the computer.
-//! `ui/index.html` is the start page (connect, or HQ can't be reached); `ui/shell.js` runs on every page.
+//! The page comes from your server, so a new version of the web app is in here right away. The app adds what a browser
+//! tab can't: a window of its own, notifications while it's closed to the tray or the Dock, and starting with the
+//! computer.
+//!
+//! `ui/index.html` is the start page (connect, or your server can't be reached); `ui/shell.js` runs on every page.
 
 #[cfg(target_os = "linux")]
 mod appimage;
@@ -34,7 +36,7 @@ const BACKGROUND: Color = Color(0x27, 0x28, 0x2c, 0xff);
 const SETUP_GUIDE: &str = "https://github.com/zeative/chatforce#quick-start";
 const START: &str = "index.html";
 
-/// Sends HQ's page (or the start page) something that happened in the app, as a DOM event.
+/// Sends the web app's page (or the start page) something that happened in the app, as a DOM event.
 pub(crate) fn tell(app: &AppHandle, event: &str, detail: Value) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.eval(format!("window.dispatchEvent(new CustomEvent({}, {{ detail: {detail} }}))", json!(event)));
@@ -52,7 +54,7 @@ fn show(app: &AppHandle) {
 /// The start page's address differs per system: tauri://localhost or http://tauri.localhost.
 struct Start(Mutex<Option<Url>>);
 
-/// The start page. It opens HQ by itself, unless `change` says you want to type another address.
+/// The start page. It opens your server by itself, unless `change` says you want to type another address.
 fn go_start(app: &AppHandle, change: bool) {
     let page = app.state::<Start>().0.lock().unwrap().clone();
     if let (Some(w), Some(mut page)) = (app.get_webview_window("main"), page) {
@@ -81,7 +83,7 @@ struct Boot {
     open: bool,
 }
 
-/// First thing on every start: a newer version of the app goes in, then HQ opens if it answers.
+/// First thing on every start: a newer version of the app goes in, then your server opens if it answers.
 #[tauri::command]
 async fn boot(app: AppHandle, hq: State<'_, Hq>, first: bool) -> Result<Boot, String> {
     let saved = hq.saved().hq;
@@ -120,13 +122,13 @@ fn open_hq(app: &AppHandle, hq: &Hq, home: Url) -> Result<(), String> {
     w.navigate(home).map_err(|e| e.to_string())
 }
 
-/// "Set up an HQ" on the start page, for whoever has the app but no server yet.
+/// "Set up a server" on the start page, for whoever has the app but no server yet.
 #[tauri::command]
 fn open_link(app: AppHandle) {
     open_outside(&app, &SETUP_GUIDE.parse().expect("an address"));
 }
 
-// ---------- what HQ's page can use (ui/shell.js) ----------
+// ---------- what the server's page can use (ui/shell.js) ----------
 
 #[derive(Serialize)]
 struct About {
@@ -204,7 +206,7 @@ fn open_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .background_throttling(BackgroundThrottlingPolicy::Disabled)
         // On macOS the menu does this, so its shortcuts show up there.
         .zoom_hotkeys_enabled(cfg!(not(target_os = "macos")))
-        // Files dropped on the window go to HQ's page, not to the app.
+        // Files dropped on the window go to the web app's page, not to the app.
         .disable_drag_drop_handler()
         .initialization_script(shell)
         .on_navigation(move |url| {
@@ -228,7 +230,7 @@ fn open_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
                 tell_window(window.app_handle());
             }
         })
-        // Dictating is the only thing HQ asks the browser for.
+        // Dictating is the only thing the web app asks the browser for.
         .on_permission_request(|_, kind| match kind {
             PermissionKind::Microphone => PermissionResponse::Allow,
             _ => PermissionResponse::Default,
@@ -255,8 +257,8 @@ fn open_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
             true
         });
 
-    // HQ's own title bar is the window's title bar: on macOS with the system's three buttons over it, elsewhere with the
-    // buttons ui/shell.js draws.
+    // The web app's own title bar is the window's title bar: on macOS with the system's three buttons over it,
+    // elsewhere with the buttons ui/shell.js draws.
     #[cfg(target_os = "macos")]
     let window = window
         .title_bar_style(tauri::TitleBarStyle::Overlay)
@@ -300,7 +302,8 @@ fn unused(folder: PathBuf, name: &Path) -> PathBuf {
         .unwrap()
 }
 
-/// Whether the window is maximized or full screen, for the buttons ui/shell.js draws and the space HQ's title bar leaves.
+/// Whether the window is maximized or full screen, for the buttons ui/shell.js draws and the space the web app's title
+/// bar leaves.
 fn tell_window(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let state = json!({ "maximized": w.is_maximized().unwrap_or(false), "fullscreen": w.is_fullscreen().unwrap_or(false) });
@@ -308,7 +311,7 @@ fn tell_window(app: &AppHandle) {
     }
 }
 
-/// A page of HQ in a window of its own: a picture at full size, or a channel next to the one you're in.
+/// A page of the web app in a window of its own: a picture at full size, or a channel next to the one you're in.
 fn open_side_window(app: AppHandle, url: Url) {
     tauri::async_runtime::spawn(async move {
         let label = (1..).map(|n| format!("side-{n}")).find(|l| app.get_webview_window(l).is_none()).unwrap();
@@ -345,7 +348,7 @@ fn menu_bar(app: &AppHandle) -> tauri::Result<()> {
                 .about(None)
                 .item(&item("check", "Check for Updates…", None)?)
                 .separator()
-                .item(&item("change", "Change HQ…", None)?)
+                .item(&item("change", "Change Server…", None)?)
                 .item(&item("browser", "Open in Browser", None)?)
                 .separator()
                 .services()
@@ -384,7 +387,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
         .separator()
         .text("reload", "Reload")
         .text("browser", "Open in browser")
-        .text("change", "Change HQ…")
+        .text("change", "Change Server…")
         .text("check", "Check for updates")
         .separator()
         .text("quit", "Quit")
@@ -402,7 +405,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Loads HQ's page again where you are, or goes to the start page when it can't be reached.
+/// Loads the web app's page again where you are, or goes to the start page when it can't be reached.
 fn reload(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let hq = app.state::<Hq>();

@@ -15,7 +15,7 @@ Two moments matter equally:
 
 - **A stranger who just ran `docker compose up`.** They found the repository, may not be a programmer, and have no one to
   ask. On every screen they must see what to do next, and it must work. Nothing asks them to edit a file.
-- **An owner months later**, with HQ open in a tab all day on a laptop and a phone for quick checks away from the desk,
+- **An owner months later**, with Chatforce open in a tab all day on a laptop and a phone for quick checks away from the desk,
   usually in a dim room.
 
 Everything must read without knowing what a run file, a slug or a webhook is; keyboard paths (jump to, arrow keys) are
@@ -23,7 +23,7 @@ there for those who want them, never required.
 
 ## Product Purpose
 
-HQ is where the owner sets the team up, watches it work without reading raw logs, and talks to it. Five jobs:
+The web app is where the owner sets the team up, watches it work without reading raw logs, and talks to it. Five jobs:
 
 1. See who is working on what right now (which agent is running, in which project, since when).
 2. Read the conversation between agents (orders, reports, blockers).
@@ -47,10 +47,10 @@ model's text, the tools it called and their results) next to the team's conversa
   messages `agents/_channel.jsonl` with their files in `agents/_hq-files/`.
 - The owner's messages, direct and in channels, go out through the chat bridge outbox (`tools/webchat.mjs`).
 - Changes to the agents go out as requests in the same outbox and come back as a result; what a server can do is in its
-  own snapshot (`agents/_settings.json`), so HQ never offers what would be refused.
+  own snapshot (`agents/_settings.json`), so the page never offers what would be refused.
 - Discord is optional. When it is connected, what agents say in a project's Discord channel is copied into that project's
-  channel in HQ, and `#commands` is one conversation on both sides.
-- HQ's own state is small: the password and sessions, avatars, reactions and pins, workspaces, voice settings.
+  channel in Chatforce, and `#commands` is one conversation on both sides.
+- The web app's own state is small: the password and sessions, avatars, reactions and pins, workspaces, voice settings.
 - Interface language: English only, written as native English.
 
 ## Capabilities and Constraints
@@ -63,15 +63,15 @@ model's text, the tools it called and their results) next to the team's conversa
 - Stack: a dependency-free Bun server plus vanilla HTML, CSS and JS in one container, password login. The two
   third-party pieces, DiceBear with the Open Peeps style and a QR code encoder, are vendored as single files, so there
   is still no build step.
-- A Claude subscription may only be used by signing in to Claude Code itself. HQ has no field for it, says so nowhere as
-  a feature, and refuses one pasted into a key field. API keys and other providers' keys are entered in HQ.
+- A Claude subscription may only be used by signing in to Claude Code itself. Chatforce has no field for it, says so nowhere as
+  a feature, and refuses one pasted into a key field. API keys and other providers' keys are entered in Settings.
 - Secret values are never shown again: a name, and whether it is set.
 
 ## Brand Commitments
 
 Name: Chatforce. The home server carries the company name from `workspace/config.json`.
 
-Binding: exactly like Discord, but with a character of its own. HQ follows the Discord desktop client's look and density:
+Binding: exactly like Discord, but with a character of its own. It follows the Discord desktop client's look and density:
 title bar, channel sidebar with categories, cozy messages, member list, user panel, composer.
 
 Layout: designed from the point of view of the people who use it, programmers or not. Discord's server rail is gone.
@@ -84,7 +84,7 @@ No redundancy: one thing appears in one place. One logo, no name repeated next t
 agent-native mappings (live runs as voice rooms and streams, tasks as a forum channel, tool calls as slash-command
 rows), never from Discord's logo, name or proprietary font.
 
-Small, compact text: HQ matches a Discord client at roughly 82% scale.
+Small, compact text: it matches a Discord client at roughly 82% scale.
 
 Rejected: a first Discord clone with robot avatars, emoji in names, rainbow name colors and badges everywhere. Don't go
 back to that visual language.
@@ -97,13 +97,13 @@ Settings: tidy like Discord's. Every row has one shape, name left, value or butt
 choosing opens its own dialog. Every named service wears its real logo.
 
 Avatars: every member gets an Open Peeps face (DiceBear, CC0) on a bright background, chosen over Facehash, Critters,
-Notionists and Boring Avatars. Each member's look can be edited in HQ. Avatars carry identity; names stay in the
+Notionists and Boring Avatars. Each member's look can be edited in the app. Avatars carry identity; names stay in the
 neutral text colors.
 
 ## Evidence on Hand
 
 All content is real agent-system data. The `avatar` URLs in `team.json` are DiceBear robots for the Discord webhooks,
-rejected as HQ's visual language, so HQ ignores them and draws its own Open Peeps faces. Member names can carry an
+rejected as Chatforce's visual language, so it ignores them and draws its own Open Peeps faces. Member names can carry an
 emoji suffix, which the server strips. No photos or other assets.
 
 ## Product Principles

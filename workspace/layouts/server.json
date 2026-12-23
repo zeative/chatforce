@@ -1,7 +1,8 @@
 {
   "categories": [
     {
-      "name": "HQ",
+      "name": "CHATFORCE",
+      "was": ["HQ"],
       "channels": [
         { "name": "commands", "type": "text", "topic": "Give the Manager orders here." },
         { "name": "reports", "type": "text", "topic": "Plans, summaries and finished work from the team." },

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Plays the agent server for a demo home made by make.mjs: rewrites the settings snapshot every few seconds, applies the
-// changes HQ writes to the outbox the way the real server answers them, and answers chat messages.
+// changes the web app writes to the outbox the way the real server answers them, and answers chat messages.
 //
 //   node agents.mjs <folder> <outbox> [--v2 | --v1 | --empty] [--delay 700] [--manage <path to workspace/tools/manage.mjs>]
 //

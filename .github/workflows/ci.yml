@@ -32,7 +32,7 @@ jobs:
           shellcheck -S warning workspace/bin/*.sh workspace/test/e2e/*.sh docker/*.sh
       - name: Agent tools
         run: cd workspace && bun test
-      - name: HQ
+      - name: Web app
         run: cd hq && bun test test
       - name: Compose files
         run: docker compose --env-file /dev/null config -q

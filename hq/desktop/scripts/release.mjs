@@ -4,7 +4,8 @@
 //   node release.mjs <folder with the builds> <version> <folder to write to>
 import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const [from, version, to] = process.argv.slice(2);
 const REPO = process.env.GITHUB_REPOSITORY || "zeative/chatforce";
@@ -33,6 +34,9 @@ for (const { end, name, keys = [] } of FILES) {
   const signature = readFileSync(`${made[0]}.sig`, "utf8").trim();
   for (const key of keys) platforms[key] = { signature, url: `https://github.com/${REPO}/releases/download/${TAG}/${name}` };
 }
+// The one-line installs download these, so their address stays the same wherever they live in the repository.
+const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
+for (const script of ["install.sh", "install.ps1"]) copyFileSync(join(desktop, script), join(to, script));
 writeFileSync(join(to, "latest.json"), JSON.stringify({ version, pub_date: new Date().toISOString(), platforms }, null, 2));
 writeFileSync(join(to, "SHA256SUMS"), `${sums.join("\n")}\n`);
 console.log(sums.join("\n"));

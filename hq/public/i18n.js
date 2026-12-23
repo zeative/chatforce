@@ -9,16 +9,16 @@ window.I18N = {
     setup: {
       title: ({ b }) => `Set up ${b}`,
       code: "Setup code",
-      command: "docker compose logs hq",
+      command: "docker compose logs web",
       copy: "Copy the command",
       password: "New password",
       company: "Company",
       owner: "Your name",
-      submit: "Open HQ",
+      submit: ({ b }) => `Open ${b}`,
       working: "Setting up…",
       show: "Show password",
       hide: "Hide password",
-      codeEmpty: "The setup code has 8 letters and digits. It's in HQ's log.",
+      codeEmpty: "The setup code has 8 letters and digits. It's in the server's log.",
       short: "Use at least 12 characters.",
     },
     start: { title: "Get started", count: ({ n, all }) => `${n} of ${all}`, hide: "Hide", done: "Done", open: "To do", optional: "Optional" },
@@ -49,7 +49,7 @@ window.I18N = {
     ago: { now: "just now", m: ({ n }) => `${n}m ago`, h: ({ n }) => `${n}h ago`, d: ({ n }) => `${n}d ago` },
     dur: { s: ({ s }) => `${s}s`, m: ({ m, s }) => `${m}m ${s}s`, h: ({ h, m }) => `${h}h ${m}m` },
     serverReplied: ({ status }) => `The server replied ${status}.`,
-    noAnswer: "HQ didn't answer. Try again.",
+    noAnswer: "The server didn't answer. Try again.",
     noAgentAnswer: "The agent server didn't answer. The change may still go through.",
     reconnecting: "Reconnecting…",
     update: "Update",
@@ -319,7 +319,7 @@ window.I18N = {
 
     // direct messages
     noWebChat: ({ name }) => `${name} doesn't take messages from the web yet.`,
-    outboxErr: "Can't send: the HQ server can't write to the chat bridge outbox.",
+    outboxErr: "Can't send: the server can't write to the chat bridge outbox.",
     bridgeIdle: ({ n }) => `The chat bridge hasn't picked up ${n === 1 ? "this message" : `${n} messages`} yet. They go out once the webchat service is running.`,
     messageTo: ({ name }) => `Message @${name}`,
     dmUnavailable: "Direct messages unavailable",
@@ -328,7 +328,7 @@ window.I18N = {
     workingIn: ({ p }) => ` is working in ${p}.`,
     channelNotFound: "Channel not found",
     channelFailed: "Couldn't load this channel",
-    channelFailedText: ({ msg }) => `${msg} HQ retries on its own.`,
+    channelFailedText: ({ msg }) => `${msg} It tries again on its own.`,
 
     av: {
       edit: "Edit avatar",

@@ -16,7 +16,7 @@
         "usesNonExemptEncryption": false
       },
       "infoPlist": {
-        "NSLocalNetworkUsageDescription": "Chatforce connects to your HQ when it runs on your own network."
+        "NSLocalNetworkUsageDescription": "Chatforce connects to your server when it runs on your own network."
       }
     },
     "android": {
@@ -75,7 +75,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Chatforce uses the camera to scan the code that connects this phone to your HQ.",
+          "cameraPermission": "Chatforce uses the camera to scan the code that connects this phone to your server.",
           "microphonePermission": false,
           "recordAudioAndroid": false
         }

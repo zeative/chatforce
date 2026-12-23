@@ -11,10 +11,10 @@ Run every command from `~/workspace`. Channels and categories can be given by ID
 bun tools/discord.mjs check                                   # the bot and the server
 bun tools/discord.mjs list                                    # the channel tree (always start here)
 bun tools/discord.mjs roles                                   # roles
-bun tools/discord.mjs create text "name" --parent "HQ" --topic "..." --reason "..."
+bun tools/discord.mjs create text "name" --parent "CHATFORCE" --topic "..." --reason "..."
 bun tools/discord.mjs create category "DESIGN" --reason "..."
-bun tools/discord.mjs create voice "Meeting" --parent "HQ"
-bun tools/discord.mjs create text "secret" --parent "HQ" --private      # ask the owner first
+bun tools/discord.mjs create voice "Meeting" --parent "CHATFORCE"
+bun tools/discord.mjs create text "secret" --parent "CHATFORCE" --private      # ask the owner first
 bun tools/discord.mjs rename <channel> "new-name"
 bun tools/discord.mjs topic <channel> "new topic"
 bun tools/discord.mjs move <channel> "PROJECTS"                         # or: none
@@ -44,7 +44,7 @@ bun tools/discord.mjs members                                           # member
   "roles": [{ "name": "Team", "color": "#3b82f6", "hoist": true, "mentionable": true }],
   "categories": [
     {
-      "name": "HQ",
+      "name": "CHATFORCE",
       "private": false,
       "channels": [{ "name": "commands", "type": "text", "topic": "..." }]
     }

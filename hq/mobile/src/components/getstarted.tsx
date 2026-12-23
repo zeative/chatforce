@@ -7,8 +7,8 @@ import { android } from '@/platform';
 import { useActions, useSel } from '@/store';
 import { C } from '@/theme';
 
-// What a new HQ still needs, as HQ sends it. A finished step keeps its place and steps back; the card leaves by itself
-// when everything required is done, or with its ✕.
+// What a new server still needs, as the server sends it. A finished step keeps its place and steps back; the card
+// leaves by itself when everything required is done, or with its ✕.
 export function GetStarted() {
   const items = useSel((s) => (s.mode === 'live' ? s.st?.setup?.items : undefined));
   const { setupStep } = useActions();

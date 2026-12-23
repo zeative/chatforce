@@ -1,4 +1,5 @@
-// What HQ offers to add is well-formed: `docker run --rm -v "$PWD/hq:/app:ro" -w /app oven/bun:1-alpine bun test test/catalog.test.mjs`
+// What there is to add is well-formed:
+//   docker run --rm -v "$PWD/hq:/app:ro" -w /app oven/bun:1-alpine bun test test/catalog.test.mjs
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { PROVIDERS, TOOLS, ROLES, SERVICES, brand, fill } from "../catalog.mjs";
@@ -150,7 +151,7 @@ describe("logos", () => {
   });
 });
 
-test("roles have something to say, in the length HQ's form takes", () => {
+test("roles have something to say, in the length the form takes", () => {
   expect(ROLES.length).toBeGreaterThanOrEqual(12);
   for (const r of ROLES) {
     expect(r.emoji).toMatch(/\p{Extended_Pictographic}/u);

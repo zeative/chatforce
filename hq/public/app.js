@@ -1,5 +1,5 @@
 "use strict";
-// Chatforce HQ client. No framework: versioned polling against /api, re-rendering only when data changes.
+// Chatforce client. No framework: versioned polling against /api, re-rendering only when data changes.
 // The layout follows the Discord desktop client, folded into one company: a title bar, one sidebar (the company's places,
 // its projects as channels, direct messages), the channel with its views as tabs, and a member list.
 
@@ -463,7 +463,7 @@ $("#logout").addEventListener("click", async () => {
 });
 
 // ---------- the first visit: there is no password yet ----------
-// The setup code is printed in HQ's log at every start, so only whoever runs this server can finish this screen.
+// The setup code is printed in the server's log at every start, so only whoever runs this server can finish this screen.
 function showSetup() {
   $("#app").hidden = $("#login").hidden = true;
   const box = $("#setup");
@@ -491,7 +491,8 @@ function showSetup() {
     eye.setAttribute("aria-label", p.type === "password" ? T.show : T.hide);
     fill(eye, icon(p.type === "password" ? "eye" : "eyeOff", "ico-16"));
   } }, icon("eye", "ico-16"));
-  const go = el("button", { type: "submit" }, T.submit);
+  const submit = tr(T.submit, { b: META.brand });
+  const go = el("button", { type: "submit" }, submit);
   const form = el(
     "form",
     { class: "login-card", novalidate: true, "aria-labelledby": "su-title" },
@@ -520,7 +521,7 @@ function showSetup() {
       if (!r.ok) throw Object.assign(new Error(j.error || L.login.failed), { field: j.field });
       box.hidden = true;
       fill(box);
-      location.hash = "#/hq/overview";
+      location.hash = "#/home/overview";
       applyMeta(await fetch("/api/meta").then((x) => x.json()).catch(() => ({})));
       start();
     } catch (err) {
@@ -529,7 +530,7 @@ function showSetup() {
       F[k].input.focus();
     } finally {
       go.disabled = false;
-      go.textContent = T.submit;
+      go.textContent = submit;
     }
   });
   fill(box, form);
@@ -538,11 +539,11 @@ function showSetup() {
 }
 
 // ---------- routing ----------
-// #/hq, #/hq/logs, #/hq/overview, #/hq/run/<agent>/<file> · #/p/<slug>, #/p/<slug>/tasks, #/p/<slug>/logs,
+// #/home, #/home/logs, #/home/overview, #/home/run/<agent>/<file> · #/p/<slug>, #/p/<slug>/tasks, #/p/<slug>/logs,
 // #/p/<slug>/run/<agent>/<file> · #/team · #/dm/<key> · #/commands
 function parseRoute() {
   const p = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
-  // A message's link is its conversation's plus its id: #/p/slug/chat/<id>, #/hq/activity/<id>, #/dm/key/<id>.
+  // A message's link is its conversation's plus its id: #/p/slug/chat/<id>, #/home/activity/<id>, #/dm/key/<id>.
   if (p[0] === "p" && p[1]) {
     const view = p[2] === "tasks" ? "board" : p[2] || "chat";
     return { server: p[1], view, a: p[3], b: p[4], m: view === "chat" ? p[3] : undefined };
@@ -552,18 +553,19 @@ function parseRoute() {
   if (p[0] === "commands") return { server: "hq", view: "commands", m: p[1] };
   if (p[0] === "dm") return { server: "dm", view: p[1] ? "dm" : "team", a: p[1], m: p[2] };
   if (p[0] === "home") {
-    // links from the first HQ version
+    // links from the first version
     if (p[1] === "dm" && p[2]) return { server: "dm", view: "dm", a: p[2] };
     if (p[1] === "work") return { server: "hq", view: "run", a: p[2], b: p[3] };
     if (p[1] === "overview") return { server: "hq", view: "overview" };
   }
-  const view = p[0] === "hq" && p[1] ? p[1] : "activity";
+  // #/home was #/hq once; links to that still work.
+  const view = ["home", "hq"].includes(p[0]) && ["logs", "overview", "run"].includes(p[1]) ? p[1] : "activity";
   return { server: "hq", view, a: p[2], b: p[3], m: view === "activity" ? p[2] : undefined };
 }
 function href(server, view, a, b) {
   if (server === "dm") return view === "dm" && a ? `#/dm/${encodeURIComponent(a)}` : "#/team";
   const rest = [view === "board" ? "tasks" : view, a, b].filter(Boolean).map(encodeURIComponent).join("/");
-  if (server === "hq") return view === "activity" ? "#/hq" : view === "commands" ? "#/commands" : `#/hq/${rest}`;
+  if (server === "hq") return view === "activity" ? "#/home" : view === "commands" ? "#/commands" : `#/home/${rest}`;
   return view === "chat" ? `#/p/${encodeURIComponent(server)}` : `#/p/${encodeURIComponent(server)}/${rest}`;
 }
 const runHref = (server, x) => href(server === "dm" ? "hq" : server, "run", x.agent, x.file);
@@ -617,7 +619,7 @@ function openSpace(id) {
   S.ws = id;
   store.set("cf.ws.v1", id);
   const open = project(S.route.server);
-  if (open && spaceOf(open) !== id) location.hash = "#/hq";
+  if (open && spaceOf(open) !== id) location.hash = "#/home";
   else renderAll();
 }
 // Opening a project that lives in another workspace (a link, a search, a notification) takes you there.
@@ -754,7 +756,7 @@ function renderSidebar() {
       chLink(href("hq", "overview"), icon("grid", "ico-18"), L.ch.overview, { on: r.server === "hq" && r.view === "overview" }),
       chLink(href("dm", "team"), icon("users", "ico-18"), L.ch.team, { on: r.server === "dm" && r.view === "team" }),
       S.st.commands ? chLink(CMD_HREF, icon("hash", "ico-18"), L.ch.commands, { on: r.server === "hq" && r.view === "commands", unread: isUnread(CMD, act().commands), chan: "commands" }) : null,
-      withActs(chLink("#/hq", icon("hash", "ico-18"), L.ch.activity, { on: r.server === "hq" && r.view !== "overview" && r.view !== "commands" && !watching(elsewhere), unread: isUnread("f:all", act().all), chan: "hq" }), [actLink(href("hq", "logs"), "thread", L.act.logs)]),
+      withActs(chLink("#/home", icon("hash", "ico-18"), L.ch.activity, { on: r.server === "hq" && r.view !== "overview" && r.view !== "commands" && !watching(elsewhere), unread: isUnread("f:all", act().all), chan: "hq" }), [actLink(href("hq", "logs"), "thread", L.act.logs)]),
       elsewhere.map((x) => voiceUser("hq", x)),
     ),
     ps.length
@@ -968,7 +970,7 @@ function jumpItems() {
   if (J.mode?.forward)
     return [
       S.st.commands ? { kind: "channel", to: CMD_HREF, draft: CMD, name: L.ch.commands, sub: L.commands.sub, lead: hashIco } : null,
-      { kind: "channel", to: "#/hq", draft: chanKey(null), name: L.ch.activity, sub: META.company, lead: hashIco },
+      { kind: "channel", to: "#/home", draft: chanKey(null), name: L.ch.activity, sub: META.company, lead: hashIco },
       ...allActive().map((p) => ({ kind: "channel", to: href(p.slug, "chat"), draft: chanKey(p.slug), name: p.slug, sub: p.name, lead: hashIco })),
       ...dmMembers()
         .filter((m) => m.agent)
@@ -978,7 +980,7 @@ function jumpItems() {
     { kind: "place", to: href("hq", "overview"), name: L.ch.overview, lead: () => icon("grid", "ico-18") },
     { kind: "place", to: href("dm", "team"), name: L.ch.team, lead: () => icon("users", "ico-18") },
     S.st.commands ? { kind: "channel", to: CMD_HREF, name: L.ch.commands, sub: L.commands.sub, lead: hashIco } : null,
-    { kind: "channel", to: "#/hq", name: L.ch.activity, sub: META.company, lead: hashIco },
+    { kind: "channel", to: "#/home", name: L.ch.activity, sub: META.company, lead: hashIco },
     ...allActive().map((p) => ({ kind: "channel", to: href(p.slug, "chat"), name: p.slug, sub: p.name, lead: hashIco })),
     ...(S.st.running || []).map((x) => ({ kind: "person", to: runHref(project(x.project) ? x.project : "hq", x), name: member(x.agent).name, sub: tr(L.jump.liveIn, { p: x.project }), live: true, lead: () => avatar(x.agent, 20) })),
     ...dmMembers().map((m) => ({ kind: "person", to: href("dm", "dm", m.key), name: m.name, lead: () => avatar(m.key, 20, true) })),
@@ -1573,7 +1575,7 @@ function renderFeed(list, home, slug) {
         fresh,
         ref: rq ? replyRef(rq) : null,
         cls: `${e.pending ? "partial" : ""} ${fresh && S.thinking.has(e.from) ? "calm" : ""}`,
-        extra: home && e.project ? el("span", { class: "where" }, el("a", { href: project(e.project) ? href(e.project, "chat") : "#/hq" }, `#${e.project}`)) : null,
+        extra: home && e.project ? el("span", { class: "where" }, el("a", { href: project(e.project) ? href(e.project, "chat") : "#/home" }, `#${e.project}`)) : null,
         body: [
           typed
             ? streamed(id, raw, { live: !!e.live, fresh })
@@ -2660,7 +2662,7 @@ function viewRun(d) {
           it.at,
           who(agent),
           L.startedWorkIn,
-          el("a", { class: "where-link", href: proj && project(proj) ? href(proj, "chat") : "#/hq" }, `#${proj || L.general}`),
+          el("a", { class: "where-link", href: proj && project(proj) ? href(proj, "chat") : "#/home" }, `#${proj || L.general}`),
           tasks.length ? el("span", { class: "sys-tasks" }, tasks.join("\n")) : null,
         ),
       );
@@ -3834,11 +3836,11 @@ function channelItems(slug) {
   return [
     isUnread(sk, last) ? { label: L.act.markRead, icon: "checks", run: () => markSeen(sk, last) && renderSidebar() } : null,
     SEP,
-    !(S.route.server === server && ["chat", "activity"].includes(S.route.view)) ? { label: L.act.openChat, icon: "hash", run: go(slug ? href(slug, "chat") : "#/hq") } : null,
+    !(S.route.server === server && ["chat", "activity"].includes(S.route.view)) ? { label: L.act.openChat, icon: "hash", run: go(slug ? href(slug, "chat") : "#/home") } : null,
     slug ? { label: L.act.tasks, icon: "listChecks", run: go(href(slug, "board")) } : null,
     { label: L.act.logs, icon: "thread", run: go(href(server, "logs")) },
     SEP,
-    ...linkItems(slug ? href(slug, "chat") : "#/hq"),
+    ...linkItems(slug ? href(slug, "chat") : "#/home"),
   ];
 }
 function commandsItems() {
@@ -3880,8 +3882,8 @@ function askAbout(t, slug) {
 function toolItems(item) {
   return [{ label: L.act.copyInput, icon: "copy", run: () => copyText(item.input) }, item.out != null ? { label: L.act.copyOutput, icon: "copy", run: () => copyText(item.out) } : null];
 }
-// Discord's message menu, minus what HQ has no use for (threads, reminders, apps, reports): quick reactions on top,
-// then replying and forwarding, then the rest.
+// Discord's message menu, minus what the web app has no use for (threads, reminders, apps, reports): quick reactions on
+// top, then replying and forwarding, then the rest.
 function messageItems(d) {
   const own = isOwner(d.key);
   const sk = seenKeyOfRoute();
@@ -4022,7 +4024,7 @@ function convHref(conv) {
   const k = conv.slice(2);
   if (conv.startsWith("c:")) return CMD_HREF;
   if (conv.startsWith("d:")) return href("dm", "dm", k);
-  return k === "all" ? "#/hq/activity" : href(k, "chat") + "/chat";
+  return k === "all" ? "#/home/activity" : href(k, "chat") + "/chat";
 }
 const msgHref = (conv, sid) => `${convHref(conv)}/${sid}`;
 function setMarks(m) {
@@ -4043,7 +4045,7 @@ async function saveMark(body, before) {
   }
 }
 
-// Reactions: the owner's, kept in HQ. The picker's quick row leads with the ones used most.
+// Reactions: the owner's, kept on the server. The picker's quick row leads with the ones used most.
 const EMOJI = Object.keys(L.emoji);
 const EMOJI_COLS = 8;
 const emojiName = (e) => L.emoji[e] ?? e;
@@ -4241,7 +4243,7 @@ function draftTo(ck, text, h) {
 
 // Speak Message reads it aloud with the browser's own voice. Agents often write in the owner's language; a handful
 // of common words tells Indonesian from the browser's default.
-// With ElevenLabs or OpenAI picked in Settings → Voice, HQ's server makes the sound in the author's own voice instead.
+// With ElevenLabs or OpenAI picked in Settings → Voice, the server makes the sound in the author's own voice instead.
 const SPEAK = { ok: "speechSynthesis" in window, key: null, on: (d) => (CLOUD.key != null && CLOUD.key === (d.sid ?? d.text)) || (SPEAK.ok && speechSynthesis.speaking && SPEAK.key === (d.sid ?? d.text)) };
 const CLOUD = { audio: null, key: null };
 const cloudVoice = () => !!S.st?.voice?.speak && S.st.voice.speak !== "device";
@@ -4508,7 +4510,7 @@ chEl().addEventListener("click", (e) => {
 });
 
 // ---------- dropping files on the window ----------
-// Files dragged anywhere over HQ go to the open conversation's composer, as on Discord; a card says where.
+// Files dragged anywhere over the web app go to the open conversation's composer, as on Discord; a card says where.
 const DROP = el("div", { class: "drop-zone", hidden: true }, el("div", { class: "dz-card" }, el("span", { class: "dz-ico" }, icon("upload", "ico-28")), el("b", { class: "dz-title" })));
 document.body.append(DROP);
 let dragDepth = 0;
@@ -4530,7 +4532,7 @@ document.addEventListener("dragover", (e) => {
 document.addEventListener("dragleave", (e) => {
   if (hasFiles(e) && --dragDepth <= 0) (dragDepth = 0), (DROP.hidden = true);
 });
-// A file let go anywhere else would replace HQ with the file; it is always caught here.
+// A file let go anywhere else would replace the web app with the file; it is always caught here.
 document.addEventListener("drop", (e) => {
   if (!hasFiles(e)) return;
   e.preventDefault();
@@ -4593,7 +4595,7 @@ async function start() {
   }
   // A new install opens on the page that says what's left to do.
   if (!location.hash && S.st.setup) {
-    history.replaceState(null, "", "#/hq/overview");
+    history.replaceState(null, "", "#/home/overview");
     S.route = parseRoute();
   }
   $("#app").hidden = false;

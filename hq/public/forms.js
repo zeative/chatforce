@@ -250,7 +250,7 @@ function layout(fields) {
   return out;
 }
 
-// Sends one change and waits until it has landed: HQ's own at once, the agents' when their server has answered.
+// Sends one change and waits until it has landed: the server's own at once, the agents' when theirs has answered.
 function sendChange(op, args, rowId) {
   return api("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op, args }) }).then((j) => {
     SET.v = null;

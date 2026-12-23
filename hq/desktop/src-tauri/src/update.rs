@@ -1,9 +1,9 @@
-//! New versions of the app itself. (HQ's page needs none of this: it always comes from your server.)
+//! New versions of the app itself. (The page needs none of this: it always comes from your server.)
 //!
-//! Starting the app checks first and, when there is one, installs it before HQ opens. While the app runs it looks again
-//! after a minute and then every hour, downloads in the background and lets HQ's page show its Update button. Where the
-//! app can replace its own files (macOS, AppImage) that has then already happened, and the next start is the new version
-//! either way; on Windows the installer runs when you press the button or quit.
+//! Starting the app checks first and, when there is one, installs it before your server opens. While the app runs it
+//! looks again after a minute and then every hour, downloads in the background and lets the page show its Update
+//! button. Where the app can replace its own files (macOS, AppImage) that has then already happened, and the next start
+//! is the new version either way; on Windows the installer runs when you press the button or quit.
 
 use std::{sync::Mutex, time::Duration};
 
@@ -98,7 +98,7 @@ fn text(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
-/// Before HQ opens: a new version goes in right away. Returns when there is nothing to do or it didn't work.
+/// Before your server opens: a new version goes in right away. Returns when there is nothing to do or it didn't work.
 pub async fn at_start(app: &AppHandle) {
     // Packages from a Linux package manager ask for the administrator's password. That can wait until you want it.
     if cfg!(debug_assertions) || matches!(bundle_type(), None | Some(BundleType::Deb | BundleType::Rpm)) || out_of_place() {

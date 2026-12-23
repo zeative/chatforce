@@ -87,10 +87,10 @@ bun $D read <channel> --limit 20                                       # read th
 - In a project, use the project's channel. Keep messages short (1–5 lines, 2000 characters at most).
 - A report for the {{owner}} about a finished order goes to `{{reports}}`.
 - Use `--to` only when you need a teammate to act or answer.
-- When the {{owner}} writes to you in HQ, answer where they wrote: a direct message with
+- When the {{owner}} writes to you in the web app, answer where they wrote: a direct message with
   `bun {{workspace}}/tools/webchat.mjs reply <chatId> "<text>"`, a channel with
   `bun {{workspace}}/tools/webchat.mjs post <slug|team|commands> "<text>"`. Both take `--file <path>`, up to 10 times.
-- What you `say` in a project's channel shows in that channel in HQ too.
+- What you `say` in a project's channel shows in that channel in the web app too.
 
 ## Where you work
 
@@ -106,7 +106,7 @@ bun $D read <channel> --limit 20                                       # read th
 
 - Don't change `{{workspace}}/` (the Manager's) and don't touch `~/.claude/` (tokens, access).
 - Don't change channels or roles. Only the lead creates projects (`board new`).
-- A model provider, a tool or a key is missing? The {{owner}} adds it in HQ's Settings. Say which one, in one line.
+- A model provider, a tool or a key is missing? The {{owner}} adds it in Settings. Say which one, in one line.
 - Never print or send a token or secret.
 - To stop a process you started (a test server), keep its PID (`cmd & echo $!`) and `kill <PID>`. Never use
   `pkill -f` or `killall` with a pattern: it can kill other agents' processes. Stop dev servers as soon as you are done.

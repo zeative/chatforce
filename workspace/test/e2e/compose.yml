@@ -6,7 +6,7 @@ services:
         limits:
           cpus: "2"
           memory: 4G
-  hq:
+  web:
     volumes:
       - ./workspace/test/e2e:/e2e:ro
       - ./hq/catalog.mjs:/e2e-catalog.mjs:ro

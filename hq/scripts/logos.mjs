@@ -1,6 +1,6 @@
 // The phone app draws the same brand logos as the web: this packs public/logos/*.svg into mobile/src/logos.ts.
-// Run `node hq/scripts/logos.mjs` after adding or changing one. It stops when a file has something HQ's security policy
-// blocks or the phone can't draw.
+// Run `node hq/scripts/logos.mjs` after adding or changing one. It stops when a file has something the web app's
+// security policy blocks or the phone can't draw.
 //
 // Adding one: the brand's current mark, as it looks on a dark background (#2b2d31) at 18 px, run through SVGO, ids starting
 // with the file's name. Sources so far: the brands' own sites and press kits (Apify, Context7, Dokploy, Exa, Fireworks,

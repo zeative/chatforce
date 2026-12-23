@@ -42,7 +42,7 @@ export function Hello() {
           value={f.server}
           onChangeText={f.setServer}
           style={st.input}
-          placeholder="hq.example.com"
+          placeholder="chatforce.example.com"
           placeholderTextColor={C.dim}
           autoCapitalize="none"
           autoCorrect={false}
@@ -90,7 +90,7 @@ export function Hello() {
       </View>
       <Press onPress={demo} hitSlop={10} style={{ alignSelf: 'center', marginTop: 18 }}>
         <T w="semibold" size={15} lh={20} color={C.muted}>
-          {'No HQ yet? '}
+          {'No server yet? '}
           <T w="semibold" size={15} lh={20} color={C.accent}>Try the demo</T>
         </T>
       </Press>

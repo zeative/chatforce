@@ -1,6 +1,7 @@
-// HQ Settings on the phone: the same sections the web draws, sent by the server as data (hq/settings.mjs, GET /api/settings).
-// One loop serves every open settings screen. A change to HQ itself is saved at once; a change to the agents comes back
-// as a job, and the loop asks faster until the agent server has answered it. The demo answers from hq/demo.ts instead.
+// Settings on the phone: the same sections the web draws, sent by the server as data (hq/settings.mjs, GET
+// /api/settings). One loop serves every open settings screen. A change to the server itself is saved at once; a change
+// to the agents comes back as a job, and the loop asks faster until the agent server has answered it. The demo answers
+// from hq/demo.ts instead.
 import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-audio';
 import { File, Paths } from 'expo-file-system';
 import { AppState, Platform } from 'react-native';
@@ -65,7 +66,7 @@ export type SRow = Action & {
   kind: 'info' | 'text' | 'select' | 'number' | 'toggle' | 'button' | 'link' | 'item' | 'order' | 'voice' | 'meter' | 'client' | 'keys' | 'swatches' | 'pair';
   id?: string;
   label: string;
-  // A fact that belongs under the name ("No token", "Active 2 h ago"). HQ never sends explanations.
+  // A fact that belongs under the name ("No token", "Active 2 h ago"). The server never sends explanations.
   detail?: string | null;
   // Only for `voice`: the chosen voice's name, until the library has loaded.
   hint?: string;
@@ -85,7 +86,7 @@ export type SRow = Action & {
   valueKey?: string;
   empty?: null;
   icon?: string;
-  // A brand (public/logos on HQ); `icon` stands in when this app doesn't have it yet.
+  // A brand (public/logos on the server); `icon` stands in when this app doesn't have it yet.
   logo?: string;
   avatar?: string;
   badge?: string | null;
@@ -142,7 +143,7 @@ function busy(id: string, on: boolean) {
   set({ busy: b });
 }
 
-// Where settings come from and go to: the HQ you signed in to, or the demo's make-believe one.
+// Where settings come from and go to: the server you signed in to, or the demo's make-believe one.
 type Answer = { ok: boolean; job?: string; message?: string };
 const live = {
   read: () => hq.getV<Settings>(PATH),
@@ -150,7 +151,7 @@ const live = {
   forget: () => void hq.forget(PATH),
 };
 const server = () => (modeNow() === 'demo' ? demoServer : live);
-// Settings of one HQ never show under another.
+// Settings of one server never show under another.
 let from = '';
 function sameServer() {
   const now = modeNow() === 'demo' ? 'demo' : (hq.current()?.base ?? '');
@@ -209,7 +210,7 @@ export function useSettings() {
   return useSyncExternalStore(subscribe, read, read);
 }
 
-// Sends one change. HQ's own settings answer at once; the agents' come back as a job.
+// Sends one change. The server's own settings answer at once; the agents' come back as a job.
 export async function apply(a: Action, extra: Record<string, unknown>, rowId: string) {
   if (!a.op) return false;
   busy(rowId, true);
@@ -272,7 +273,7 @@ export function loadVoices() {
     });
 }
 
-// ---------- Speak Message in an agent's own voice (ElevenLabs or OpenAI, made by HQ's server) ----------
+// ---------- Speak Message in an agent's own voice (ElevenLabs or OpenAI, made by the server) ----------
 let player: AudioPlayer | null = null;
 let playing: string | null = null;
 let clip: File | null = null;
@@ -302,7 +303,7 @@ export async function speakCloud(text: string, who: string, key: string) {
   }).catch(() => null);
   if (!r) throw new Error(`Can't reach ${hq.hostOf(s.base)}.`);
   if (r.status === 401) throw new hq.SignedOut();
-  if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error || `HQ answered ${r.status}.`);
+  if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error || `The server replied ${r.status}.`);
   const buf = await r.arrayBuffer();
   if (playing !== key) return;
   let uri: string;

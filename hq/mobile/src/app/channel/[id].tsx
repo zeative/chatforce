@@ -44,7 +44,7 @@ export default function ChannelScreen() {
       ? 'The Manager’s channel hasn’t synced for a while. New replies may be late.'
       : bridge && !bridge.ok
         ? bridge.reason === 'outbox'
-          ? 'HQ can’t hand messages to the agents right now.'
+          ? 'The server can’t hand messages to the agents right now.'
           : `${bridge.pending ?? 0} ${bridge.pending === 1 ? 'message waits' : 'messages wait'} for the chat bridge.`
         : null;
   return (
@@ -68,7 +68,7 @@ export default function ChannelScreen() {
         list={list}
         placeholder={isCommands ? 'Message the Manager' : `Message #${ch.name}`}
         mentions={!isCommands}
-        // A real HQ hands a message that names nobody to the lead; only the demo needs an @mention.
+        // A real server hands a message that names nobody to the lead; only the demo needs an @mention.
         needsMention={isProject && (!live || !world.lead)}
         working={working}
         note={note}

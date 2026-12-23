@@ -84,7 +84,7 @@ export const ICONS = {
   host: { ios: 'globe', android: 'dns' },
   tools: { ios: 'wrench.and.screwdriver', android: 'build' },
 
-  // the names HQ sends with its settings (the web's Lucide names)
+  // the names the server sends with its settings (the web's Lucide names)
   paint: { ios: 'paintpalette.fill', android: 'palette-f' },
   chat: { ios: 'bubble.left.fill', android: 'chat_bubble-f' },
   message: { ios: 'bubble.left', android: 'chat_bubble' },
@@ -117,7 +117,7 @@ export const ICONS = {
 
 export type IconName = keyof typeof ICONS;
 
-// HQ names an icon in its settings the way the web does; one this app doesn't know yet is a plain dot.
+// The server names an icon in its settings the way the web does; one this app doesn't know yet is a plain dot.
 const ALIAS: Record<string, IconName> = { x: 'close', grid: 'overview', forum: 'logs', thread: 'logs', pencil: 'edit', external: 'outside', arrow: 'outside', zap: 'bolt', logout: 'signOut', listChecks: 'tasks', smilePlus: 'smile', volume: 'speak', fileText: 'file', discord: 'logs', team: 'users' };
 export const iconOf = (name?: string | null): IconName => {
   if (!name) return 'dot';

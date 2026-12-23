@@ -1,11 +1,12 @@
 "use strict";
-// Settings: a popup over HQ laid out like Discord's settings, at #/settings/<section>. The sidebar groups the sections
-// (Preferences, Agents, Code, Connections, System); each section is cards of rows: a label on the left, a control on the
-// right, and no explanations. `detail` is for facts only ("No key", "Active 2 h ago"). The server describes its sections
-// as data (GET /api/settings, see settings.mjs) and this file draws them; Appearance, Chat, Notifications and Keybindings
-// belong to this browser and are drawn from PREF here. Changes to the agents go to the agent server and come back as a
-// job; the page polls until it lands. Anything that needs typing or choosing opens a dialog: see forms.js.
-// Runs after app.js and uses its helpers (el, fill, icon, ICONS, $, api, toast, store, PREF, S, member, avatar).
+// Settings: a popup over the web app laid out like Discord's settings, at #/settings/<section>. The sidebar groups the
+// sections (Preferences, Agents, Code, Connections, System); each section is cards of rows: a label on the left, a
+// control on the right, and no explanations. `detail` is for facts only ("No key", "Active 2 h ago"). The server
+// describes its sections as data (GET /api/settings, see settings.mjs) and this file draws them; Appearance, Chat,
+// Notifications and Keybindings belong to this browser and are drawn from PREF here. Changes to the agents go to the
+// agent server and come back as a job; the page polls until it lands. Anything that needs typing or choosing opens a
+// dialog: see forms.js. Runs after app.js and uses its helpers (el, fill, icon, ICONS, $, api, toast, store, PREF, S,
+// member, avatar).
 
 Object.assign(ICONS, {
   gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
@@ -91,7 +92,7 @@ function openSettings(section) {
   const box = $("#settings");
   const first = box.hidden || box.classList.contains("closing");
   if (first) {
-    if (box.hidden) SET.from = SET.lastPlace || "#/hq";
+    if (box.hidden) SET.from = SET.lastPlace || "#/home";
     clearTimeout(SET.hideTimer);
     box.classList.remove("closing");
     box.hidden = false;
@@ -126,7 +127,7 @@ function closeSettings(elsewhere) {
   if (!settingsOpen()) return;
   hideSettings();
   SET.q = "";
-  const to = elsewhere || SET.from || "#/hq";
+  const to = elsewhere || SET.from || "#/home";
   S.backFromSettings = elsewhere ? null : to;
   if (location.hash !== to) location.hash = to;
   else S.backFromSettings = null;
@@ -870,7 +871,7 @@ function drawPair() {
   const fact = (label, value, mono, what) => el("div", { class: "pair-fact" }, el("span", { class: "set-field-label" }, label), el("span", { class: `pair-v ${mono ? "mono" : ""}` }, value, what && on ? el("button", { class: "icon-btn", type: "button", "aria-label": `Copy the ${label.toLowerCase()}`, "data-tip": "Copy", onclick: () => copyText(what) }, icon("copy", "ico-16")) : null));
   fill(
     PAIR.node,
-    el("div", { class: `pair-code ${on && !local ? "" : "off"}` }, local ? el("p", { class: "pair-local" }, icon("info", "ico-20"), `A phone can't open ${location.hostname}. Open HQ at an address it can reach.`) : on ? qr(PAIR.link) : PAIR.busy ? icon("loader", "ico-20 spin") : again("New code")),
+    el("div", { class: `pair-code ${on && !local ? "" : "off"}` }, local ? el("p", { class: "pair-local" }, icon("info", "ico-20"), `A phone can't open ${location.hostname}. Open Chatforce at an address it can reach.`) : on ? qr(PAIR.link) : PAIR.busy ? icon("loader", "ico-20 spin") : again("New code")),
     el(
       "div",
       { class: "pair-facts" },

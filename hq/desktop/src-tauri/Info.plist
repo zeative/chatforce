@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <!-- An HQ on your own network has no certificate. The app itself refuses plain http to anywhere else (src/hq.rs). -->
+  <!-- A server on your own network has no certificate. The app itself refuses plain http to anywhere else (src/hq.rs). -->
   <key>NSAppTransportSecurity</key>
   <dict>
     <key>NSAllowsArbitraryLoadsInWebContent</key>
@@ -11,7 +11,7 @@
     <true/>
   </dict>
   <key>NSLocalNetworkUsageDescription</key>
-  <string>Chatforce connects to your HQ when it runs on your own network.</string>
+  <string>Chatforce connects to your server when it runs on your own network.</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>Chatforce uses the microphone when you dictate a message.</string>
   <key>NSSpeechRecognitionUsageDescription</key>

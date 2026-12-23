@@ -9,7 +9,7 @@
 // The daemon wakes agents from two sources:
 //   1. Project boards (tools/board.mjs): a "todo" task whose dependencies are all "done" goes to its owner.
 //      Ready tasks run in parallel. When every task of a project is done, the lead is woken once to wrap up.
-//   2. The message queue (~/agents/_queue): fed by `start`, `discord.mjs say --to`, `board block` and the HQ chat.
+//   2. The message queue (~/agents/_queue): fed by `start`, `discord.mjs say --to`, `board block` and the web chat.
 // Agents never start other agents directly.
 // Safety: a cap on parallel runs, a free-RAM floor, a load ceiling, a wake budget per task/project,
 // a timeout per run and a STOP file (emergency brake).
@@ -39,7 +39,7 @@ const STATE = join(ROOT, "_state.json");
 const RUNNING = join(ROOT, "_running.json");
 const STOP = join(ROOT, "STOP");
 const HEARTBEAT = join(ROOT, "daemon.heartbeat");
-const EDGES = join(ROOT, "_edges.jsonl"); // who messaged whom, read by the HQ web app
+const EDGES = join(ROOT, "_edges.jsonl"); // who messaged whom, read by the web app
 const DISCORD = join(TOOLS, "discord.mjs");
 const BOARD = join(TOOLS, "board.mjs");
 const WEBCHAT = join(TOOLS, "webchat.mjs");
@@ -65,11 +65,12 @@ function limitOf(budgetKey) {
 }
 
 // Who a queued message is from decides how it is treated:
-//   owner   the human owner (via the Manager, Discord or the HQ chat): never held back, interrupts a running agent
+//   owner   the human owner (via the Manager, Discord or the web chat): never held back, interrupts a running agent
 //   manager the Manager acting on its own: interrupts too
 //   agent   a teammate: may interrupt after the run has gone 3 minutes
 //   system  automatic notices: never interrupt, run on the light model
-// `hq` says which HQ conversation it belongs to ({ chat: { key, id } }, { project } or { commands: true }), for notices.
+// `hq` says which conversation of the web app it belongs to ({ chat: { key, id } }, { project } or { commands: true }),
+// for notices.
 const BOSS = new Set(["owner", "manager"]);
 
 // ---------- queue (also used by discord.mjs say --to, board.mjs block and webchat.mjs) ----------
@@ -92,10 +93,10 @@ export function enqueue(job) {
   logEdge({ ...job, kind });
 }
 
-// The HQ feed draws who talked to whom. Queue files disappear once served, so keep a small log.
+// The feed draws who talked to whom. Queue files disappear once served, so keep a small log.
 function logEdge(job) {
   try {
-    if (job.edge === false) return; // HQ messages: the DM or channel already shows them
+    if (job.edge === false) return; // from the web app: the DM or channel already shows them
     const from = job.fromKey ?? (job.kind === "owner" ? "owner" : job.kind === "manager" || job.kind === "system" ? "manager" : null);
     if (!from || from === job.target) return;
     if (existsSync(EDGES) && statSync(EDGES).size > 1_000_000) writeFileSync(EDGES, readFileSync(EDGES, "utf8").slice(-200_000).replace(/^[^\n]*\n/, ""));
@@ -200,7 +201,7 @@ function rolePrompt(key, members) {
     agents: ROOT,
     commands: cfg.channels.commands,
     reports: cfg.channels.reports,
-    place: discord() ? "in Discord and in HQ, the owner's web app" : "in HQ, the owner's web app",
+    place: discord() ? "in Discord and in the owner's web app" : "in the owner's web app",
     // The browser can be left out of the image (see the Dockerfile).
     browser: process.env.PLAYWRIGHT_MCP_EXECUTABLE_PATH
       ? `- **Look at what you build.** Chromium is installed: \`chromium --headless --no-sandbox --disable-gpu --hide-scrollbars --window-size=1440,900 --screenshot=/tmp/<name>.png <url>\`, then open the picture with Read (390,844 for a phone). To click and type, use the Playwright tools if you have them.\n`
@@ -432,7 +433,7 @@ function runAgent(run, retry = false) {
   prune(join(home, "logs"), LOG_KEEP_MS);
   const liveName = `${new Date().toISOString().replace(/[:.]/g, "-")}__${project || "general"}.jsonl`;
   const liveFile = join(liveDir, liveName);
-  // Every run streams to this file for the HQ app, without secret values (see liveMask in manage.mjs).
+  // Every run streams to this file for the web app, without secret values (see liveMask in manage.mjs).
   const mask = mgr.liveMask();
   const write = (lines) => lines.length && appendFileSync(liveFile, lines.join("\n") + "\n");
   write(mask.line(JSON.stringify({ type: "cf_start", agent, project: project ?? null, at: new Date().toISOString(), tasks: tasks.map((t) => ({ id: t.id, title: t.title })) })));

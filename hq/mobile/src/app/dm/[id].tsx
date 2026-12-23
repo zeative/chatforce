@@ -30,7 +30,7 @@ export default function DM() {
         mentions={false}
         working={working}
         note={offline ? `Can't reach ${world.server}. Trying again…` : null}
-        readOnly={canChat ? undefined : `${p.name} can't chat from HQ.`}
+        readOnly={canChat ? undefined : `${p.name} can't chat here.`}
         intro={
           <View style={{ paddingHorizontal: 16, paddingTop: 24, paddingBottom: 8 }}>
             <Avatar id={p.id} size={72} />

@@ -1,11 +1,11 @@
 #!/bin/sh
 # Installs Chatforce for desktop on macOS and Linux:
 #
-#   curl -fsSL https://raw.githubusercontent.com/zeative/chatforce/main/hq/desktop/install.sh | sh
+#   curl -fsSL https://github.com/zeative/chatforce/releases/latest/download/install.sh | sh
 #
 # It downloads the newest release from GitHub, checks it against the release's checksums and puts it with your other apps:
 # in /Applications on macOS, and for your user alone (no administrator password) on Linux. Running it again updates or
-# repairs the app; your HQ's address and sign-in stay.
+# repairs the app; your server's address and sign-in stay.
 set -eu
 
 release="${CHATFORCE_RELEASE:-https://github.com/zeative/chatforce/releases/latest/download}"

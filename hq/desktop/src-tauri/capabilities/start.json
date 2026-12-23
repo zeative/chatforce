@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "start",
-  "description": "The app's own start page. What HQ's page may do is granted to its address alone, in src/hq.rs.",
+  "description": "The app's own start page. What the server's page may do is granted to its address alone, in src/hq.rs.",
   "windows": ["main"],
   "permissions": [
     "allow-boot",

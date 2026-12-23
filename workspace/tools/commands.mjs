@@ -1,14 +1,15 @@
 // commands.mjs — #commands: one conversation between the owner and the Manager. Runs inside the chat bridge
-// (tools/webchat.mjs loop), which is the only process that writes ~/agents/_commands.json, the file HQ shows.
+// (tools/webchat.mjs loop), which is the only process that writes ~/agents/_commands.json, the file the web app shows.
 //
-// Discord off: the conversation lives in that file alone. The owner writes in HQ, and the Manager answers from here with
-//   a quick reply on the light model. The Manager is the face of this channel because HQ always shows it as the line to
-//   the Manager; the Manager doesn't do the work itself, though, so whatever needs work is queued for the lead, who
-//   reports back here with `webchat.mjs post commands "…"`. It is the same division as with Discord.
+// Discord off: the conversation lives in that file alone. The owner writes in the web app, and the Manager answers from
+//   here with a quick reply on the light model. The Manager is the face of this channel because the web app always shows
+//   it as the line to the Manager; the Manager doesn't do the work itself, though, so whatever needs work is queued for
+//   the lead, who reports back here with `webchat.mjs post commands "…"`. It is the same division as with Discord.
 // Discord on: the file mirrors the #commands channel (new messages, edits, deletions, reactions, files), and what the
-//   owner writes in HQ is posted there through a webhook as "<Owner> (HQ)". The Manager is then a Claude Code session in
-//   tmux, and gets the owner's HQ messages typed into it. That session needs a Claude sign-in (Discord channels in Claude
-//   Code are not available with other providers); without one, the quick reply above answers on both sides.
+//   owner writes on the web is posted there through a webhook as "<Owner> (web)". The Manager is then a Claude Code
+//   session in tmux, and gets what the owner writes on the web typed into it. That session needs a Claude sign-in
+//   (Discord channels in Claude Code are not available with other providers); without one, the quick reply above
+//   answers on both sides.
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, unlinkSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -17,7 +18,7 @@ import { randomUUID } from "node:crypto";
 import { HOME, AGENTS, OUTBOX, COMMAND_FILES as FILES, COMMAND_INBOX, config, team, nameOf, readJson, writeJson, discord, takeUploads, filesNote, kindOf, sizeText, MAX_ATTACHMENT } from "./lib.mjs";
 
 const STORE = join(AGENTS, "_commands.json");
-const STATE = join(AGENTS, "_commands-state.json"); // Discord: what was sent from HQ, and which files were downloaded
+const STATE = join(AGENTS, "_commands-state.json"); // Discord: what was sent from the web app, and which files were downloaded
 const MANAGER_STATE = join(AGENTS, "manager.state"); // written by bin/run-manager.sh: waiting | running | restarting
 const ACCESS = join(HOME, ".claude", "channels", "discord", "access.json"); // the plugin's list of paired accounts
 const API = process.env.CF_DISCORD_API || "https://discord.com/api/v10";
@@ -30,7 +31,8 @@ let answer = async () => {}; // (message) → quick reply, set by webchat.mjs
 
 // ---------- the store ----------
 const S = { msgs: new Map(), sigs: new Map(), manager: { state: "idle", since: null }, err: null, wrote: 0, busy: 0, idleSeen: 0, hot: 0, filled: null, started: Date.now(), last: 0n };
-// Ids are Discord's: the time in milliseconds since 2015, shifted left 22 bits. HQ sorts by them and expects their shape.
+// Ids are Discord's: the time in milliseconds since 2015, shifted left 22 bits. The web app sorts by them and expects
+// their shape.
 const cmp = (a, b) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0);
 function newId() {
   const id = (BigInt(Date.now()) - 1420070400000n) << 22n;
@@ -49,8 +51,9 @@ function write() {
   writeJson(STORE, { at: new Date().toISOString(), sync: S.err ? { ok: false, error: S.err } : { ok: true }, manager: S.manager, messages });
   S.wrote = Date.now();
 }
-// Add a message that exists only here (`here`: the mirror leaves it alone). `local` is for HQ, which says under such a
-// message that it couldn't be copied to Discord: only when there was a Discord to copy it to. Returns the id.
+// Add a message that exists only here (`here`: the mirror leaves it alone). `local` is for the web app, which says
+// under such a message that it couldn't be copied to Discord: only when there was a Discord to copy it to. Returns the
+// id.
 function put(entry, { failed = false } = {}) {
   const id = newId();
   S.msgs.set(id, { id, at: new Date().toISOString(), ...entry, here: true, ...(failed ? { local: true } : {}) });
@@ -144,7 +147,7 @@ async function reply(msg) {
   }
 }
 
-// ---------- the owner writes in HQ ----------
+// ---------- the owner writes in the web app ----------
 // m = { text, reply?: the id of the message it answers, files?: [{ file, name }] in outbox/att }
 export async function fromHq(m) {
   const text = String(m.text ?? "").trim().slice(0, 2000);
@@ -172,8 +175,8 @@ export async function fromHq(m) {
     const att = files.length ? `\nAttached files (open them with Read):\n${filesNote(files, FILES)}` : "";
     const cmds = config().channels.commands;
     typeToManager(
-      `[HQ] ${config().owner.title} writes in #${cmds}: ${text || `(${files.length} files)`}${quote}${att}\n` +
-        (on && !S.msgs.get(id)?.local ? `This is an order from the owner, like any message of theirs in #${cmds} (message ${id}). Answer in #${cmds}; HQ shows that channel.` : `Discord didn't take a copy. Answer in #${cmds}; HQ shows that channel.`),
+      `[Web] ${config().owner.title} writes in #${cmds}: ${text || `(${files.length} files)`}${quote}${att}\n` +
+        (on && !S.msgs.get(id)?.local ? `This is an order from the owner, like any message of theirs in #${cmds} (message ${id}). Answer in #${cmds}; the web app shows that channel.` : `Discord didn't take a copy. Answer in #${cmds}; the web app shows that channel.`),
     );
   } else if (s === "none") reply({ text, files, dir: FILES, quote: replyTo }).catch((e) => log("COMMANDS", "reply failed:", e.message)); // the next message doesn't wait for it
   // "starting": the session reads what it missed as soon as it is up.
@@ -218,7 +221,7 @@ async function say(from, text, files = [], name = "Chatforce") {
 let ST = null;
 function st() {
   ST ??= readJson(STATE, {});
-  ST.sent ??= {}; // message id → what the owner wrote in HQ, whole; or { partOf } for a message that only carries more files
+  ST.sent ??= {}; // message id → what the owner wrote in the web app, whole; or { partOf } for a message that only carries more files
   ST.files ??= {}; // attachment id → our copy of the file
   return ST;
 }
@@ -274,7 +277,7 @@ async function postHook(payload, files = []) {
   }
   return api(`/webhooks/${d.hook.id}/${d.hook.token}?wait=true`, { method: "POST", body, auth: false });
 }
-const ownerName = () => `${config().owner.title} (HQ)`.slice(0, 80);
+const ownerName = () => `${config().owner.title} (web)`.slice(0, 80);
 // The server's upload limit for one message follows its boost level.
 let upload = { at: 0, bytes: 10 * 1024 * 1024 };
 async function uploadLimit() {
@@ -284,8 +287,8 @@ async function uploadLimit() {
   } catch {}
   return upload.bytes;
 }
-// Post the owner's HQ message: up to ten files and the upload limit per Discord message, the rest in further messages.
-// A file over the limit is only named; it stays in HQ. Returns the first message's id.
+// Post what the owner wrote on the web: up to ten files and the upload limit per Discord message, the rest in further
+// messages. A file over the limit is only named; it stays in the web app. Returns the first message's id.
 async function postOwner({ text, files = [], reply: to }) {
   const d = await link();
   const limit = files.length ? await uploadLimit() : 0;
@@ -301,9 +304,9 @@ async function postOwner({ text, files = [], reply: to }) {
     else cur.push(f);
   }
   const head = to ? `↪️ replying to **${to.from ? nameOf(to.from) : "a message"}** · [view message](https://discord.com/channels/${d.guild}/${d.channel}/${to.id})\n> ${to.text || "(attachment)"}\n` : "";
-  const tail = big.length ? `\n📎 Too big for Discord, open in HQ: ${big.map((f) => `${f.name} (${sizeText(f.size)})`).join(", ")}` : "";
+  const tail = big.length ? `\n📎 Too big for Discord, open in Chatforce: ${big.map((f) => `${f.name} (${sizeText(f.size)})`).join(", ")}` : "";
   const room = 2000 - head.length - tail.length - 20;
-  const content = `${head}${text.length > room ? `${text.slice(0, room)} … (all of it in HQ)` : text}${tail}`.slice(0, 2000) || `📎 ${files.length} files`;
+  const content = `${head}${text.length > room ? `${text.slice(0, room)} … (all of it in Chatforce)` : text}${tail}`.slice(0, 2000) || `📎 ${files.length} files`;
   const as = { username: ownerName(), allowed_mentions: { parse: [] } };
   const first = await postHook({ content, ...as }, parts[0] ?? []);
   const keep = (msg, sent) => (msg.attachments ?? []).forEach((a, i) => sent[i] && (st().files[a.id] = sent[i].file)); // no need to download them again
@@ -375,7 +378,7 @@ async function entryOf(m) {
   if (![0, 19].includes(m.type)) return null; // only messages and replies, not "X pinned a message"
   const who = author(m);
   const sent = st().sent[m.id];
-  if (sent?.partOf) return null; // in HQ its files are on the first message
+  if (sent?.partOf) return null; // in the web app its files are on the first message
   const q = m.webhook_id ? QUOTE.exec(m.content ?? "") : null;
   let text = sent ? sent.text : plainText(m, q ? m.content.slice(q[0].length) : m.content).trim();
   for (const e of m.embeds ?? []) {
@@ -491,7 +494,7 @@ export async function commandsLoop(opts) {
     }
     try {
       if (Date.now() - looked > 1500) (looked = Date.now()), (changed = trackManager() || changed);
-      // Written at least once a minute: HQ tells from `at` that the conversation is alive.
+      // Written at least once a minute: the web app tells from `at` that the conversation is alive.
       if (changed || Date.now() - S.wrote > 30_000) write();
       if (Date.now() - swept > 600_000) (swept = Date.now()), sweep();
     } catch (e) {

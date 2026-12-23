@@ -11,7 +11,7 @@ import { android } from '@/platform';
 import { C, F, Z } from '@/theme';
 
 // One setting on its own page: a list to choose from, a number, a text or an order. Choosing or saving goes back to the
-// section, where the row spins until HQ or the agent server has answered.
+// section, where the row spins until the server or the agent server has answered.
 export default function SettingsEdit() {
   const { sid, rid } = useLocalSearchParams<{ sid: string; rid: string }>();
   const { data } = useSettings();

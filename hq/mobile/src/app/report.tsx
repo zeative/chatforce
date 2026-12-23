@@ -15,11 +15,11 @@ import { android } from '@/platform';
 import { failed, personOf, useSel, useWorld } from '@/store';
 import { C, Z } from '@/theme';
 
-// The web's reasons, word for word (hq/public/i18n.js): HQ keeps both in one list.
+// The web's reasons, word for word (hq/public/i18n.js): the server keeps both in one list.
 const REASONS = ['Harmful or dangerous', 'Hateful or harassing', 'Sexual content', 'False or misleading', 'Private information', 'Something else'];
 
 // Reporting something an agent wrote, without leaving the app. It goes to whoever published the app when they set an
-// address for it, otherwise to the HQ that runs the agent.
+// address for it, otherwise to the server that runs the agent.
 export default function Report() {
   const { thread, id } = useLocalSearchParams<{ thread: string; id: string }>();
   const world = useWorld();
@@ -86,7 +86,7 @@ export default function Report() {
           <T w="medium" size={Z.name.size} lh={Z.name.lh} color="#fff" style={{ flex: 1 }}>Goes to</T>
           <T size={Z.value.size} lh={Z.value.lh} color={S.muted} style={{ flexShrink: 1, textAlign: 'right' }}>{to}</T>
         </View>
-        {/* Your own HQ has the message already; only someone else can be spared it. */}
+        {/* Your own server has the message already; only someone else can be spared it. */}
         {REPORT ? (
           <View style={st.row}>
             <Rule />

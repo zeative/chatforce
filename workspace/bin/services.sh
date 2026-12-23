@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Background services, each in its own tmux session (svc-<name>) with a restart loop (bin/service-loop.sh):
 #   agents    the agent daemon and scheduler (tools/agent.mjs daemon)
-#   webchat   the HQ chat bridge, #commands included (tools/webchat.mjs loop)
-#   settings  applies what is changed in HQ's Settings (tools/settings.mjs loop)
+#   webchat   the web chat bridge, #commands included (tools/webchat.mjs loop)
+#   settings  applies what is changed in Settings (tools/settings.mjs loop)
 #   access    with Discord: opens new channels to the paired owner every minute
 # With Discord connected there is also the Manager's own session, "claude" (bin/run-manager.sh).
 #

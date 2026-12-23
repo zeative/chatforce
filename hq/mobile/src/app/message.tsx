@@ -17,7 +17,7 @@ import { C } from '@/theme';
 
 // The same message on the web: its conversation's address plus its id.
 function linkOf(server: string, thread: string, id: string) {
-  const conv = thread === 'commands' ? '#/commands' : thread === 'team-activity' ? '#/hq/activity' : thread.startsWith('dm:') ? `#/dm/${thread.slice(3)}` : `#/p/${thread}/chat`;
+  const conv = thread === 'commands' ? '#/commands' : thread === 'team-activity' ? '#/home/activity' : thread.startsWith('dm:') ? `#/dm/${thread.slice(3)}` : `#/p/${thread}/chat`;
   return `${current()?.base ?? `https://${server}`}/${conv}/${id}`;
 }
 
@@ -37,7 +37,7 @@ export default function MessageSheet() {
   const link = linkOf(world.server, thread, m.id);
   const closed = world.live && world.channels[thread]?.kind === 'project' && world.channels[thread].status !== 'active';
   const done = () => router.back();
-  // With ElevenLabs or OpenAI picked in HQ Settings → Voice, the author speaks in their own voice.
+  // With ElevenLabs or OpenAI picked in Settings → Voice, the author speaks in their own voice.
   const speakIt = () => {
     if (!world.live || world.voice.speak === 'device') return Speech.speak(m.text);
     speakCloud(m.text, m.author, `${thread}:${m.id}`).catch((e) => {

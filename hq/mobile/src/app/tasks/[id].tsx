@@ -30,7 +30,7 @@ const DONE_SHOWN = 12;
 export default function Tasks() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const world = useWorld();
-  // Opened from a link before HQ has answered, the project is only a name yet.
+  // Opened from a link before the server has answered, the project is only a name yet.
   const ch = world.channels[id] ?? { id, name: id };
   const board = usePoll<BoardData>(world.live ? `/api/board/${encodeURIComponent(ch.id)}` : null, 5000);
   const tasks = useMemo(() => (world.live ? (board.data ? boardTasks(board.data).reverse() : null) : demoTasks), [world.live, board.data]);

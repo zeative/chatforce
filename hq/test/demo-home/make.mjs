@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Writes a made-up agents' home for Kite Labs, with every time counted back from now, so HQ and the phone app can be run
-// and tested without a real agent server. Works with node or bun.
+// Writes a made-up agents' home for Kite Labs, with every time counted back from now, so the web app and the phone app
+// can be run and tested without a real agent server. Works with node or bun.
 //
 //   node make.mjs <folder> [--v2 | --v1 | --empty | --new]
 //
@@ -9,7 +9,7 @@
 //   --empty  a server that has just been installed: the default team, no projects, nobody signed in to Claude
 //   --new    no agent server yet: the folder is there and has nothing in it
 //
-// `agents.mjs` next to this file then plays the agent server: it applies what HQ writes to the outbox.
+// `agents.mjs` next to this file then plays the agent server: it applies what the web app writes to the outbox.
 import { mkdirSync, writeFileSync, rmSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -91,7 +91,7 @@ export function snapshot(kind = "v2") {
     at: now,
     services: [
       { name: "agents", status: "online", about: "Runs the team", restarts: 0 },
-      { name: "webchat", status: "online", about: "Chat with HQ", restarts: 1 },
+      { name: "webchat", status: "online", about: "Carries messages between you and the team", restarts: 1 },
       { name: "settings", status: "online", about: "Applies settings", restarts: 0 },
       { name: "access", status: kind === "empty" ? "stopped" : "online", about: "Discord access", restarts: 0 },
     ],
@@ -161,7 +161,7 @@ export function make(home, kind = "v2") {
   put("workspace/team.json", team);
   put("workspace/config.json", { company: empty ? "My Company" : "Kite Labs", owner: { title: empty ? "Owner" : "Rae" }, language: "English", lead: "ceo" });
   put("agents/_settings.json", snapshot(kind));
-  // Made-up values: HQ only ever shows the names.
+  // Made-up values: the web app only ever shows the names.
   put(kind === "v1" ? ".config/zlabs/secrets.env" : ".config/chatforce/secrets.env", empty ? "" : ["OPENROUTER_API_KEY=demo-openrouter", "GITHUB_PERSONAL_ACCESS_TOKEN=demo-github", "FIGMA_API_KEY=demo-figma", "ELEVENLABS_API_KEY=demo-elevenlabs", "STRIPE_TEST_KEY=demo-stripe", ...(kind === "v1" ? ["CLAUDE_OAUTH_B=demo-oauth", "COHERE_API_KEY=demo-cohere", "VERCEL_TOKEN=demo-vercel"] : [])].join("\n") + "\n");
   put("agents/_running.json", {});
   put("agents/_commands.json", { at: at(0), sync: { ok: true }, manager: { state: "idle", since: null }, messages: [] });

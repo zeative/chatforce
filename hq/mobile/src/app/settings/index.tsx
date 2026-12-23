@@ -37,7 +37,7 @@ export default function SettingsHome() {
     <Page title="Settings" kind={android ? 'page' : 'first'} badge={unread} bottom={40}>
       {demo ? (
         <View style={[st.group, { marginBottom: android ? 12 : 24 }]}>
-          <NavRow icon="link" title="Connect your HQ" first onPress={() => (router.back(), signOut())} />
+          <NavRow icon="link" title="Connect your server" first onPress={() => (router.back(), signOut())} />
         </View>
       ) : null}
       {!data ? (

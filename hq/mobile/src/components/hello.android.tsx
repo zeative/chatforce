@@ -10,7 +10,7 @@ import { land } from '@/land';
 import { useActions, useSel } from '@/store';
 import { C } from '@/theme';
 
-// Three ways in, the easiest first: scan the code HQ shows, type its address, or look around without a server.
+// Three ways in, the easiest first: scan the code the server shows, type its address, or look around without a server.
 export function Hello() {
   const insets = useSafeAreaInsets();
   const { tryDemo } = useActions();

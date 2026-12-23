@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# HQ with made-up data, in Docker (no Bun needed on this machine):
+# The web app with made-up data, in Docker (no Bun needed on this machine):
 #
 #   hq/test/demo.sh up [port] [--v2 | --v1 | --empty | --new]     default port 4010; log in with demo-password-1
 #   hq/test/demo.sh down [port]
@@ -22,5 +22,5 @@ if [ "$kind" != --new ]; then
     bun /demo/agents.mjs /home/demo /outbox "$kind" --delay "${DELAY:-700}" ${REAL:+--manage /tools/manage.mjs} >/dev/null
 fi
 run --name "$name" -p "127.0.0.1:$port:3000" -v "$here/..:/app:ro" -v "$dir/home:/data:ro" -v "$dir/outbox:/outbox" -v "$dir/state:/state" -w /app \
-  -e HQ_INSECURE_COOKIE=1 -e "HQ_PASSWORD=$([ "$kind" = --new ] || echo "${HQ_PASSWORD-demo-password-1}")" oven/bun:1-alpine bun server.mjs >/dev/null
+  -e CHATFORCE_INSECURE_COOKIE=1 -e "CHATFORCE_PASSWORD=$([ "$kind" = --new ] || echo "${CHATFORCE_PASSWORD-demo-password-1}")" oven/bun:1-alpine bun server.mjs >/dev/null
 echo "http://127.0.0.1:$port"

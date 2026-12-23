@@ -1,4 +1,4 @@
-// The demo's own settings: Kite Labs, on the phone, with nothing behind it. It answers in the same shapes as HQ
+// The demo's own settings: Kite Labs, on the phone, with nothing behind it. It answers in the same shapes as the server
 // (GET and POST /api/settings), so every settings screen, form and picker works without a server. Nothing typed here
 // leaves the phone, and secret values aren't even kept.
 import { agents as demoAgents, people as demoPeople, type PersonId } from '@/data';
@@ -107,7 +107,7 @@ const models = (): Opt[] => [
 const filled = (inputs: Input[], values: Record<string, unknown>) => inputs.map((i) => (i.type === 'secret' ? { ...i, set: secrets.has(i.key) } : i.key in values ? { ...i, value: values[i.key] } : i));
 const key = (url?: string) => (url ? { link: { label: 'Get a key', href: url } } : {});
 
-// The same forms as HQ's own (hq/settings.mjs).
+// The same forms as the server's own (hq/settings.mjs).
 const memberInputs = (m?: Partial<Member>): Input[] => {
   const open = tools.filter((t) => t.access !== 'all');
   return [
@@ -171,7 +171,7 @@ function sections(): Record<string, Card[]> {
   return {
     general: [
       {
-        title: 'Your HQ',
+        title: 'Your company',
         rows: [
           { kind: 'text', id: 'company', label: 'Company name', value: company, max: 40, op: 'company.set', args: { field: 'name' } },
           { kind: 'text', id: 'owner', label: 'Your name', value: owner, max: 40, op: 'company.set', args: { field: 'owner' } },
@@ -305,7 +305,7 @@ function sections(): Record<string, Card[]> {
         title: null,
         rows: [
           discord
-            ? { kind: 'item', id: 'discord', logo: 'discord', label: discord, detail: 'Connected as chatforce-bot', status: 'ok', actions: [DISCORD('Replace token'), { label: 'Disconnect', op: 'discord.disconnect', args: {}, danger: true, confirm: 'Disconnect Discord? HQ keeps working on its own.' }] }
+            ? { kind: 'item', id: 'discord', logo: 'discord', label: discord, detail: 'Connected as chatforce-bot', status: 'ok', actions: [DISCORD('Replace token'), { label: 'Disconnect', op: 'discord.disconnect', args: {}, danger: true, confirm: 'Disconnect Discord? Chatforce keeps working without it.' }] }
             : { kind: 'item', id: 'discord', logo: 'discord', label: 'Discord', status: 'off', detail: 'Not connected', actions: [DISCORD('Connect')] },
           github
             ? { kind: 'item', id: 'gh', logo: 'github', label: `@${github}`, detail: 'Connected', status: 'ok', actions: [GITHUB('Replace token'), { label: 'Disconnect', op: 'secret.delete', args: { name: 'GITHUB_PERSONAL_ACCESS_TOKEN' }, danger: true, confirm: "Disconnect GitHub? Agents can't read or push repositories until you connect it again." }] }
@@ -464,7 +464,7 @@ const OPS: Record<string, (a: Record<string, unknown>) => string> = {
   'discord.disconnect': () => ((discord = null), 'Disconnected.'),
   'github.connect': () => (secrets.add('GITHUB_PERSONAL_ACCESS_TOKEN'), (github = 'kitelabs-bot'), 'GitHub is connected.'),
 };
-// What a real HQ saves itself; the rest goes to the agents and takes a moment, here as there.
+// What a real server saves itself; the rest goes to the agents and takes a moment, here as there.
 const AT_ONCE = new Set(['hq.set', 'company.set']);
 
 let version = 1;

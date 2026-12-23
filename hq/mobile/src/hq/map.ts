@@ -1,12 +1,12 @@
-// HQ's answers, turned into what the screens draw. Each rule follows the web client (hq/public/app.js) so a message,
-// a reaction or a pin means the same thing on both.
+// The server's answers, turned into what the screens draw. Each rule follows the web client (hq/public/app.js) so a
+// message, a reaction or a pin means the same thing on both.
 
 import type { Channel, ChannelId, Msg, Notif, Person, PersonId, Reaction, Src, Task, Workspace, World, WorkLog } from '@/data';
 import { fileSource } from '@/hq/client';
 import { hueOf, peep, type Look } from '@/hq/peeps';
 import type { IconName } from '@/icons';
 
-// ---------- what HQ sends ----------
+// ---------- what the server sends ----------
 export type ApiMeta = { brand: string; company: string; owner: string };
 export type ApiMember = { key: string; name: string; emoji: string; role: string; agent: boolean; model: string | null; workspace?: string; merged?: string; gone?: boolean };
 export type ApiStep = { kind: 'write' | 'tool' | 'think'; name?: string; sum?: string; desc?: string; n: number } | null;
@@ -26,7 +26,7 @@ export type ApiState = {
   links: { from: string; to: string; n: number; last: string; kind: string }[];
   commands: { manager: { state: 'busy' | 'idle' | 'down'; since: string | null } } | null;
   voice?: { speak: string; dictation: string };
-  // What a new HQ still needs, until it's done or dismissed.
+  // What a new server still needs, until it's done or dismissed.
   setup?: { items: SetupItem[] } | null;
   // What the models of added providers are called: "openrouter/z-ai/glm-5" → GLM-5.
   models?: Record<string, { label: string; logo?: string }>;
@@ -491,5 +491,5 @@ export function buildNotifs(st: ApiState, cmd: CmdMsg[] | null, feed: FeedItem[]
     .map((n) => ({ ...n, earlier: (n.at ?? 0) < day }));
 }
 
-// The look of the owner's face, kept as HQ keeps it.
+// The look of the owner's face, kept as the server keeps it.
 export const ownerLook = (st: ApiState | null) => st?.avatars.owner ?? null;

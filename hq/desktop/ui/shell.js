@@ -1,6 +1,7 @@
-// Runs on every page of the window before the page's own scripts: HQ's, and the start page. It gives HQ
+// Runs on every page of the window before the page's own scripts: the web app's, and the start page. It gives the web app
 // `window.chatforceDesktop` (public/desktop.js uses it), a Notification that is the system's own, and on Windows and
-// Linux the window's buttons. HQ's security policy allows no inline styles, so styles go in as constructed sheets.
+// Linux the window's buttons. The web app's security policy allows no inline styles, so styles go in as constructed
+// sheets.
 (() => {
   const os = __OS__;
   const tauri = window.__TAURI_INTERNALS__;

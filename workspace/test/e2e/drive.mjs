@@ -1,6 +1,6 @@
-// Runs inside the HQ container, as HQ does: reads the agents' home through the read-only mount and writes changes to the
-// outbox. Saves everything the catalog offers with made-up keys, runs a member on a provider of our own, and checks what
-// reached it.
+// Runs inside the web app's container and does what it does: reads the agents' home through the read-only mount and
+// writes changes to the outbox. Saves everything the catalog offers with made-up keys, runs a member on a provider of
+// our own, and checks what reached it.
 //   bun drive.mjs catalog | run
 import { readFileSync, writeFileSync, renameSync, existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";

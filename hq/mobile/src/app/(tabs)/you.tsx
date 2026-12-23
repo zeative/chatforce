@@ -93,7 +93,7 @@ export default function You() {
         ) : (
           <Press style={st.item} down="rgba(255,255,255,0.05)" onPress={() => { tap(); signOut(); }}>
             <Icon name="link" size={android ? 24 : 18} color={android ? '#fff' : C.accent} />
-            <Name>Connect your HQ</Name>
+            <Name>Connect your server</Name>
             {android ? null : <Icon name="next" size={12} color={C.dim} weight="semibold" />}
           </Press>
         )}

@@ -1,5 +1,5 @@
-// The inputs of a form, as HQ describes them (Input in hq/settings.ts). Typing happens in place; choosing opens its own
-// page. What a hidden input holds is kept while the form is open, and never sent.
+// The inputs of a form, as the server describes them (Input in hq/settings.ts). Typing happens in place; choosing opens
+// its own page. What a hidden input holds is kept while the form is open, and never sent.
 import { Fragment, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, LinearTransition, useReducedMotion } from 'react-native-reanimated';

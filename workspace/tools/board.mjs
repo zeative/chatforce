@@ -2,7 +2,8 @@
 // board.mjs — projects and task boards. One product = one project:
 //   ~/projects/<slug>/               git repo + project CLAUDE.md + docs/
 //   ~/projects/<slug>/project.json   metadata and tasks (the board's source of truth)
-//   a channel #<slug> in HQ; with Discord connected also there, with one pinned board message that is kept up to date
+//   a channel #<slug> in the web app; with Discord connected also there, with one pinned board message that is kept up
+//   to date
 //
 // The daemon (tools/agent.mjs) reads project.json: a "todo" task whose dependencies are all "done" is handed
 // to its owner right away, in parallel, so nobody has to pass work along by chat.
@@ -82,7 +83,8 @@ export const depsDone = (p, t) => t.deps.every((d) => p.tasks.find((x) => x.id =
 
 // ---------- Discord ----------
 
-// Runs tools/discord.mjs. Without Discord, "say" there writes to HQ's channels instead, and the rest has nothing to do.
+// Runs tools/discord.mjs. Without Discord, "say" there writes to the web app's channels instead, and the rest has
+// nothing to do.
 function discord(args, asAgent) {
   if (!discordOn() && args[0] !== "say") return "";
   const env = { ...process.env };
@@ -177,7 +179,7 @@ Task board: \`bun ${join(TOOLS, "board.mjs")} show ${slug}\`
   git("-c", "user.name=Manager", "-c", "user.email=manager@chatforce.local", "commit", "-q", "-m", `Start project ${name}`);
 
   if (channel) {
-    const sent = discord(["say", "manager", renderBoard(project), "--channel", channel, "--no-hq"]); // HQ has its own Tasks tab
+    const sent = discord(["say", "manager", renderBoard(project), "--channel", channel, "--no-hq"]); // the web app has its own Tasks tab
     const id = sent.match(/message (\d+)/)?.[1];
     if (id) {
       updateProject(slug, (p) => (p.boardMessage = id));
