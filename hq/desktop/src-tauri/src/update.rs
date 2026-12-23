@@ -1,7 +1,7 @@
 //! New versions of the app itself. (HQ's page needs none of this: it always comes from your server.)
 //!
 //! Starting the app checks first and, when there is one, installs it before HQ opens. While the app runs it looks again
-//! every hour, downloads in the background and lets HQ's page show its Update button. Where the app can replace its own
+//! after a minute and then every hour, downloads in the background and lets HQ's page show its Update button. Where the app can replace its own
 //! files (macOS, AppImage) that has then already happened, and the next start is the new version either way; on Windows
 //! the installer runs when you press the button or quit.
 
@@ -13,6 +13,7 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::{hq::Hq, tell};
 
+const MINUTE: Duration = Duration::from_secs(60);
 const HOUR: Duration = Duration::from_secs(60 * 60);
 
 enum Ready {
@@ -164,8 +165,11 @@ pub fn keep_looking(app: AppHandle) {
         return;
     }
     tauri::async_runtime::spawn(async move {
+        // Soon after the start for a connection that was too slow for the check there, and for the deb and rpm.
+        let mut wait = MINUTE;
         loop {
-            tokio::time::sleep(HOUR).await;
+            tokio::time::sleep(wait).await;
+            wait = HOUR;
             let known = app.state::<Updates>().version();
             if let Ok(Some(version)) = fetch(&app, None, |_| {}).await
                 && known.as_ref() != Some(&version)

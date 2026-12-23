@@ -24,7 +24,7 @@ The app isn't signed with an Apple or Microsoft certificate yet, so both warn ab
 ## Updates
 
 - **HQ** comes from your server, so a new version is in the app as soon as you upgrade the server. An open window loads it by itself while you look elsewhere and nothing is half written; until then there is an Update button in the title bar.
-- **The app** looks for a new version when it starts and once an hour. At the start it installs it before HQ opens. While it runs, it downloads in the background and shows the same Update button. The deb and rpm ask for your password, so they only update when you press it.
+- **The app** looks for a new version when it starts, a minute later and then once an hour. At the start it installs it before HQ opens. While it runs, it downloads in the background and shows the same Update button. The deb and rpm ask for your password, so they only update when you press it.
 
 An update is only installed when it is signed with the project's key. Settings → Desktop app shows the version and checks at once.
 
