@@ -7,6 +7,12 @@
     "icon": "./assets/images/icon.png",
     "scheme": "chatforce",
     "userInterfaceStyle": "dark",
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/a7711dfa-1f93-4006-80dc-0f0750bfc30d"
+    },
     "backgroundColor": "#27282c",
     "primaryColor": "#ff7a2b",
     "ios": {
@@ -105,6 +111,7 @@
     "extra": {
       "privacyUrl": "https://github.com/zeative/chatforce/blob/main/docs/privacy.md",
       "reportUrl": "",
+      "apkUrl": "https://github.com/zeative/chatforce/releases/download/android/latest.json",
       "router": {
         "asyncRoutes": {
           "web": true

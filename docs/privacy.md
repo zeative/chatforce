@@ -12,16 +12,18 @@ Effective [DATE]. This policy covers the Chatforce app for Android and iPhone, p
 
 ## In short
 
-Chatforce is software you run yourself. The app connects to the server whose address you enter. The one exception is the code
-scanner on Android, described below. We don't run that server, we can't see what is on it, and we have no account for you. The app has no ads, no analytics and no tracking.
+Chatforce is software you run yourself. The app connects to the server whose address you enter. There are two exceptions, described
+below: it looks for new versions of itself, and Android has its own code scanner. We don't run that server, we can't see what is on it, and we have no account for you. The app has no ads, no analytics and no tracking.
 
 ## Who is responsible for what
 
 - **The person who runs the server** you connect to decides what is stored there, for how long, who can see it and which AI
   services it uses. If that is you, it is up to you. If it is someone else, such as your employer, ask them.
-- **We** publish the app. We receive nothing from it. We see only what your app store tells every publisher.
+- **We** publish the app. It sends us nothing about you or your work. We see how many phones run each version, and what your app
+  store tells every publisher.
 <!-- WITH A REPORT ADDRESS, instead of the line above:
-- **We** publish the app. We receive nothing from it, except a report you choose to send and what your app store tells us.
+- **We** publish the app. It sends us nothing about you or your work, except a report you choose to send. We also see how many phones
+  run each version, and what your app store tells us.
 -->
 
 ## What the app handles
@@ -36,6 +38,7 @@ scanner on Android, described below. We don't run that server, we can't see what
 | Photos | Only those you pick. Sent to your server |
 | Camera | Used only while you scan a pairing code. The picture stays on the phone and isn't kept. On Android the scanner is Google's ML Kit, which sends Google technical data about itself: phone model, app version, an installation ID, speed and errors, never the picture or the code ([details](https://developers.google.com/ml-kit/android-data-disclosure)). Type the code instead and the scanner is never started |
 | What you have read, and your choices in the app | Kept on your phone |
+| Updates | The app asks Expo, which delivers new versions for us, whether there is one. It sends the version you have, a random ID of this installation and, if an update failed to start, which one and why. Like any request, it shows your IP address. Expo uses this to deliver and count updates, not for advertising ([details](https://expo.dev/privacy-explained)). An app you installed from an APK also asks GitHub which APK is the newest, and sends nothing else |
 
 The app never reads your location, contacts, calendar, call history or advertising ID.
 
@@ -72,7 +75,8 @@ if you lose it.
 
 - **On your phone:** sign out to delete the session. Uninstall the app to delete the rest.
 - **On your server:** delete it there, or ask the person who runs it. We can't do it for you, because we have no access.
-- **With us:** there is nothing to delete, because we receive nothing.
+- **With us:** there is nothing about you to delete. The ID that comes with a check for updates is random and goes when you uninstall
+  the app.
 <!-- WITH A REPORT ADDRESS, instead of the line above:
 - **With us:** write to [PRIVACY EMAIL] to have a report deleted. We answer within 30 days.
 -->

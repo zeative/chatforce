@@ -14,6 +14,7 @@ import { S } from '@/components/settings';
 import { android } from '@/platform';
 import { StoreProvider, useBoot, useMode } from '@/store';
 import { C } from '@/theme';
+import { useUpdates } from '@/update';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -33,6 +34,7 @@ export default function RootLayout() {
   const insets = useSafeAreaInsets();
   // The opening stays until the fonts are in and the app knows whether you're signed in, so nothing flashes.
   useBoot();
+  useUpdates();
   const mode = useMode();
   const [up, setUp] = useState(false);
   const onUp = useCallback(() => setUp(true), []);

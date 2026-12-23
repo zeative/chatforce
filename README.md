@@ -152,7 +152,7 @@ A downloaded app needs [one extra step the first time](hq/desktop/README.md#the-
 
 ### Connect a phone
 
-Open Chatforce in your browser **at its https address**, go to Settings → Connect a phone, and scan the code with the app. The code carries the address you are on, works once, and expires after five minutes.
+On Android, install [the app](https://github.com/zeative/chatforce/releases/download/android/Chatforce-android.apk); after that it keeps itself up to date. Open Chatforce in your browser **at its https address**, go to Settings → Connect a phone, and scan the code with the app. The code carries the address you are on, works once, and expires after five minutes.
 
 ## Settings outside the app
 

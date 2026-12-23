@@ -1,0 +1,47 @@
+name: Phone app release
+# A change to the app on main goes to installed apps by itself: as an update, or as a new APK in the "android" release when
+# the native parts changed (hq/mobile/scripts/release.mjs). Needs the secret EXPO_TOKEN; without it nothing happens.
+on:
+  push:
+    branches: [main]
+    paths: [hq/mobile/**, .github/workflows/mobile.yml, "!hq/mobile/**.md", "!hq/mobile/store/**", "!hq/mobile/dev/**"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: mobile-release
+
+jobs:
+  release:
+    name: Release
+    runs-on: ubuntu-latest
+    # A free Expo account waits in line for a build.
+    timeout-minutes: 180
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      GH_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        working-directory: hq/mobile
+    steps:
+      - name: Is there a token?
+        id: token
+        working-directory: .
+        run: |
+          if [ -n "$EXPO_TOKEN" ]; then echo "there=true" >> "$GITHUB_OUTPUT"; else echo "::notice::No EXPO_TOKEN secret, so nothing was released."; fi
+      - uses: actions/checkout@v4
+        if: steps.token.outputs.there
+        with:
+          fetch-depth: 0 # the version is a number of commits
+      - uses: actions/setup-node@v4
+        if: steps.token.outputs.there
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: hq/mobile/package-lock.json
+      - run: npm ci
+        if: steps.token.outputs.there
+      - run: npx tsc --noEmit && npm run lint && npm run check
+        if: steps.token.outputs.there
+      - run: npm run release
+        if: steps.token.outputs.there

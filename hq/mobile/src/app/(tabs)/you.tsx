@@ -7,6 +7,7 @@ import { confirm } from '@/ask';
 import { Dots } from '@/components/dots';
 import { Toggle } from '@/components/toggle';
 import { Avatar, Icon, Press, Section, T, tap } from '@/components/ui';
+import { VersionRow } from '@/components/version';
 import type { IconName } from '@/icons';
 import { PRIVACY } from '@/links';
 import { android } from '@/platform';
@@ -111,7 +112,8 @@ export default function You() {
 
       <Head>About</Head>
       <View style={st.group}>
-        <Press style={st.item} down="rgba(255,255,255,0.05)" onPress={() => { tap(); WebBrowser.openBrowserAsync(PRIVACY); }} accessibilityRole="link">
+        <VersionRow />
+        <Press style={[st.item, st.rule]} down="rgba(255,255,255,0.05)" onPress={() => { tap(); WebBrowser.openBrowserAsync(PRIVACY); }} accessibilityRole="link">
           <Icon name="privacy" size={android ? 24 : 18} color={android ? '#fff' : C.icon} />
           <Name>Privacy policy</Name>
           <Icon name="outside" size={android ? 20 : 12} color={android ? '#b3b5bc' : C.dim} weight="semibold" />

@@ -8,7 +8,8 @@ You sign this form, so read it before you send it, and go through it again whene
 
 | What | Where it goes | In the code |
 | --- | --- | --- |
-| Every request the app makes | Only to the server address the user entered. No analytics, ads or crash reporting | `src/hq/client.ts` |
+| Every request about the user's work | Only to the server address the user entered. No analytics or ads | `src/hq/client.ts` |
+| Looking for updates | To Expo, over https, at every start: version, channel, a random ID of the installation and, once after an update failed to start, which one and the error. Expo stores the ID and the IP address as this app's service provider ([what it sends](https://docs.expo.dev/eas-update/store-privacy-declarations/)). An app from Play asks nobody else; one installed from an APK also reads a file on GitHub | `expo-updates`, `src/update.ts` |
 | The scanner's own diagnostics | To Google, over https: phone model, app version, an installation ID, timings and error codes. Google's ML Kit sends them by itself and passes them to nobody ([what it collects](https://developers.google.com/ml-kit/android-data-disclosure)) | `expo-camera` brings ML Kit |
 | Password or pairing code | To that server, once, to sign in. Never stored | `src/hq/client.ts` |
 | Session cookie | Kept in the Android Keystore with `expo-secure-store`, sent only to that server, deleted on sign out | `src/hq/client.ts` |
@@ -52,13 +53,14 @@ Tick these and nothing else. For each one: **collected, not shared**, **not proc
 | Photos and videos | Photos | Optional | App functionality |
 | App activity | Other user-generated content (settings, instructions, reports) | Optional | App functionality |
 | Personal info | Other info (the device name) | Optional | App functionality, Security |
-| Device or other IDs | Device or other IDs (ML Kit's installation ID) | Optional | Analytics |
+| Device or other IDs | Device or other IDs (the installation IDs of Expo's updates and of ML Kit) | Required | App functionality, Analytics |
+| App info and performance | Crash logs (an update that failed to start) | Required | Analytics |
 | App info and performance | Diagnostics (ML Kit's timings and error codes) | Optional | Analytics |
 
 "Shared" stays empty: the app itself passes nothing to anyone else. What a user's server sends to the AI providers they
 connected happens on their server, by their choice, and `docs/privacy.md` says so.
 
-Not collected: location, contacts, calendar, files, audio, health, financial info, browsing, advertising ID, crash logs.
+Not collected: location, contacts, calendar, files, audio, health, financial info, browsing, advertising ID.
 
 ## Permissions this rests on
 

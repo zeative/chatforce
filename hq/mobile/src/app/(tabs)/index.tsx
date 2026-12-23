@@ -4,6 +4,7 @@ import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GetStarted } from '@/components/getstarted';
+import { UpdatePill } from '@/components/version';
 import { WorkspaceSheet } from '@/components/workspaces';
 import { Avatar, Icon, Live, Press, Row, Section, Shimmer, T, Tag, tap } from '@/components/ui';
 import type { ChannelId } from '@/data';
@@ -38,6 +39,8 @@ export default function Home() {
           {live ? <Icon name="down" size={android ? 24 : 13} color={C.muted} weight={android ? 'medium' : 'bold'} /> : null}
         </Press>
         {live ? null : <Tag>DEMO</Tag>}
+        <View style={{ flex: 1 }} />
+        <UpdatePill />
       </View>
       {offline ? (
         <View style={st.offline}>
@@ -175,7 +178,7 @@ function Project({ id, unread, onPress }: { id: ChannelId; unread: boolean; onPr
 }
 
 const st = StyleSheet.create({
-  head: android ? { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 8, paddingBottom: 6 } : { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20, paddingBottom: 12 },
+  head: android ? { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 8, paddingRight: 16, paddingBottom: 6 } : { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20, paddingBottom: 12 },
   ws: android ? { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1, minHeight: 52, paddingHorizontal: 8, borderRadius: 12 } : { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1, minHeight: 40 },
   offline: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 20, paddingBottom: 8 },
   empty: { paddingHorizontal: 20, paddingVertical: 6 },

@@ -1,8 +1,9 @@
-// The rules for server addresses and pairing links (src/hq/address.ts), tried on what people really type.
+// Rules that are easy to get wrong, tried on real cases: server addresses and pairing links as people type them, versions.
 //   npm run check
 import assert from 'node:assert/strict';
 
 import { candidates, looksLikeCode, parsePair, tidyCode } from '../src/hq/address.ts';
+import { newer } from '../src/hq/version.ts';
 
 const good = {
   'chat.example.com': ['https://chat.example.com'],
@@ -29,4 +30,6 @@ for (const link of ['https://example.com', 'chatforce://pair?u=chat.example.com'
 
 assert.equal(tidyCode(' ab12 cd34 '), 'AB12CD34');
 assert.ok(looksLikeCode('ab12-cd34') && !looksLikeCode('correct horse'));
-console.log('Addresses and links are fine.');
+assert.ok(newer('1.0.10', '1.0.9') && newer('1.1.0', '1.0.99') && newer('1.0.1', '1.0'));
+assert.ok(!newer('1.0.9', '1.0.10') && !newer('1.0.9', '1.0.9') && !newer('', '1.0.0'));
+console.log('Addresses, links and versions are fine.');

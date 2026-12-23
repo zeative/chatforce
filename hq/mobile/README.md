@@ -1,6 +1,6 @@
 # Chatforce for Android and iPhone
 
-The phone app for Chatforce: your team's channels and direct messages, live work logs, tasks, notifications, and all the settings. It talks only to your own server, or to a made-up company inside the app when you tap **Try the demo**.
+The phone app for Chatforce: your team's channels and direct messages, live work logs, tasks, notifications, and all the settings. It talks to your own server, or to a made-up company inside the app when you tap **Try the demo**. Besides that it asks Expo and GitHub for new versions of itself.
 
 Built with Expo (React Native, SDK 58). One code base; Android looks like Android (`hq/design/android`), the iPhone like the iPhone (`hq/design/ios`).
 
@@ -52,6 +52,8 @@ This draws every `.android` file on the web build, with stand-ins from `dev/` fo
 
 **Words.** Names only: no explanations under them. A second line is for a fact about that row.
 
+**Updates.** `src/update.ts` finds and installs new versions of the app; You, Check for updates is the button for it.
+
 ## Before you open a pull request
 
 ```sh
@@ -71,7 +73,22 @@ npx eas-cli build --platform android --profile production    # an app bundle for
 npx eas-cli build --platform android --profile development   # a development build, for npm run start:dev
 ```
 
-EAS keeps the version code (`appVersionSource: remote`) and raises it for each production build. The version people see is `version` in `app.json`.
+EAS keeps the version code (`appVersionSource: remote`) and raises it for each production build. The version people see is `version` in `app.json`; for a release the script below fills it in.
+
+## Releases
+
+`npm run release` sends what is committed to every phone that has the app. With the secret `EXPO_TOKEN` in the repository, [`mobile.yml`](../../.github/workflows/mobile.yml) does it for each change on `main`. The version is `1.0.<commits to the app>`: nothing to raise by hand.
+
+| What changed | What happens |
+| --- | --- |
+| JavaScript, images, settings in `extra` | An update over the air, with [EAS Update](https://docs.expo.dev/eas-update/introduction/). The app fetches it when it starts and when you come back to it, and runs it from the next start, or at once with **Update** or You, Restart to update |
+| Native parts: a library, a permission, the icon, the Expo version | A new APK in the [`android` release](https://github.com/zeative/chatforce/releases/tag/android). The app offers the download, and Android asks before it installs it |
+
+`fingerprint.config.js` decides which of the two it is, so an update never reaches an app it doesn't fit. An update that can't start is dropped by itself, and the app goes on with the one before it.
+
+An app from Google Play takes the same updates once its channel points at them (`npx eas-cli channel:edit production --branch preview`), and never offers an APK: Play brings the native parts.
+
+Whoever has the Expo token can change the app on everyone's phone. Use one of a [robot user](https://docs.expo.dev/accounts/programmatic-access/#robot-users-and-access-tokens) that can reach this project only, and never put it in a file here.
 
 To publish your own copy, change these in `app.json` first:
 
@@ -79,6 +96,8 @@ To publish your own copy, change these in `app.json` first:
 | --- | --- |
 | `android.package`, `ios.bundleIdentifier` | An identifier of yours. It can't change after the first release |
 | `owner`, `extra.eas` | Remove them, then run `npx eas-cli init` |
+| `updates.url` | Run `npx eas-cli update:configure`. Otherwise your app asks this project for updates and never gets any |
+| `extra.apkUrl` | `latest.json` in your own repository's `android` release, or remove it |
 | `extra.privacyUrl` | Your privacy policy. You, Privacy policy opens it |
 | `extra.reportUrl` | An address of yours that takes `POST { reason, note, text, from, at, app }` when someone reports an answer. Left empty, reports go to the server the phone is signed in to |
 

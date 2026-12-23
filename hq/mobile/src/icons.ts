@@ -33,6 +33,7 @@ export const ICONS = {
   clear: { ios: 'xmark.circle.fill', android: 'cancel-f' },
   send: { ios: 'arrow.up', android: 'arrow_upward' },
   upload: { ios: 'arrow.up.circle', android: 'upload' },
+  download: { ios: 'arrow.down.circle', android: 'download' },
   refresh: { ios: 'arrow.clockwise', android: 'refresh' },
   share: { ios: 'square.and.arrow.up', android: 'share' },
   copy: { ios: 'doc.on.doc', android: 'content_copy' },
