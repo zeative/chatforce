@@ -40,7 +40,7 @@ For a new app in a new account. Checked against Google's pages on 22 December 20
       email always, more for organizations and for anyone who sells.
 - [ ] Personal account: confirm that you have a real, unrooted phone with Android 10 or later, in the Play Console app
       ([device verification](https://support.google.com/googleplay/android-developer/answer/14316361)).
-- [ ] **Register the package name.** `app.chatforce.hq` can never change after the first release. Since 30 September 2026
+- [ ] **Register the package name.** `app.chatforce.mobile` can never change after the first release. Since 30 September 2026
       apps from unregistered developers can't be installed *from participating stores* in Brazil, Indonesia, Singapore and
       Thailand. An APK installed directly isn't affected yet; Google plans to extend this to all apps worldwide in 2027
       ([developer verification](https://developer.android.com/developer-verification),

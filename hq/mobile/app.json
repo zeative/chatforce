@@ -11,7 +11,7 @@
     "primaryColor": "#ff7a2b",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "app.chatforce.hq",
+      "bundleIdentifier": "app.chatforce.mobile",
       "config": {
         "usesNonExemptEncryption": false
       },
@@ -20,7 +20,7 @@
       }
     },
     "android": {
-      "package": "app.chatforce.hq",
+      "package": "app.chatforce.mobile",
       "adaptiveIcon": {
         "backgroundColor": "#ff7a2b",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
