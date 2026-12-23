@@ -1,9 +1,9 @@
 //! New versions of the app itself. (HQ's page needs none of this: it always comes from your server.)
 //!
 //! Starting the app checks first and, when there is one, installs it before HQ opens. While the app runs it looks again
-//! after a minute and then every hour, downloads in the background and lets HQ's page show its Update button. Where the app can replace its own
-//! files (macOS, AppImage) that has then already happened, and the next start is the new version either way; on Windows
-//! the installer runs when you press the button or quit.
+//! after a minute and then every hour, downloads in the background and lets HQ's page show its Update button. Where the
+//! app can replace its own files (macOS, AppImage) that has then already happened, and the next start is the new version
+//! either way; on Windows the installer runs when you press the button or quit.
 
 use std::{sync::Mutex, time::Duration};
 

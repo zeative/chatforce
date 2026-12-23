@@ -4,6 +4,8 @@
 //! can't: a window of its own, notifications while it's closed to the tray or the Dock, and starting with the computer.
 //! `ui/index.html` is the start page (connect, or HQ can't be reached); `ui/shell.js` runs on every page.
 
+#[cfg(target_os = "linux")]
+mod appimage;
 mod hq;
 mod notify;
 mod update;
@@ -61,9 +63,14 @@ fn go_start(app: &AppHandle, change: bool) {
 }
 
 fn open_outside(app: &AppHandle, url: &Url) {
-    if matches!(url.scheme(), "https" | "http" | "mailto") {
-        let _ = app.opener().open_url(url.as_str(), None::<&str>);
+    if !matches!(url.scheme(), "https" | "http" | "mailto") {
+        return;
     }
+    #[cfg(target_os = "linux")]
+    if appimage::open(url.as_str()) {
+        return;
+    }
+    let _ = app.opener().open_url(url.as_str(), None::<&str>);
 }
 
 // ---------- the start page ----------
@@ -116,7 +123,7 @@ fn open_hq(app: &AppHandle, hq: &Hq, home: Url) -> Result<(), String> {
 /// "Set up an HQ" on the start page, for whoever has the app but no server yet.
 #[tauri::command]
 fn open_link(app: AppHandle) {
-    let _ = app.opener().open_url(SETUP_GUIDE, None::<&str>);
+    open_outside(&app, &SETUP_GUIDE.parse().expect("an address"));
 }
 
 // ---------- what HQ's page can use (ui/shell.js) ----------
@@ -537,7 +544,11 @@ pub fn run() {
     app.run(|app, event| match event {
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => show(app),
-        RunEvent::Exit => update::at_quit(app),
+        RunEvent::Exit => {
+            update::at_quit(app);
+            #[cfg(target_os = "linux")]
+            appimage::leave();
+        }
         _ => {}
     });
 }

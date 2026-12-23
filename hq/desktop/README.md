@@ -43,6 +43,7 @@ Plain `http` is accepted for addresses on your own network (`localhost`, `192.16
 | `src-tauri/src/lib.rs` | The window, menus, tray, downloads, links, and the commands both pages can call |
 | `src-tauri/src/hq.rs` | Which addresses are accepted, how an HQ is recognised, and what its page is allowed to ask of the app |
 | `src-tauri/src/notify.rs` | Notifications, and which one was clicked |
+| `src-tauri/src/appimage.rs` | Linux: keeps the AppImage's own libraries away from the programs it starts |
 | `src-tauri/src/update.rs` | Finding, downloading and installing new versions |
 | `../public/desktop.js` | HQ's side: the Update button, the number on the icon, Settings → Desktop app |
 
