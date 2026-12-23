@@ -2,20 +2,20 @@ import { DMSans_400Regular, DMSans_500Medium, DMSans_600SemiBold, DMSans_700Bold
 import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
+import { useCallback, useState } from 'react';
 import { useWindowDimensions } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Asker } from '@/components/asker';
+import { Opening } from '@/components/opening';
 import { S } from '@/components/settings';
 import { android } from '@/platform';
 import { StoreProvider, useBoot, useMode } from '@/store';
 import { C } from '@/theme';
 
 SplashScreen.preventAutoHideAsync();
-if (android) SplashScreen.setOptions({ fade: true, duration: 200 });
 
 // Opened from a link (chatforce://settings/…), a page still has Home behind it.
 export const unstable_settings = { anchor: '(tabs)' };
@@ -28,16 +28,15 @@ const theme = {
 };
 
 export default function RootLayout() {
-  const [loaded] = useFonts({ DMSans_400Regular, DMSans_500Medium, DMSans_600SemiBold, DMSans_700Bold, DMSans_800ExtraBold });
+  const [loaded, failed] = useFonts({ DMSans_400Regular, DMSans_500Medium, DMSans_600SemiBold, DMSans_700Bold, DMSans_800ExtraBold });
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  // The splash stays until the fonts are in and the app knows whether you're signed in, so nothing flashes.
+  // The opening stays until the fonts are in and the app knows whether you're signed in, so nothing flashes.
   useBoot();
   const mode = useMode();
-  useEffect(() => {
-    if (loaded && mode !== 'loading') SplashScreen.hideAsync();
-  }, [loaded, mode]);
-  if (!loaded) return null;
+  const [up, setUp] = useState(false);
+  const onUp = useCallback(() => setUp(true), []);
+  const drawn = up && (loaded || !!failed);
 
   // Android turns with the phone and runs on tablets: a page stays clear of what sits at the side (a camera cutout, the
   // three buttons), and where there is room to spare it is one column you can read.
@@ -50,31 +49,34 @@ export default function RootLayout() {
   const actions = Math.min(0.96, (36 + 72 + 9 * 56 + 8 + 24) / height);
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: C.base }}>
-      <KeyboardProvider>
-        <StoreProvider>
-          <ThemeProvider value={theme}>
-            <StatusBar style="light" />
-            <Stack
-              // Screens draw their own top (components/topbar.tsx), so none of them wears iOS's floating glass buttons.
-              screenOptions={{ headerShown: false, ...page(C.base) }}>
-              <Stack.Screen name="(tabs)" />
-              <Stack.Screen name="signin" options={{ animation: 'fade', gestureEnabled: false }} />
-              <Stack.Screen name="pair" options={{ animation: 'fade' }} />
-              <Stack.Screen name="scan" options={{ presentation: 'fullScreenModal', animation: 'fade', contentStyle: { backgroundColor: '#0c0c0e' } }} />
-              <Stack.Screen name="profile/[id]" options={{ ...sheet, sheetAllowedDetents: [0.5, 0.92] }} />
-              <Stack.Screen name="message" options={{ ...sheet, sheetAllowedDetents: android ? [actions] : [0.56, 0.8] }} />
-              <Stack.Screen name="pins/[id]" options={{ ...sheet, sheetAllowedDetents: [0.6, 0.92] }} />
-              <Stack.Screen name="report" options={over(S.sheet)} />
-              <Stack.Screen name="jump" options={over(C.surface)} />
-              <Stack.Screen name="avatar" options={over(C.surface)} />
-              <Stack.Screen name="settings" options={over(S.sheet)} />
-              <Stack.Screen name="workspaces" options={over(S.sheet)} />
-              <Stack.Screen name="viewer" options={{ presentation: 'fullScreenModal', animation: 'fade', contentStyle: { backgroundColor: '#000' } }} />
-            </Stack>
-            <Asker />
-          </ThemeProvider>
-        </StoreProvider>
-      </KeyboardProvider>
+      <StatusBar style="light" />
+      {drawn ? (
+        <KeyboardProvider>
+          <StoreProvider>
+            <ThemeProvider value={theme}>
+              <Stack
+                // Screens draw their own top (components/topbar.tsx), so none of them wears iOS's floating glass buttons.
+                screenOptions={{ headerShown: false, ...page(C.base) }}>
+                <Stack.Screen name="(tabs)" />
+                <Stack.Screen name="signin" options={{ animation: 'fade', gestureEnabled: false }} />
+                <Stack.Screen name="pair" options={{ animation: 'fade' }} />
+                <Stack.Screen name="scan" options={{ presentation: 'fullScreenModal', animation: 'fade', contentStyle: { backgroundColor: '#0c0c0e' } }} />
+                <Stack.Screen name="profile/[id]" options={{ ...sheet, sheetAllowedDetents: [0.5, 0.92] }} />
+                <Stack.Screen name="message" options={{ ...sheet, sheetAllowedDetents: android ? [actions] : [0.56, 0.8] }} />
+                <Stack.Screen name="pins/[id]" options={{ ...sheet, sheetAllowedDetents: [0.6, 0.92] }} />
+                <Stack.Screen name="report" options={over(S.sheet)} />
+                <Stack.Screen name="jump" options={over(C.surface)} />
+                <Stack.Screen name="avatar" options={over(C.surface)} />
+                <Stack.Screen name="settings" options={over(S.sheet)} />
+                <Stack.Screen name="workspaces" options={over(S.sheet)} />
+                <Stack.Screen name="viewer" options={{ presentation: 'fullScreenModal', animation: 'fade', contentStyle: { backgroundColor: '#000' } }} />
+              </Stack>
+              <Asker />
+            </ThemeProvider>
+          </StoreProvider>
+        </KeyboardProvider>
+      ) : null}
+      <Opening ready={drawn && mode !== 'loading'} onUp={onUp} />
     </GestureHandlerRootView>
   );
 }

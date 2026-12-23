@@ -52,15 +52,8 @@ Rules: [preview assets](https://support.google.com/googleplay/android-developer/
 [adaptive icons](https://developer.android.com/develop/ui/views/launch/icon_design_adaptive),
 [splash screens](https://developer.android.com/develop/ui/views/launch/splash-screen).
 
-`splash-mark.png` is for Android only; the iPhone keeps `splash-icon.png`. In `app.json`:
-
-```json
-["expo-splash-screen", {
-  "backgroundColor": "#27282c",
-  "image": "./assets/images/splash-icon.png",
-  "imageWidth": 88,
-  "android": { "backgroundColor": "#27282c", "image": "./assets/images/splash-mark.png", "imageWidth": 120 }
-}]
-```
+`splash-mark.png` is the still splash of both phones. Android 12 and later play `assets/splash-android.xml` in its place, the
+same mark typing, and the app's own opening (`src/components/opening.tsx`) goes on from either. All three draw the mark 120 wide
+in the middle of the screen: change one, change them all. `splash-icon.png` is the rounded tile on the iPhone's sign-in.
 
 The faces are [Open Peeps](https://www.openpeeps.com/) by Pablo Stanley (CC0), the type is DM Sans (OFL).

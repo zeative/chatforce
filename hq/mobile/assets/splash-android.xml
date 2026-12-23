@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What Android 12 and later show from the tap on the icon until the app can draw: Chatforce's mark, typing. The app's
+     own opening (src/components/opening.tsx) goes on from here. Copied into the build by plugins/with-android.js; older
+     Android shows assets/images/splash-mark.png, which is this standing still. -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt">
+  <aapt:attr name="android:drawable">
+    <!-- 288 dp, as Android asks of a splash icon, with the mark 120 dp wide in the middle. -->
+    <vector android:width="288dp" android:height="288dp" android:viewportWidth="288" android:viewportHeight="288">
+      <group android:translateX="72.5714" android:translateY="70.4286" android:scaleX="1.428571" android:scaleY="1.428571">
+        <group android:name="bubble" android:pivotX="50" android:pivotY="74">
+          <path android:fillColor="#ff7a2b" android:pathData="M30,14H70C82.15,14 92,23.85 92,36V52C92,64.15 82.15,74 70,74H36.07Q24.9,84.75 13,89L17.86,70.35C11.92,66.41 8,59.66 8,52V36C8,23.85 17.85,14 30,14Z" />
+          <group android:name="small">
+            <path android:fillColor="#27282c" android:pathData="M20.5,49.5a5.5,5.5 0,1 0,11 0a5.5,5.5 0,1 0,-11 0z" />
+          </group>
+          <group android:name="middle">
+            <path android:fillColor="#27282c" android:pathData="M37,47a8,8 0,1 0,16 0a8,8 0,1 0,-16 0z" />
+          </group>
+          <group android:name="big">
+            <path android:fillColor="#27282c" android:pathData="M58.5,44.5a10.5,10.5 0,1 0,21 0a10.5,10.5 0,1 0,-21 0z" />
+          </group>
+        </group>
+      </group>
+    </vector>
+  </aapt:attr>
+  <target android:name="small">
+    <aapt:attr name="android:animation">
+      <objectAnimator android:duration="1500" android:repeatCount="infinite" android:interpolator="@android:interpolator/linear">
+          <propertyValuesHolder android:propertyName="translateY" android:valueType="floatType">
+            <keyframe android:fraction="0" android:value="0" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+            <keyframe android:fraction="0.1067" android:value="0" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+            <keyframe android:fraction="0.24" android:value="-9" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quad" />
+            <keyframe android:fraction="0.3733" android:value="0" android:valueType="floatType" android:interpolator="@android:interpolator/accelerate_quad" />
+            <keyframe android:fraction="1" android:value="0" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+          </propertyValuesHolder>
+      </objectAnimator>
+    </aapt:attr>
+  </target>
+  <target android:name="middle">
+    <aapt:attr name="android:animation">
+      <objectAnimator android:duration="1500" android:repeatCount="infinite" android:interpolator="@android:interpolator/linear">
+          <propertyValuesHolder android:propertyName="translateY" android:valueType="floatType">
+            <keyframe android:fraction="0" android:value="0" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+            <keyframe android:fraction="0.2" android:value="0" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+            <keyframe android:fraction="0.3333" android:value="-9" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quad" />
+            <keyframe android:fraction="0.4667" android:value="0" android:valueType="floatType" android:interpolator="@android:interpolator/accelerate_quad" />
+            <keyframe android:fraction="1" android:value="0" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+          </propertyValuesHolder>
+      </objectAnimator>
+    </aapt:attr>
+  </target>
+  <target android:name="big">
+    <aapt:attr name="android:animation">
+      <objectAnimator android:duration="1500" android:repeatCount="infinite" android:interpolator="@android:interpolator/linear">
+          <propertyValuesHolder android:propertyName="translateY" android:valueType="floatType">
+            <keyframe android:fraction="0" android:value="0" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+            <keyframe android:fraction="0.2933" android:value="0" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+            <keyframe android:fraction="0.4267" android:value="-9" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quad" />
+            <keyframe android:fraction="0.56" android:value="0" android:valueType="floatType" android:interpolator="@android:interpolator/accelerate_quad" />
+            <keyframe android:fraction="1" android:value="0" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+          </propertyValuesHolder>
+      </objectAnimator>
+    </aapt:attr>
+  </target>
+  <target android:name="bubble">
+    <aapt:attr name="android:animation">
+      <objectAnimator android:duration="1500" android:repeatCount="infinite" android:interpolator="@android:interpolator/linear">
+          <propertyValuesHolder android:propertyName="translateY" android:valueType="floatType">
+            <keyframe android:fraction="0" android:value="0" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+            <keyframe android:fraction="0.3467" android:value="0" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+            <keyframe android:fraction="0.4133" android:value="1.1" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+            <keyframe android:fraction="0.46" android:value="0.55" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+            <keyframe android:fraction="0.5067" android:value="1.1" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+            <keyframe android:fraction="0.5533" android:value="0.55" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+            <keyframe android:fraction="0.6" android:value="1.1" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+            <keyframe android:fraction="0.6933" android:value="0" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+            <keyframe android:fraction="1" android:value="0" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+          </propertyValuesHolder>
+          <propertyValuesHolder android:propertyName="scaleY" android:valueType="floatType">
+            <keyframe android:fraction="0" android:value="1" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+            <keyframe android:fraction="0.3467" android:value="1" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+            <keyframe android:fraction="0.4133" android:value="0.986" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+            <keyframe android:fraction="0.46" android:value="0.993" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+            <keyframe android:fraction="0.5067" android:value="0.986" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+            <keyframe android:fraction="0.5533" android:value="0.993" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+            <keyframe android:fraction="0.6" android:value="0.986" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+            <keyframe android:fraction="0.6933" android:value="1" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+            <keyframe android:fraction="1" android:value="1" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+          </propertyValuesHolder>
+      </objectAnimator>
+    </aapt:attr>
+  </target>
+</animated-vector>

@@ -612,10 +612,11 @@ async function boot() {
   const settings = prefs.settings ?? initial.settings;
   const session = await hq.restore();
   if (session && prefs.mode === 'live') {
-    // Still 'loading' (the splash stays up) until HQ answers, so the demo never shows through.
+    // Still 'loading' (the opening stays up) until HQ answers, so the demo never shows through.
     set({ world: blank(), settings, messages: {}, pins: {}, read: new Set(prefs.read ?? []), unreadThreads: new Set() });
     try {
-      await pullState();
+      // A server that never answers counts as one that can't be reached: Android's network library waits forever.
+      await Promise.race([pullState(), new Promise((_, no) => setTimeout(() => no(new Error('No answer')), 12_000))]);
       set({ mode: 'live' });
     } catch (e) {
       if (e instanceof hq.SignedOut) {

@@ -51,7 +51,7 @@ async function icons() {
   await shoot(`${imagesOut}/android-icon-foreground.png`, 1024, 1024, layer(INK), { clear: true });
   // Android takes only the shape and paints it itself.
   await shoot(`${imagesOut}/android-icon-monochrome.png`, 1024, 1024, layer('#ffffff'), { clear: true });
-  // Android 12 masks a splash icon to a circle, so the rounded tile in splash-icon.png (iPhone, sign-in) is not used there.
+  // Android 12 masks a splash icon to a circle, and the app's opening goes on from this mark, so it is not the rounded tile.
   // The bare mark, edge to edge: at imageWidth 120 its farthest point is 71 dp from the middle, the circle is 96.
   await shoot(`${imagesOut}/splash-mark.png`, 1024, 1024, svg(336, mark(0, 18, 336, ORANGE)), { clear: true });
   // 24 dp at xxxhdpi with 2 dp of air. White on clear: Android uses the shape alone and tints it.
