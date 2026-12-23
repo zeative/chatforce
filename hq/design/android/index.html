@@ -107,7 +107,6 @@ svg, img { display: block; flex: none; }
 @keyframes shim { from { background-position: 100% 0; } to { background-position: -160% 0; } }
 .live { flex: none; background: var(--redFill); color: #fff; font-size: 11px; line-height: 16px; font-weight: 800; letter-spacing: 0.03em; border-radius: 4px; padding: 0 5px; }
 .tag { flex: none; background: var(--accent); color: var(--ink); font-size: 11px; line-height: 16px; font-weight: 800; letter-spacing: 0.03em; border-radius: 4px; padding: 0 5px; }
-.tile { flex: none; display: grid; place-items: center; width: var(--s, 32px); height: var(--s, 32px); border-radius: calc(var(--s, 32px) * 0.3); font-size: calc(var(--s, 32px) * 0.5); line-height: 1; font-weight: 800; color: #17181b; }
 .crown { color: var(--amber); }
 
 /* ---------- segmented lists: every settings row is this one shape ---------- */
@@ -181,9 +180,9 @@ svg, img { display: block; flex: none; }
 
 /* ---------- Home ---------- */
 .bar.home { padding-left: 16px; }
-.bar.home .ws { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }
+.bar.home .ws { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; }
 .bar.home h3 { font-size: 22px; font-weight: 800; color: #fff; }
-.bar.home .ws > .i { margin-left: -8px; color: var(--muted); }
+.bar.home .ws > .i { color: var(--muted); }
 .jump { margin: 0 16px 8px; height: 48px; }
 .ch { position: relative; display: flex; align-items: center; gap: 12px; height: 48px; margin: 0 4px; padding: 0 16px; border-radius: 12px; font-size: 16px; line-height: 24px; font-weight: 500; color: var(--muted); }
 .ch .i { width: 22px; height: 22px; color: var(--dim); }
@@ -416,7 +415,6 @@ svg, img { display: block; flex: none; }
 .rail { position: relative; flex: none; width: 96px; padding: 60px 0 0; display: flex; flex-direction: column; align-items: center; gap: 12px; background: var(--base); }
 .rail .nt { flex: none; width: 96px; }
 .rail .nt > span { width: 56px; }
-.rail > .tile { margin-bottom: 20px; }
 .panes { flex: 1; min-width: 0; display: flex; padding-top: 52px; }
 .pane1 { flex: none; width: 300px; display: flex; flex-direction: column; overflow: hidden; }
 .pane1 > *, .rail > * { flex-shrink: 0; }
@@ -639,7 +637,7 @@ svg, img { display: block; flex: none; }
     <figure class="dev" data-s="start">
       <div class="phone"><div class="scr">
         
-        <header class="bar home"><span class="ws"><span class="tile" style="background:var(--accent)">K</span><h3>Kite Labs</h3><svg class="i"><use href="#keyboard_arrow_down"/></svg></span></header>
+        <header class="bar home"><span class="ws"><h3>Kite Labs</h3><svg class="i"><use href="#keyboard_arrow_down"/></svg></span></header>
         <div class="body"><div class="search jump"><svg class="i"><use href="#search"/></svg>Jump to</div>
           <div class="gs"><h4>Get started<span class="ib" aria-label="Dismiss"><svg class="i"><use href="#close"/></svg></span></h4><div class="done"><svg class="i"><use href="#check_circle-f"/></svg><span>Add a provider</span></div><div class="done"><svg class="i"><use href="#check_circle-f"/></svg><span>Choose your team</span></div><div class="done"><svg class="i"><use href="#check_circle-f"/></svg><span>Connect your phone</span></div><div><svg class="i"><use href="#circle"/></svg><span>Send your first order</span></div><div><svg class="i"><use href="#circle"/></svg><span>Connect Discord</span><em>Optional</em></div></div>
           <div class="ch"><svg class="i"><use href="#grid_view"/></svg>Overview</div><div class="ch"><svg class="i"><use href="#group"/></svg>Team</div><div class="ch un"><svg class="i"><use href="#tag"/></svg>commands</div><div class="ch"><svg class="i"><use href="#tag"/></svg>team-activity</div>
@@ -664,7 +662,7 @@ svg, img { display: block; flex: none; }
     <figure class="dev" data-s="home">
       <div class="phone"><div class="scr">
         
-        <header class="bar home"><span class="ws"><span class="tile" style="background:var(--accent)">K</span><h3>Kite Labs</h3><svg class="i"><use href="#keyboard_arrow_down"/></svg></span></header>
+        <header class="bar home"><span class="ws"><h3>Kite Labs</h3><svg class="i"><use href="#keyboard_arrow_down"/></svg></span></header>
         <div class="body"><div class="search jump"><svg class="i"><use href="#search"/></svg>Jump to</div>
           <div class="ch"><svg class="i"><use href="#grid_view"/></svg>Overview</div><div class="ch"><svg class="i"><use href="#group"/></svg>Team</div><div class="ch un"><svg class="i"><use href="#tag"/></svg>commands</div><div class="ch"><svg class="i"><use href="#tag"/></svg>team-activity</div>
           <div class="cat">Projects</div>
@@ -686,7 +684,7 @@ svg, img { display: block; flex: none; }
     <figure class="dev" data-s="workspaces">
       <div class="phone"><div class="scr">
         
-        <header class="bar home"><span class="ws"><span class="tile" style="background:var(--accent)">K</span><h3>Kite Labs</h3><svg class="i"><use href="#keyboard_arrow_down"/></svg></span></header>
+        <header class="bar home"><span class="ws"><h3>Kite Labs</h3><svg class="i"><use href="#keyboard_arrow_down"/></svg></span></header>
         <div class="body"><div class="search jump"><svg class="i"><use href="#search"/></svg>Jump to</div>
           <div class="ch"><svg class="i"><use href="#grid_view"/></svg>Overview</div><div class="ch"><svg class="i"><use href="#group"/></svg>Team</div><div class="ch un"><svg class="i"><use href="#tag"/></svg>commands</div><div class="ch"><svg class="i"><use href="#tag"/></svg>team-activity</div>
           <div class="cat">Projects</div>
@@ -701,8 +699,8 @@ svg, img { display: block; flex: none; }
           <span class="nt"><span><span class="av k-owner" style="--s:24px"></span></span>You</span>
         </nav>
         <div class="scrim"></div>
-        <div class="sheet"><div class="grab"></div><h3>Workspaces</h3><div class="li" style="height:64px"><span class="tile" style="--s:40px;background:var(--accent)">K</span><span class="g" style="font-weight:700;color:#fff">Kite Labs</span><span style="color:var(--accent)"><svg class="i" style="color:var(--accent)"><use href="#check"/></svg></span><span class="ib" aria-label="Edit Kite Labs"><svg class="i"><use href="#edit"/></svg></span></div><div class="li" style="height:64px"><span class="tile" style="--s:40px;background:#5b7cf0">C</span><span class="g">Client work</span><i style="width:8px;height:8px;margin:0 8px;border-radius:4px;background:#fff"></i><span class="ib" aria-label="Edit Client work"><svg class="i"><use href="#edit"/></svg></span></div><div class="li" style="height:64px"><span class="tile" style="--s:40px;background:#2f9e62">S</span><span class="g">Side projects</span><span class="ib" aria-label="Edit Side projects"><svg class="i"><use href="#edit"/></svg></span></div>
-          <div class="li" style="height:64px"><span class="tile" style="--s:40px;background:var(--sel);color:#fff"><svg class="i" style="color:#fff"><use href="#add"/></svg></span><span class="g">New workspace</span></div></div>
+        <div class="sheet"><div class="grab"></div><h3>Workspaces</h3><div class="li" style="height:64px"><svg class="i" style="color:var(--accent)"><use href="#check"/></svg><span class="g" style="font-weight:700;color:#fff">Kite Labs</span><span class="ib" aria-label="Edit Kite Labs"><svg class="i"><use href="#edit"/></svg></span></div><div class="li" style="height:64px"><span style="width:24px"></span><span class="g">Client work</span><i style="width:8px;height:8px;margin:0 8px;border-radius:4px;background:#fff"></i><span class="ib" aria-label="Edit Client work"><svg class="i"><use href="#edit"/></svg></span></div><div class="li" style="height:64px"><span style="width:24px"></span><span class="g">Side projects</span><span class="ib" aria-label="Edit Side projects"><svg class="i"><use href="#edit"/></svg></span></div>
+          <div class="li" style="height:64px"><svg class="i"><use href="#add"/></svg><span class="g">New workspace</span></div></div>
         <div class="sb"><span class="l">14:38</span><span class="rt"><svg class="i"><use href="#wifi"/></svg><svg class="i"><use href="#signal_cellular_alt"/></svg><svg class="i"><use href="#battery_full"/></svg></span></div><div class="cam"></div><div class="gb"></div>
       </div></div>
       <figcaption><b>Workspace switcher</b>Opens from the name on Home. A dot is something unread in there. The team, #commands and direct messages are the same in all of them.</figcaption>
@@ -710,7 +708,7 @@ svg, img { display: block; flex: none; }
     <figure class="dev" data-s="back">
       <div class="phone"><div class="scr">
         
-        <header class="bar home"><span class="ws"><span class="tile" style="background:var(--accent)">K</span><h3>Kite Labs</h3><svg class="i"><use href="#keyboard_arrow_down"/></svg></span></header>
+        <header class="bar home"><span class="ws"><h3>Kite Labs</h3><svg class="i"><use href="#keyboard_arrow_down"/></svg></span></header>
         <div class="body"><div class="search jump"><svg class="i"><use href="#search"/></svg>Jump to</div>
           <div class="ch"><svg class="i"><use href="#grid_view"/></svg>Overview</div><div class="ch"><svg class="i"><use href="#group"/></svg>Team</div><div class="ch un"><svg class="i"><use href="#tag"/></svg>commands</div><div class="ch"><svg class="i"><use href="#tag"/></svg>team-activity</div>
           <div class="cat">Projects</div>
@@ -1105,7 +1103,7 @@ svg, img { display: block; flex: none; }
     <figure class="dev wide" data-s="tablet">
       <div class="phone fold"><div class="scr">
         <div style="flex:1;min-height:0;display:flex">
-          <aside class="rail"><span class="tile" style="--s:40px;background:var(--accent)">K</span>
+          <aside class="rail">
             <span class="nt on"><span><svg class="mk"><use href="#mark"/></svg></span>Home</span><span class="nt"><span><svg class="i"><use href="#notifications"/></svg></span><i class="bdg" style="font-style:normal">3</i>Notifications</span><span class="nt"><span><span class="av k-owner" style="--s:24px"></span></span>You</span></aside>
           <div class="panes">
             <div class="pane1"><div class="top"><h3>Kite Labs</h3><span class="ib" aria-label="Jump to"><svg class="i"><use href="#search"/></svg></span></div>
@@ -1135,7 +1133,7 @@ svg, img { display: block; flex: none; }
     <figure class="dev wide" data-s="tablet-settings">
       <div class="phone fold"><div class="scr">
         <div style="flex:1;min-height:0;display:flex">
-          <aside class="rail"><span class="tile" style="--s:40px;background:var(--accent)">K</span>
+          <aside class="rail">
             <span class="nt"><span><svg class="mk"><use href="#mark"/></svg></span>Home</span><span class="nt"><span><svg class="i"><use href="#notifications"/></svg></span><i class="bdg" style="font-style:normal">3</i>Notifications</span><span class="nt on"><span><span class="av k-owner" style="--s:24px"></span></span>You</span></aside>
           <div class="panes">
             <div class="pane1"><div class="top" style="padding-left:4px"><span class="ib" aria-label="Back"><svg class="i"><use href="#arrow_back"/></svg></span><h3 style="font-size:20px;font-weight:700;padding-left:8px">Settings</h3><span class="ib" aria-label="Search settings"><svg class="i"><use href="#search"/></svg></span></div>
@@ -1187,7 +1185,7 @@ svg, img { display: block; flex: none; }
       <div class="spec" data-c="forms"><h3>Other inputs</h3><div class="stage pad"><div style="flex:1 1 100%"><div class="chips"><span class="chip in">GLM-5<svg class="i"><use href="#close"/></svg></span><span class="chip in">Kimi K2<svg class="i"><use href="#close"/></svg></span><span class="chip add"><svg class="i"><use href="#add"/></svg>Qwen3 Max</span></div><div class="sg" style="margin:16px 0 0"><div class="r"><span class="av k-designer" style="--s:32px"></span><span class="t"><b>Designer</b></span><span style="width:20px;height:20px;border-radius:4px;background:var(--accent);color:var(--ink);display:grid;place-items:center"><svg class="i i18"><use href="#check"/></svg></span></div><div class="r"><span class="av k-qa" style="--s:32px"></span><span class="t"><b>QA</b></span><span style="width:20px;height:20px;border-radius:4px;box-shadow:inset 0 0 0 2px var(--icon)"></span></div></div></div></div><table><tr><td>text, secret</td><td>A field</td></tr><tr><td>multiline</td><td>A field at least 120 high</td></tr><tr><td>emoji</td><td>A 64 wide field; tapping opens the emoji keyboard</td></tr><tr><td>select, voice</td><td>A row with the value on the right; opens a page of radio rows (20 dp radio, search past 10)</td></tr><tr><td>toggle</td><td>A row with a switch</td></tr><tr><td>people</td><td>A row, "Everyone" or names; opens a page of rows with 20 dp check boxes, Everyone first</td></tr><tr><td>list</td><td>A field with a plus, input chips under it, then Suggested as outlined chips</td></tr><tr><td>pairs</td><td>Name and value fields side by side, 8 apart, with a remove button; Add pair below</td></tr><tr><td>link</td><td>A text button under the field it belongs to</td></tr><tr><td>when</td><td>Appears and leaves in place, 200 ms, without moving focus</td></tr></table></div>
       <div class="spec" data-c="chips"><h3>Chips</h3><div class="stage pad"><span class="chip on"><svg class="i"><use href="#check"/></svg>All</span><span class="chip">Replies</span><span class="chip in">GLM-5<svg class="i"><use href="#close"/></svg></span><span class="chip add"><svg class="i"><use href="#add"/></svg>Qwen3 Max</span></div><table><tr><td>Size</td><td>32 high, radius 8, 8 apart, target 48</td></tr><tr><td>Text</td><td>14/20 semibold; icon 18</td></tr><tr><td>Padding</td><td>16 sides, 8 on a side with an icon</td></tr><tr><td>Filter</td><td>1 dp line. Chosen: <code>text</code> with <code>ink</code> and a check</td></tr><tr><td>Input</td><td><code>#45464c</code>, no line, close on the right</td></tr></table></div>
       <div class="spec" data-c="search"><h3>Search</h3><div class="stage pad"><div class="search" style="flex:1 1 100%;height:48px"><svg class="i"><use href="#search"/></svg>Search settings</div><div class="search" style="flex:1 1 100%;height:48px;padding:0 4px 0 16px;color:var(--text)"><span style="flex:1">fig<i class="caret"></i></span><span class="ib" aria-label="Clear"><svg class="i"><use href="#close"/></svg></span></div></div><table><tr><td>Size</td><td>48 high, fully round, on <code>raised</code>, 16 from the edges. M3 draws it 56; 48 fits the 64 bar and keeps lists high</td></tr><tr><td>Text</td><td>16/24; what it searches, in <code>quiet</code>, until you type</td></tr><tr><td>On a page</td><td>Search icon 24, 16 to the text; first thing under the bar</td></tr><tr><td>In a picker</td><td>In the app bar beside the back arrow, no icon; close clears it once there is text</td></tr><tr><td>Results</td><td>As you type, headings stay; "Nothing found" in one line when there is none</td></tr></table></div>
-      <div class="spec" data-c="sheet"><h3>Bottom sheet</h3><div class="stage"><div style="height:28px"></div><div class="sheet" style="position:static;padding-bottom:8px"><div class="grab"></div><h3>Workspaces</h3><div class="li"><span class="tile" style="--s:40px;background:var(--accent)">K</span><span class="g">Kite Labs</span></div></div></div><table><tr><td>Shape</td><td>28 round at the top, on <code>surface</code>, full width, at most 640 wide</td></tr><tr><td>Handle</td><td>32 × 4 <code>dim</code>, 18 above and below</td></tr><tr><td>Title</td><td>20/28 bold, when the rows do not explain themselves</td></tr><tr><td>Rows</td><td>56, icon 24 <code>icon</code>, text 16/24 medium, 16 sides. No cards, no lines</td></tr><tr><td>Scrim</td><td>Black 45%</td></tr><tr><td>Motion</td><td>In 300 ms emphasized decelerate, out 200 ms accelerate; follows the finger and the back gesture</td></tr><tr><td>Used for</td><td>Message actions, workspaces, profiles, pinned messages. Never for settings</td></tr></table></div>
+      <div class="spec" data-c="sheet"><h3>Bottom sheet</h3><div class="stage"><div style="height:28px"></div><div class="sheet" style="position:static;padding-bottom:8px"><div class="grab"></div><h3>Workspaces</h3><div class="li"><svg class="i" style="color:var(--accent)"><use href="#check"/></svg><span class="g">Kite Labs</span></div></div></div><table><tr><td>Shape</td><td>28 round at the top, on <code>surface</code>, full width, at most 640 wide</td></tr><tr><td>Handle</td><td>32 × 4 <code>dim</code>, 18 above and below</td></tr><tr><td>Title</td><td>20/28 bold, when the rows do not explain themselves</td></tr><tr><td>Rows</td><td>56, icon 24 <code>icon</code>, text 16/24 medium, 16 sides. No cards, no lines</td></tr><tr><td>Scrim</td><td>Black 45%</td></tr><tr><td>Motion</td><td>In 300 ms emphasized decelerate, out 200 ms accelerate; follows the finger and the back gesture</td></tr><tr><td>Used for</td><td>Message actions, workspaces, profiles, pinned messages. Never for settings</td></tr></table></div>
       <div class="spec" data-c="menu"><h3>Menu</h3><div class="stage pad"><div class="menu" style="margin:0 0 0 auto"><div><svg class="i"><use href="#edit"/></svg>Edit</div><div><svg class="i"><use href="#play_arrow"/></svg>Test</div><div class="bad"><svg class="i bad"><use href="#delete"/></svg>Remove</div></div></div><table><tr><td>Size</td><td>112 to 280 wide, radius 16, on <code>sel</code>, 8 above and below</td></tr><tr><td>Rows</td><td>48, icon 24 <code>quiet</code>, 12 to the text, 16 sides</td></tr><tr><td>Place</td><td>Its top right corner at the three dots, 4 from the edge; flips up near the bottom</td></tr><tr><td>Motion</td><td>Opens from that corner in 200 ms, closes in 100</td></tr><tr><td>Rule</td><td>One action on a row is a button in the row, two or more are a menu</td></tr></table></div>
       <div class="spec" data-c="dialog"><h3>Dialog</h3><div class="stage pad"><div class="dlg" style="margin:0 auto"><h4>Remove OpenRouter?</h4><p>Backend Dev moves to Sonnet 5.5.</p><div class="act"><span class="btn txt" style="color:var(--sub)">Cancel</span><span class="btn txt bad">Remove</span></div></div></div><table><tr><td>Size</td><td>280 to 560 wide, 48 from the edges, radius 28, on <code>raised</code>, 24 inside</td></tr><tr><td>Title</td><td>22/28 bold: the question itself</td></tr><tr><td>Text</td><td>15/22, only when something else changes with it</td></tr><tr><td>Buttons</td><td>Text buttons at the right, 8 apart; the verb, never OK. Destructive in <code>redText</code></td></tr><tr><td>Used for</td><td>Things that cannot be taken back. Everything else happens at once, with Undo in the snackbar</td></tr></table></div>
       <div class="spec" data-c="snackbar"><h3>Snackbar</h3><div class="stage pad"><div style="flex:1 1 100%;display:grid;gap:12px"><div class="snack"><svg class="i i20 g"><use href="#check_circle-f"/></svg><span style="flex:1">Saved</span></div><div class="snack"><span style="flex:1">Tool turned off</span><span class="btn txt" style="color:#a33f00">Undo</span></div><div class="snack"><svg class="i i20" style="color:#b3261e"><use href="#cancel-f"/></svg><span style="flex:1">OpenRouter: the key was refused</span></div></div></div><table><tr><td>Size</td><td>48 high, 68 with two lines, radius 8, 16 from the edges</td></tr><tr><td>Colour</td><td><code>#e6e6e9</code> with <code>ink</code>; good <code>#14723c</code>, bad <code>#b3261e</code>, action <code>#a33f00</code></td></tr><tr><td>Place</td><td>12 above <code>insets.bottom</code>, the composer or the navigation bar; the FAB moves up with it</td></tr><tr><td>Time</td><td>4 s, 10 s with an action or an error. One at a time</td></tr></table></div>

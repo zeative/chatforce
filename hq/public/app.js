@@ -629,7 +629,6 @@ function followSpace() {
   S.ws = spaceOf(p);
   store.set("cf.ws.v1", S.ws);
 }
-const spaceTile = (w, cls = "") => el("span", { class: `ws-tile ${cls}`, style: `--c:${w.color}`, "aria-hidden": "true" }, [...w.name.trim()][0]?.toUpperCase() || "?");
 const project = (slug) => (S.st?.projects || []).find((x) => x.slug === slug);
 const liveIn = (slug) => (S.st?.running || []).filter((x) => x.project === slug);
 // A project's recent work logs, kept for its member list ("Involved").
@@ -738,7 +737,7 @@ function renderSidebar() {
   if (!$("#server-btn")) fill($("#side-head"), el("button", { type: "button", id: "server-btn", "aria-haspopup": "menu", onclick: (e) => openServerMenu(e.currentTarget) }));
   if ($("#server-btn").dataset.ws !== `${ws.id} ${ws.name}`) {
     $("#server-btn").dataset.ws = `${ws.id} ${ws.name}`;
-    fill($("#server-btn"), spaceTile(ws), el("span", {}, ws.name), icon("chevD", "ico-14"));
+    fill($("#server-btn"), el("span", {}, ws.name), icon("chevD", "ico-14"));
   }
   const live = S.st.running || [];
   const ps = activeProjects();
@@ -797,10 +796,10 @@ function openServerMenu(anchor) {
   const menu = $("#menu");
   if (!menu.hidden) return closeMenu();
   const now = curSpace();
-  const item = (lead, text, run, extra) => el("button", { type: "button", role: extra?.radio ? "menuitemradio" : "menuitem", "aria-checked": extra?.radio ? (extra.on ? "true" : "false") : null, onclick: () => (closeMenu(), run()) }, lead, el("span", {}, text), extra?.on ? icon("check", "ico-16") : extra?.dot ? el("i", { class: "ws-dot", role: "img", "aria-label": L.ws.unread }) : null);
+  const item = (lead, text, run, extra) => el("button", { type: "button", role: extra?.radio ? "menuitemradio" : "menuitem", "aria-checked": extra?.radio ? (extra.on ? "true" : "false") : null, onclick: () => (closeMenu(), run()) }, lead, el("span", {}, text), extra?.dot ? el("i", { class: "ws-dot", role: "img", "aria-label": L.ws.unread }) : null);
   fill(
     menu,
-    spaces().map((w) => item(spaceTile(w), w.name, () => openSpace(w.id), { radio: true, on: w.id === now.id, dot: allActive().some((p) => spaceOf(p) === w.id && projectUnread(p.slug)) })),
+    spaces().map((w) => item(icon("check", "ico-18 ws-on"), w.name, () => openSpace(w.id), { radio: true, on: w.id === now.id, dot: w.id !== now.id && allActive().some((p) => spaceOf(p) === w.id && projectUnread(p.slug)) })),
     el("div", { class: "menu-sep", role: "separator" }),
     item(icon("plus", "ico-18"), L.ws.add, () => editSpace(null)),
     item(icon("pencil", "ico-18"), L.ws.edit, () => editSpace(now)),

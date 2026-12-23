@@ -4,7 +4,6 @@ import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GetStarted } from '@/components/getstarted';
-import { Tile } from '@/components/workspace';
 import { WorkspaceSheet } from '@/components/workspaces';
 import { Avatar, Icon, Live, Press, Row, Section, Shimmer, T, Tag, tap } from '@/components/ui';
 import type { ChannelId } from '@/data';
@@ -35,9 +34,8 @@ export default function Home() {
     <View style={{ flex: 1, backgroundColor: BG }}>
       <View style={[st.head, { paddingTop: insets.top + 6 }]}>
         <Press disabled={!live} onPress={() => (android ? setSwitching(true) : go('/workspaces'))} accessibilityRole="button" accessibilityLabel={`${ws?.name ?? company}, switch workspace`} style={st.ws} down={0.6}>
-          {ws ? <Tile ws={ws} size={android ? 32 : 30} /> : null}
           <T w="heavy" size={22} lh={28} color="#fff" style={{ letterSpacing: -0.3, flexShrink: 1 }} numberOfLines={1}>{ws?.name ?? company}</T>
-          {live ? <Icon name="down" size={android ? 24 : 13} color={C.muted} weight={android ? 'medium' : 'bold'} style={android && { marginLeft: -8 }} /> : null}
+          {live ? <Icon name="down" size={android ? 24 : 13} color={C.muted} weight={android ? 'medium' : 'bold'} /> : null}
         </Press>
         {live ? null : <Tag>DEMO</Tag>}
       </View>
@@ -178,7 +176,7 @@ function Project({ id, unread, onPress }: { id: ChannelId; unread: boolean; onPr
 
 const st = StyleSheet.create({
   head: android ? { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 8, paddingBottom: 6 } : { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20, paddingBottom: 12 },
-  ws: android ? { flexDirection: 'row', alignItems: 'center', gap: 12, flexShrink: 1, minHeight: 52, paddingHorizontal: 8, borderRadius: 12 } : { flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1, minHeight: 40 },
+  ws: android ? { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1, minHeight: 52, paddingHorizontal: 8, borderRadius: 12 } : { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1, minHeight: 40 },
   offline: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 20, paddingBottom: 8 },
   empty: { paddingHorizontal: 20, paddingVertical: 6 },
   jump: android

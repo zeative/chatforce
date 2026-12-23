@@ -1417,10 +1417,9 @@ body.calm *, body.calm *::before, body.calm *::after { animation-duration: 0.001
 .via { display: inline-flex; align-items: center; gap: 4px; }
 
 /* workspaces: the switcher under the name at the top of the sidebar, and the dialog that edits one */
-.ws-tile { flex: none !important; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 6px; background: var(--c); color: #17181b; font-size: 11px; font-weight: 800; line-height: 1; }
-.side-head > button { gap: 8px; }
 .menu .ws-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--strong); }
 .menu button[aria-checked="true"] { color: var(--strong); }
+.menu button[aria-checked="false"] > .ws-on { visibility: hidden; }
 .ws-projects { min-width: 0; margin: 0; padding: 0; border: 0; }
 .ws-projects legend { padding: 0 0 6px; }
 .ws-list { max-height: min(300px, 40vh); overflow-y: auto; border: 1px solid #3c3d43; border-radius: 8px; background: var(--deep); }

@@ -3,7 +3,6 @@ import { StyleSheet, View } from 'react-native';
 
 import { Sheet, SheetRow } from '@/components/sheet';
 import { Icon, Press } from '@/components/ui';
-import { Tile } from '@/components/workspace';
 import { useActions, useSel, useWorld } from '@/store';
 import { C } from '@/theme';
 
@@ -24,7 +23,7 @@ export function WorkspaceSheet({ open, onClose }: { open: boolean; onClose: () =
         return (
           <SheetRow
             key={w.id}
-            lead={<Tile ws={w} size={40} />}
+            lead={<View style={st.lead}>{on ? <Icon name="check" size={24} color={C.accent} /> : null}</View>}
             label={w.name}
             bold={on}
             onPress={() => {
@@ -34,7 +33,6 @@ export function WorkspaceSheet({ open, onClose }: { open: boolean; onClose: () =
             end={
               <>
                 {news ? <View style={st.dot} accessible accessibilityLabel="Unread" /> : null}
-                {on ? <Icon name="check" size={24} color={C.accent} /> : null}
                 <Press round onPress={() => edit(w.id)} accessibilityRole="button" accessibilityLabel={`Edit ${w.name}`} style={st.edit}>
                   <Icon name="edit" size={24} color={C.icon} />
                 </Press>
@@ -43,21 +41,13 @@ export function WorkspaceSheet({ open, onClose }: { open: boolean; onClose: () =
           />
         );
       })}
-      <SheetRow
-        lead={
-          <View style={st.plus}>
-            <Icon name="plus" size={24} color="#fff" />
-          </View>
-        }
-        label="New workspace"
-        onPress={() => edit('new')}
-      />
+      <SheetRow lead={<Icon name="plus" size={24} color={C.icon} />} label="New workspace" onPress={() => edit('new')} />
     </Sheet>
   );
 }
 
 const st = StyleSheet.create({
+  lead: { width: 24 },
   dot: { width: 8, height: 8, marginHorizontal: 8, borderRadius: 4, backgroundColor: '#fff' },
   edit: { width: 48, height: 48, marginRight: -12, alignItems: 'center', justifyContent: 'center' },
-  plus: { width: 40, height: 40, borderRadius: 12, backgroundColor: C.sel, alignItems: 'center', justifyContent: 'center' },
 });
