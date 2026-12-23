@@ -26,6 +26,7 @@ workspace/                 seeded into the agent container's home
   test/                    tests; test/e2e drives the whole stack
 hq/                        the web app (server.mjs, settings.mjs, catalog.mjs, public/)
 hq/mobile/                 the phone app (Expo)
+hq/desktop/                the desktop app (Tauri)
 ```
 
 HQ and the agents share nothing but files. HQ writes messages and changes into the outbox (`~/hq-outbox`), the services check and apply them, and HQ reads the result through its read-only mount. [hq/README.md](hq/README.md) describes the formats.
@@ -40,6 +41,7 @@ cd hq && bun test test              # HQ
 hq/test/demo.sh up                  # HQ with a made-up company, no agents needed
 workspace/test/e2e/run.sh           # builds and drives the whole stack on port 4020, then removes it
 cd hq/mobile && npm ci && npx tsc --noEmit && npm run lint
+cd hq/desktop && npm ci && node scripts/ui.mjs && npm test    # needs Rust, see hq/desktop/README.md
 ```
 
 The end-to-end run starts from nothing (no `.env`, no Discord, no sign-in), saves everything in the catalog with made-up keys, runs a member with the real Claude Code on a small fake provider, and checks which key and which model arrived. It never needs a real key; neither should a test you add.

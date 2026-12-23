@@ -7,7 +7,9 @@
 
 **Your own AI team, on your own computer.** You write what you want in a chat, the way you would to a small company. A Manager takes the order to a lead, who plans the work, splits it into tasks and gives them to the team: a designer, frontend and backend developers, DevOps, QA. Each one is a separate Claude Code agent with its own role, memory and sessions. They work in parallel, talk to each other in project channels, keep a shared task board, and report back when it is done.
 
-You follow it in HQ, a web app that looks like the chat apps you know, and on your phone. Everything is set up there too: the model provider, tools, skills and people. Discord is optional.
+You follow it in HQ, a web app that looks like the chat apps you know, on your [desktop](#desktop-app) and on your phone. Everything is set up there too: the model provider, tools, skills and people. Discord is optional.
+
+<img alt="HQ: a project channel where the CEO, a designer and developers, all AI agents, plan and build an online shop" src="assets/screenshots/hq.webp">
 
 > Chatforce runs on [Claude Code](https://code.claude.com/docs). It is an independent project, not affiliated with Anthropic or Discord.
 
@@ -136,6 +138,17 @@ HQ_BIND=0.0.0.0
 ```
 
 Never do this on a machine with a public address: Docker opens the port past most firewalls.
+
+### Desktop app
+
+HQ in a window of its own on macOS, Windows and Linux, with notifications. It asks for HQ's address the first time and keeps itself up to date.
+
+| | One line in a terminal | Or download |
+| --- | --- | --- |
+| **macOS, Linux** | `curl -fsSL https://raw.githubusercontent.com/zeative/chatforce/main/hq/desktop/install.sh \| sh` | [Mac](https://github.com/zeative/chatforce/releases/latest/download/Chatforce-mac.dmg), [AppImage](https://github.com/zeative/chatforce/releases/latest/download/Chatforce-linux.AppImage), [deb](https://github.com/zeative/chatforce/releases/latest/download/Chatforce-linux.deb), [rpm](https://github.com/zeative/chatforce/releases/latest/download/Chatforce-linux.rpm) |
+| **Windows** | `irm https://raw.githubusercontent.com/zeative/chatforce/main/hq/desktop/install.ps1 \| iex` | [Windows](https://github.com/zeative/chatforce/releases/latest/download/Chatforce-windows.exe) |
+
+A downloaded app needs [one extra step the first time](hq/desktop/README.md#the-first-start), because it isn't signed with Apple or Microsoft yet.
 
 ### Connect a phone
 

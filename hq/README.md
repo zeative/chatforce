@@ -169,6 +169,14 @@ Settings, Connect a phone shows a QR code (`chatforce://pair?u=<address>&c=<code
 
 The three `POST`s need an `Origin` header with HQ's own address, as every write does. A client that isn't a browser sets it itself.
 
+## The desktop app
+
+[`desktop/`](desktop) is HQ in a window of its own. It loads this same page, so there is nothing to keep in step: `public/desktop.js` notices `window.chatforceDesktop` and adds what only the app can do. Its sign-in lasts 180 days, like a phone's. In a browser, Settings → Desktop app offers the downloads.
+
+## A new version of the page
+
+`<html data-build>` is a hash of the page and everything it links to, and each `/api/state` carries the one the server has now. When they differ, an open page shows an Update button in the title bar, and loads itself again once you look elsewhere, provided nothing is typed, open, uploading or playing.
+
 ## Reporting an answer
 
 Report Message in a message's menu, and in the phone app, keeps a copy of something an agent wrote, with a reason, on this server. `POST /api/report { reason, note?, text, from, at, app? }` (signed in, same origin; at most 30 an hour) adds a line to `STATE_DIR/reports.jsonl`, which holds the newest 500. While there are any, Settings, Maintenance lists who, why and when, and deletes them. HQ sends them nowhere else.

@@ -25,6 +25,7 @@ What follows from that:
 - **A tool that is a command** is started with its own keys and none of the run's others, in members' runs and in the Manager's session. A key you put in the command itself, as an argument, is visible to other programs in the container while it runs; put it under Environment if the tool can read it there.
 - **What an agent can reach.** A run's environment has its own provider's key, the keys of the tools its member may use, and the secrets you added for the team's work. This keeps honest mistakes small. It is not a wall between agents: they are the same user in the same container, so an agent or a tool that goes looking can read the file. Only give the team keys you would give a new contractor, scoped to what they need, and replace them if something goes wrong.
 - **HQ and the agents are on separate networks.** They share files, not a connection, so an agent can't try passwords on HQ. With Docker Desktop an agent can still reach ports of your own computer, HQ's among them.
+- **The desktop app** shows HQ's page and gives it a short list of things to ask for (a notification, the number on the icon, the window, updates). Only the address you connected to can ask; it can't read files or run anything on your computer. Updates are installed only when they are signed with the project's key.
 - **HQ** reads the agents' files read-only and can write to the outbox and its own state. The services accept a fixed list of changes and check each one again.
 
 ## Where orders come from
