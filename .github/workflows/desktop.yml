@@ -1,0 +1,177 @@
+name: Desktop app
+# A change to the app on main becomes a release by itself, and installed apps update to it. The version is 1.0.<run>.
+on:
+  push:
+    branches: [main]
+    paths: [hq/desktop/**, .github/workflows/desktop.yml, "!hq/desktop/**.md"]
+  pull_request:
+    paths: [hq/desktop/**, .github/workflows/desktop.yml, "!hq/desktop/**.md"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: desktop-${{ github.ref }}
+  # A release under way is finished; only what waits behind it is replaced by something newer.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  VERSION: 1.0.${{ github.run_number }}
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macOS, os: macos-latest, args: "--target universal-apple-darwin --bundles app,dmg", out: universal-apple-darwin/release }
+          - { name: Windows, os: windows-latest, args: --bundles nsis, out: release }
+          # The oldest Ubuntu there is: an app built on it also runs on newer systems, not the other way round.
+          - { name: Linux, os: ubuntu-22.04, args: "--bundles deb,rpm,appimage", out: release }
+    defaults:
+      run:
+        shell: bash
+        working-directory: hq/desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: hq/desktop/package-lock.json
+      - uses: oven-sh/setup-bun@v2
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          if [ "$RUNNER_OS" = macOS ]; then rustup target add aarch64-apple-darwin x86_64-apple-darwin; fi
+          rustc --version | tee "$RUNNER_TEMP/rust"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            hq/desktop/src-tauri/target
+          key: desktop-${{ matrix.name }}-${{ hashFiles('hq/desktop/src-tauri/Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: |
+            desktop-${{ matrix.name }}-${{ hashFiles('hq/desktop/src-tauri/Cargo.lock') }}-
+            desktop-${{ matrix.name }}-
+      - name: Linux libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev xvfb xdotool imagemagick openbox dbus-x11
+      - run: npm ci
+      - name: Tests
+        if: runner.os == 'Linux'
+        run: node scripts/ui.mjs && cd src-tauri && cargo test --release --lib
+      - name: Build
+        env:
+          # Not there in a pull request from someone else: that builds the app without the files for updating.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          rm -rf src-tauri/target/${{ matrix.out }}/bundle
+          updates=$([ -n "$TAURI_SIGNING_PRIVATE_KEY" ] && echo true || echo false)
+          npm run build -- ${{ matrix.args }} --config "{\"version\":\"$VERSION\",\"bundle\":{\"createUpdaterArtifacts\":$updates}}"
+          ls -R src-tauri/target/${{ matrix.out }}/bundle | grep -E '\.(dmg|gz|exe|deb|rpm|AppImage|sig)$'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.name }}
+          path: |
+            hq/desktop/src-tauri/target/${{ matrix.out }}/bundle/dmg/*.dmg
+            hq/desktop/src-tauri/target/${{ matrix.out }}/bundle/macos/*.tar.gz*
+            hq/desktop/src-tauri/target/${{ matrix.out }}/bundle/nsis/*.exe*
+            hq/desktop/src-tauri/target/${{ matrix.out }}/bundle/deb/*.deb*
+            hq/desktop/src-tauri/target/${{ matrix.out }}/bundle/rpm/*.rpm*
+            hq/desktop/src-tauri/target/${{ matrix.out }}/bundle/appimage/*.AppImage*
+          if-no-files-found: error
+      - name: Install it, open it, sign in
+        timeout-minutes: 8
+        run: |
+          bundle=src-tauri/target/${{ matrix.out }}/bundle
+          case "$RUNNER_OS" in
+            macOS)
+              hdiutil attach -nobrowse -mountpoint /tmp/dmg "$bundle"/dmg/*.dmg
+              cp -R /tmp/dmg/Chatforce.app /Applications/
+              hdiutil detach /tmp/dmg
+              codesign --verify --deep --strict --verbose=1 /Applications/Chatforce.app
+              lipo -archs /Applications/Chatforce.app/Contents/MacOS/chatforce
+              bun scripts/smoke.mjs /Applications/Chatforce.app/Contents/MacOS/chatforce pictures ;;
+            Windows)
+              powershell -Command "Start-Process -Wait -FilePath (Get-Item $bundle/nsis/*.exe) -ArgumentList '/S'"
+              bun scripts/smoke.mjs "$LOCALAPPDATA/Chatforce/chatforce.exe" pictures ;;
+            Linux)
+              sudo apt-get install -y -qq ./"$(ls "$bundle"/deb/*.deb)"
+              xvfb-run -s "-screen 0 1440x900x24" dbus-run-session -- sh -c "openbox & sleep 1; bun scripts/smoke.mjs /usr/bin/chatforce pictures" ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-${{ matrix.name }}
+          path: hq/desktop/pictures
+          if-no-files-found: ignore
+
+  release:
+    name: Release
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
+          path: builds
+      - run: node hq/desktop/scripts/release.mjs builds "$VERSION" release
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # As a draft until every file is up: installed apps look at the newest published release.
+        run: |
+          gh release create "desktop-v$VERSION" release/* --draft --target "$GITHUB_SHA" --title "Chatforce for desktop $VERSION" --notes-file hq/desktop/NOTES.md
+          gh release edit "desktop-v$VERSION" --draft=false --latest
+
+  update:
+    name: The last release updates itself (${{ matrix.name }})
+    needs: release
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macOS, os: macos-latest }
+          - { name: Windows, os: windows-latest }
+          - { name: Linux, os: ubuntu-latest }
+    defaults:
+      run:
+        shell: bash
+        working-directory: hq/desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Linux libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb imagemagick openbox dbus-x11 fuse3
+      - name: Install the one before, start it, wait
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          before=$(gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --limit 50 --json tagName -q '[.[].tagName | select(startswith("desktop-v")) | ltrimstr("desktop-v")] | map(select(. != env.VERSION)) | .[0] // ""')
+          if [ -z "$before" ]; then echo "This is the first release."; exit 0; fi
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -s "-screen 0 1440x900x24" dbus-run-session -- sh -c "openbox & sleep 1; bun scripts/update-test.mjs $before $VERSION pictures"
+          else
+            bun scripts/update-test.mjs "$before" "$VERSION" pictures
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: updated-${{ matrix.name }}
+          path: hq/desktop/pictures
+          if-no-files-found: ignore

@@ -1,0 +1,54 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Chatforce",
+  "identifier": "app.chatforce.desktop",
+  "build": {
+    "beforeBuildCommand": "node scripts/ui.mjs",
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "createUpdaterArtifacts": true,
+    "publisher": "Chatforce",
+    "homepage": "https://github.com/zeative/chatforce",
+    "license": "MIT",
+    "category": "Productivity",
+    "shortDescription": "Your AI agent team",
+    "longDescription": "The desktop app for Chatforce HQ, where you talk to your team of AI agents and follow their work.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "12.0",
+      "signingIdentity": "-",
+      "entitlements": "Entitlements.plist"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IERBOUU3MjMxN0ZBQjM2MDEKUldRQk5xdC9NWEtlMnBUakZFYVA5UzZxK0x6Z1FTd093N2FFRnVNbU04ZnU4ZkRuVWZzRzBkVWEK",
+      "endpoints": [
+        "https://github.com/zeative/chatforce/releases/latest/download/latest.json"
+      ],
+      "requireSignedVersion": true,
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}
