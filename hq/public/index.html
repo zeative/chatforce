@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
-<div id="login" class="login" hidden>
+<div id="login" class="login" data-tauri-drag-region hidden>
   <form class="login-card" id="login-form" novalidate>
     <p class="login-mark"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#cf-mark"/></svg><span id="login-brand">Chatforce</span></p>
     <h1 id="login-title">Log in</h1>
@@ -24,13 +24,14 @@
   </form>
 </div>
 
-<div id="setup" class="login" hidden></div>
+<div id="setup" class="login" data-tauri-drag-region hidden></div>
 
 <div id="app" class="app" hidden>
-  <header class="titlebar">
+  <!-- data-tauri-drag-region: in the desktop app this bar moves the window (hq/desktop). -->
+  <header class="titlebar" data-tauri-drag-region="deep">
     <p class="tb-brand" id="tb-brand"></p>
     <button class="jump-btn" id="jump-btn" type="button" aria-haspopup="dialog"></button>
-    <p class="tb-right" id="tb-status" role="status"></p>
+    <div class="tb-right"><p id="tb-status" role="status"></p><button class="tb-update" id="tb-update" type="button" hidden></button></div>
   </header>
   <div class="frame">
     <aside class="sidebar" id="sidebar">
@@ -84,5 +85,6 @@
 <script src="/settings.js"></script>
 <script src="/forms.js"></script>
 <script src="/workspaces.js"></script>
+<script src="/desktop.js"></script>
 </body>
 </html>

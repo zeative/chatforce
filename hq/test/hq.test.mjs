@@ -290,6 +290,29 @@ describe("signing in", () => {
   });
 });
 
+describe("the desktop app", () => {
+  test("stays signed in as long as a phone does, and is listed by its own name", async () => {
+    const h = await (await hq()).login();
+    const ua = { "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)" };
+    const days = (r) => Number(/Max-Age=(\d+)/.exec(r.cookies[0])[1]) / 86400;
+    const web = await h.call("/api/login", { method: "POST", body: { password: PASSWORD }, headers: ua, cookie: "" });
+    const app = await h.call("/api/login", { method: "POST", body: { password: PASSWORD, desktop: true }, headers: ua, cookie: "" });
+    expect([days(web), days(app)]).toEqual([7, 180]);
+    const labels = rows(await h.settings(), "access").filter((x) => x.id?.startsWith("device.")).map((x) => x.label);
+    expect(labels).toContain("Chatforce for Mac");
+    expect(labels).toContain("Browser on Mac");
+    expect((await h.call("/api/login", { method: "POST", body: { password: "not the password", desktop: true }, cookie: "" })).status).toBe(401);
+  });
+  test("an open page can tell that the server has a newer one", async () => {
+    const h = await (await hq()).login();
+    const build = /<html data-build="([a-z0-9]+)" lang="en">/.exec((await h.call("/")).text)[1];
+    const first = (await h.call("/api/state")).j;
+    expect(first.build).toBe(build);
+    const same = (await h.call(`/api/state?v=${first.v}`)).j;
+    expect(same).toEqual({ v: first.v, same: true, build });
+  });
+});
+
 describe("connecting a phone", () => {
   let h;
   beforeAll(async () => (h = await (await hq()).login()));
@@ -345,8 +368,8 @@ describe("what Settings shows", () => {
   test("a v2 server: every new section, and no field for a Claude sign-in", async () => {
     const h = await (await hq()).login();
     const d = await h.settings();
-    expect(navIds(d)).toEqual(["general", "appearance", "chat", "notifications", "keybindings", "voice", "team", "providers", "models", "tools", "runs", "services", "projects", "connections", "phone", "environments", "access", "secrets", "maintenance", "about", "archive"]);
-    expect(d.nav.flatMap((g) => g.items).find((i) => i.id === "phone").only).toBe("web");
+    expect(navIds(d)).toEqual(["general", "appearance", "chat", "notifications", "keybindings", "voice", "team", "providers", "models", "tools", "runs", "services", "projects", "connections", "phone", "desktop", "environments", "access", "secrets", "maintenance", "about", "archive"]);
+    for (const id of ["phone", "desktop"]) expect(d.nav.flatMap((g) => g.items).find((i) => i.id === id).only).toBe("web");
     expect(Object.keys(d.catalogs).sort()).toEqual(["providers", "roles", "services", "tools"]);
     for (const c of Object.values(d.catalogs)) expect(c.groups.flatMap((g) => g.items).length).toBeGreaterThan(0);
     expect(d.catalogs.providers.groups.at(-1).items.at(-1).id).toBe("custom");

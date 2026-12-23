@@ -146,7 +146,7 @@ const store = {
   },
 };
 // What this browser prefers (Settings → Appearance, Chat, Notifications), kept in localStorage. settings.js applies it.
-const PREF = { accent: "orange", text: "default", compact: false, motion: true, h24: true, enterSends: true, notify: false, ...store.get("cf.prefs.v1", {}) };
+const PREF = { accent: "orange", text: "default", compact: false, motion: true, h24: true, enterSends: true, notify: !!window.chatforceDesktop, ...store.get("cf.prefs.v1", {}) };
 S.ws = store.get("cf.ws.v1", "main"); // the workspace open in this browser
 const collapsed = new Set(store.get("cf.collapsed.v1", []));
 const isOwner = (key) => key === "owner" || key === "founder";
@@ -440,7 +440,7 @@ $("#login-form").addEventListener("submit", async (e) => {
   btn.disabled = true;
   btn.textContent = L.login.checking;
   try {
-    const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: $("#pw").value }) });
+    const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: $("#pw").value, desktop: !!window.chatforceDesktop }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || L.login.failed);
     $("#pw").value = "";
@@ -514,7 +514,7 @@ function showSetup() {
     go.disabled = true;
     go.textContent = T.working;
     try {
-      const r = await fetch("/api/setup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(v) });
+      const r = await fetch("/api/setup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...v, desktop: !!window.chatforceDesktop }) });
       const j = await r.json().catch(() => ({}));
       if (r.status === 409) return (box.hidden = true), showLogin(j.error);
       if (!r.ok) throw Object.assign(new Error(j.error || L.login.failed), { field: j.field });
@@ -778,6 +778,7 @@ function renderSidebar() {
         : null,
     category("dms", L.cat.dms, dms, hasDMs ? el("button", { class: "cat-act", type: "button", "data-tip": L.newMessage, "aria-label": L.newMessage, onclick: (e) => openJump("@", e.currentTarget) }, icon("plus", "ico-16")) : null),
   ]);
+  desktopBadge();
 }
 
 // ---------- company menu ----------
@@ -3279,6 +3280,7 @@ async function loadState() {
   }
   teamSeen();
   commandLanded();
+  serverBuild(j.build);
 }
 
 // ---------- profile popout ----------
@@ -4573,7 +4575,8 @@ async function tick() {
     if (err.message === "401") return;
     if (!S.offline) (S.offline = true), S.st && renderTitlebar();
   }
-  timer = setTimeout(tick, document.hidden ? 15000 : S.hot ? 700 : 2500);
+  // The desktop app is there to tell you about a message while its window is closed.
+  timer = setTimeout(tick, document.hidden ? (window.chatforceDesktop ? 5000 : 15000) : S.hot ? 700 : 2500);
 }
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && !$("#app").hidden) {

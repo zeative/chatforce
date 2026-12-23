@@ -746,9 +746,9 @@ const json = (data, status = 200, { "Set-Cookie": cookies = [], ...extra } = {})
   return new Response(JSON.stringify(data), { status, headers });
 };
 // Versioned replies: the client sends ?v=<last version>; when nothing changed the answer is just {same:true}.
-function versioned(req, v, make) {
-  if (new URL(req.url).searchParams.get("v") === v) return json({ v, same: true });
-  return json({ v, data: make() });
+function versioned(req, v, make, more) {
+  if (new URL(req.url).searchParams.get("v") === v) return json({ v, same: true, ...more });
+  return json({ v, data: make(), ...more });
 }
 
 const MIME = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".woff2": "font/woff2", ".svg": "image/svg+xml", ".png": "image/png" };
@@ -762,9 +762,13 @@ for (const f of readdirSync(PUB, { recursive: true })) {
 // Each deploy gets new script and stylesheet URLs: index.html links them with ?v=<content hash>. A CDN or browser that
 // keeps assets for hours (Cloudflare can raise max-age to 4 hours) then still loads a new version right away.
 const ASSET_V = new Map([...STATIC].map(([path, file]) => [path, Bun.hash(readFileSync(file)).toString(36).slice(0, 10)]));
-const INDEX = readFileSync(STATIC.get("/index.html"), "utf8").replace(/(src|href)="(\/[^"#?]+\.(?:js|css))"/g, (all, attr, path) =>
+const PAGE = readFileSync(STATIC.get("/index.html"), "utf8").replace(/(src|href)="(\/[^"#?]+\.(?:js|css))"/g, (all, attr, path) =>
   ASSET_V.has(path) ? `${attr}="${path}?v=${ASSET_V.get(path)}"` : all,
 );
+// The page knows which version it is, and /api/state says which one the server has: an open page then loads the new one by
+// itself (public/desktop.js).
+const BUILD = Bun.hash(PAGE).toString(36).slice(0, 10);
+const INDEX = PAGE.replace("<html ", `<html data-build="${BUILD}" `);
 
 const sent = new Map(); // member key or "#channel" → [timestamps]
 let sentDay = { day: "", n: 0 };
@@ -938,7 +942,7 @@ async function api(req, url, server) {
       const bad = auth.firstPassword(typeof body.password === "string" ? body.password : "");
       if (bad) return json({ error: bad, field: "password" }, 400);
       settings.firstRun(body);
-      return json({ ok: true }, 200, { "Set-Cookie": [auth.start(req, ip), auth.remember(req)] });
+      return json({ ok: true }, 200, { "Set-Cookie": [auth.start(req, ip, { desktop: body.desktop === true }), auth.remember(req)] });
     } catch (e) {
       console.error("setup:", e?.code ?? "error");
       return json({ error: MSG.stateStore }, 503);
@@ -960,7 +964,7 @@ async function api(req, url, server) {
     }
     if (!right) return json({ error: MSG.wrong }, 401);
     limiter.clear(way);
-    return json({ ok: true }, 200, { "Set-Cookie": [auth.start(req, ip), auth.remember(req)] });
+    return json({ ok: true }, 200, { "Set-Cookie": [auth.start(req, ip, { desktop: body.desktop === true }), auth.remember(req)] });
   }
   // A phone trades the code from the web page for a session of its own.
   if (path === "/api/pair/claim" && post) {
@@ -1004,7 +1008,7 @@ async function api(req, url, server) {
       const cmd = commands();
       const ws = settings.workspaceOf();
       return { workspaces: settings.workspaces(), members: members(), lead: lead(), avatars: avatars(), marks: marks(), running: running(true), projects: projects().map((p) => ({ ...p, ws: ws(p.slug) })), bridge: bridgeStatus(), activity: activity(), links: links(), commands: cmd ? { manager: cmd.manager } : null, voice: settings.engines(), setup, agent, models };
-    });
+    }, { build: BUILD });
   }
   if (path === "/api/feed" && req.method === "GET") {
     const p = url.searchParams.get("project");

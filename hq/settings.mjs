@@ -419,7 +419,7 @@ export function settingsModule(ctx) {
     { heading: "Preferences", hidden: true, items: [["general", "General", "gear"], ["appearance", "Appearance", "paint", { local: true }], ["chat", "Chat", "chat", { local: true }], ["notifications", "Notifications", "bell", { local: true }], ["keybindings", "Keybindings", "keyboard", { local: true }], ["voice", "Voice", "mic"]] },
     { heading: "Agents", items: [["team", "Team", "users"], ["providers", "Providers", "cpu"], ["models", "Models", "sparkle"], ["tools", "Tools", "wrench"], ["runs", "Runs", "play"], ["services", "Services", "clock"]] },
     { heading: "Code", items: [["projects", "Projects", "folder"], ["source-control", "Source control", "branch"]] },
-    { heading: "Connections", items: [["connections", "Discord & GitHub", "plug"], ["phone", "Connect a phone", "phone", { only: "web" }], ["environments", "Environments", "server"], ["access", "Sharing & access", "lock"], ["secrets", "Secrets", "key"]] },
+    { heading: "Connections", items: [["connections", "Discord & GitHub", "plug"], ["phone", "Connect a phone", "phone", { only: "web" }], ["desktop", "Desktop app", "monitor", { local: true, only: "web" }], ["environments", "Environments", "server"], ["access", "Sharing & access", "lock"], ["secrets", "Secrets", "key"]] },
     { heading: "System", items: [["maintenance", "Maintenance", "tool"], ["about", "About", "info"], ["archive", "Archive", "archive"]] },
   ].map((g) => ({ heading: g.heading, hidden: !!g.hidden, items: g.items.map(([id, title, icon, x]) => ({ id, title, icon, local: !!x?.local, ...(x?.only ? { only: x.only } : {}) })) }));
 
@@ -1864,7 +1864,7 @@ const tidyCode = (c) => String(c ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "").
 // Compared through a digest, so neither the length nor the first wrong letter shows in the time it takes.
 const same = (a, b) => timingSafeEqual(createHash("sha256").update(String(a)).digest(), createHash("sha256").update(String(b)).digest());
 const PAIR_MS = 5 * 60_000;
-const APP_DAYS = 180; // a phone stays signed in; it can be signed out in Settings at any time
+const APP_DAYS = 180; // a phone and the desktop app stay signed in; it can be signed out in Settings at any time
 
 export function authModule({ STATE, PASSWORD, SESSION_DAYS, secure, createHmac }) {
   const FILE = join(STATE, "auth.json");
@@ -1947,23 +1947,23 @@ export function authModule({ STATE, PASSWORD, SESSION_DAYS, secure, createHmac }
   }
   // The phone app's requests come from the system's own HTTP client, not from a browser.
   const isAppUa = (ua) => (/Expo|CFNetwork|Darwin/.test(ua) || /^okhttp\//.test(ua)) && !/Safari|Mozilla/.test(ua);
-  function device(ua) {
+  function device(ua, desktop) {
     ua = String(ua || "");
     if (isAppUa(ua)) return /okhttp|Android/.test(ua) ? "Chatforce for Android" : "Chatforce for iPhone";
     const browser = /Edg\//.test(ua) ? "Edge" : /Chrome\//.test(ua) ? "Chrome" : /Firefox\//.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : "Browser";
     const os = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android" : /Mac OS X/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : "";
-    return os ? `${browser} on ${os}` : browser;
+    return desktop ? `Chatforce for ${os || "desktop"}` : os ? `${browser} on ${os}` : browser;
   }
   const maskIp = (ip) => (/^\d+\.\d+\.\d+\.\d+$/.test(ip) ? ip.replace(/\.\d+$/, ".x") : ip && ip !== "local" ? ip.replace(/:[0-9a-f]*:[0-9a-f]*$/i, ":…").slice(0, 60) : "");
-  function start(req, ip, { name = "", app = false } = {}) {
+  function start(req, ip, { name = "", app = false, desktop = false } = {}) {
     const a = load();
     const ua = req.headers.get("user-agent") || "";
     const sid = randomBytes(8).toString("hex");
     const phone = app || isAppUa(ua);
-    const days = phone ? APP_DAYS : SESSION_DAYS;
+    const days = phone || desktop ? APP_DAYS : SESSION_DAYS;
     const exp = Date.now() + days * 86_400_000;
     const called = String(name).toWellFormed().normalize("NFC").replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 40);
-    a.sessions[sid] = { at: new Date().toISOString(), seen: new Date().toISOString(), exp, device: called || device(ua), ip: maskIp(ip), ...(phone ? { app: true } : {}) };
+    a.sessions[sid] = { at: new Date().toISOString(), seen: new Date().toISOString(), exp, device: called || device(ua, desktop), ip: maskIp(ip), ...(phone ? { app: true } : {}) };
     for (const [k, s] of Object.entries(a.sessions)) if (s.exp < Date.now()) delete a.sessions[k];
     const keep = Object.entries(a.sessions).sort((x, y) => y[1].at.localeCompare(x[1].at)).slice(0, 40);
     a.sessions = Object.fromEntries(keep);

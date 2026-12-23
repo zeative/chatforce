@@ -231,6 +231,7 @@ async function applySetting(row, args, rowId) {
   }
 }
 async function runAction(a, rowId, face) {
+  if (a.run) return a.run(rowId);
   if (a.catalog) return openCatalog(a.catalog);
   if (a.command) return openCommand(a, face);
   if (a.inputs?.length) return openForm(a, { face, rowId });
@@ -324,7 +325,7 @@ function localSection(id) {
       {
         title: "Desktop notifications",
         rows: [
-          perm === "unsupported" ? { kind: "info", label: "This browser can't show notifications.", value: "" } : { kind: "toggle", id: "notify", label: "Notify me", detail: perm === "denied" ? "Blocked by the browser" : null, value: !!PREF.notify && perm === "granted", local: true, off: perm === "denied" },
+          perm === "unsupported" ? { kind: "info", label: "This browser can't show notifications.", value: "" } : { kind: "toggle", id: "notify", label: "Notify me", detail: perm === "denied" ? (DESK ? "Blocked in System Settings" : "Blocked by the browser") : null, value: !!PREF.notify && perm === "granted", local: true, off: perm === "denied" },
           { kind: "toggle", id: "nCommands", label: "Replies in #commands", value: PREF.nCommands !== false, local: true, off: !PREF.notify },
           { kind: "toggle", id: "nDms", label: "Direct messages", value: PREF.nDms !== false, local: true, off: !PREF.notify },
           { kind: "toggle", id: "nChannels", label: "Every project channel", value: !!PREF.nChannels, local: true, off: !PREF.notify },
@@ -332,6 +333,7 @@ function localSection(id) {
       },
     ];
   }
+  if (id === "desktop") return desktopSection();
   if (id === "keybindings") {
     const send = PREF.enterSends === false ? [MOD, "Enter"] : ["Enter"];
     return [
@@ -368,6 +370,7 @@ function localSection(id) {
 }
 const engineName = (e) => ({ elevenlabs: "ElevenLabs", openai: "OpenAI", custom: "OpenAI-compatible" })[e] || "This device";
 async function setLocal(row, v) {
+  if (row.id === "autostart") return desktopAutostart(v);
   if (row.id === "notify" && v) {
     const p = await Notification.requestPermission().catch(() => "denied");
     if (p !== "granted") return toast("The browser didn't allow notifications.", "x"), paintSettings();
@@ -640,7 +643,7 @@ function row(r, id) {
     case "item": {
       const acts = rowActions(r, id);
       const value = r.value ? el("span", { class: "set-value with" }, r.valueLogo ? logo(r.valueLogo, "ico-16") : null, el("span", {}, r.value)) : null;
-      const open = r.to ? el("button", { class: "set-btn grey", type: "button", onclick: () => goTo(r.to) }, "Open") : r.href ? el("a", { class: "set-btn grey", href: r.href, target: "_blank", rel: "noopener" }, "Open", icon("external", "ico-12")) : null;
+      const open = r.to ? el("button", { class: "set-btn grey", type: "button", onclick: () => goTo(r.to) }, "Open") : r.href ? el("a", { class: "set-btn grey", href: r.href, target: "_blank", rel: "noopener" }, r.get ? "Download" : "Open", icon(r.get ? "download" : "external", "ico-12")) : null;
       return el("div", { class: `set-row item ${r.status ? `st-${r.status}` : ""}` }, lead(r) || el("span", { class: `set-lead dot-only tone-${r.status || "off"}` }, el("i")), texts(r), acts.length || open || busy || value ? el("div", { class: "set-ctl acts" }, busy ? icon("loader", "ico-16 spin") : null, value, open, acts) : null);
     }
     default:
@@ -958,7 +961,9 @@ function dictateButton(ta, after) {
 
 // ---------- desktop notifications ----------
 function hqStateChanged(prev, next) {
-  if (!prev || !PREF.notify || !("Notification" in window) || Notification.permission !== "granted" || document.visibilityState === "visible") return;
+  // The desktop app's window can be in plain view behind the one you work in; a browser tab in view is being looked at.
+  const looking = document.visibilityState === "visible" && (!DESK || document.hasFocus());
+  if (!prev || !PREF.notify || !("Notification" in window) || Notification.permission !== "granted" || looking) return;
   const a = prev.activity || {}, b = next.activity || {};
   const say = (title, body, to) => {
     const n = new Notification(title, { body, icon: "/apple-touch-icon.png", tag: to });
