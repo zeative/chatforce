@@ -26,7 +26,7 @@ The app isn't signed with an Apple or Microsoft certificate yet, so both warn ab
 - **The page** comes from your server, so a new version is in the app as soon as you upgrade the server. An open window loads it by itself while you look elsewhere and nothing is half written; until then there is an Update button in the title bar.
 - **The app** looks for a new version when it starts, a minute later and then once an hour. At the start it installs it before your server opens. While it runs, it downloads in the background and shows the same Update button. The deb and rpm ask for your password, so they only update when you press it.
 
-An update is only installed when it is signed with the project's key. Settings → Desktop app shows the version and checks at once.
+An update is only installed when it is signed with the project's key. Check for updates, at the foot of the Settings sidebar, shows the version and looks at once.
 
 ## What it connects to
 
@@ -45,7 +45,7 @@ Plain `http` is accepted for addresses on your own network (`localhost`, `192.16
 | `src-tauri/src/notify.rs` | Notifications, and which one was clicked |
 | `src-tauri/src/appimage.rs` | Linux: keeps the AppImage's own libraries away from the programs it starts |
 | `src-tauri/src/update.rs` | Finding, downloading and installing new versions |
-| `../public/desktop.js` | The web app's side: the Update button, the number on the icon, Settings → Desktop app |
+| `../public/desktop.js` | The web app's side: the Update button, Check for updates in Settings, the number on the icon, Settings → Desktop app |
 
 **The server's page is a guest.** Only the one address you connected to can call the app, only from the main window, and only a short list: show a notification, set the number on the icon, move and close the window, open at login, check for updates, change the server. It can't read files, run commands or open other addresses inside the app. A page from anywhere else can't call it at all.
 

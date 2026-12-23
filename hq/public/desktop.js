@@ -4,7 +4,7 @@
 // Also here: the desktop app's section in Settings, which offers the app to whoever is in a browser.
 const DESK = window.chatforceDesktop ?? null;
 const DESKTOP_FILES = "https://github.com/zeative/chatforce/releases/latest/download";
-const FRESH = { page: document.documentElement.dataset.build || null, hq: null, app: null, about: null, badge: 0, asked: false };
+const FRESH = { page: document.documentElement.dataset.build || null, hq: null, app: null, about: null, checking: false, got: null, badge: 0, asked: false };
 
 // ---------- a new version of the web app ----------
 // Every /api/state says which version of the page the server has now (loadState in app.js).
@@ -67,7 +67,7 @@ async function aboutDesktop() {
   FRESH.about = await DESK.about().catch(() => null);
   FRESH.app = FRESH.about?.update ?? null;
   paintUpdate();
-  if (settingsOpen() && SET.section === "desktop") paintSettings();
+  if (settingsOpen()) paintSettings();
 }
 // macOS asks once whether the app may notify you. Not before you are signed in: only then is there something to hear about.
 async function askToNotify() {
@@ -89,15 +89,34 @@ if (DESK) {
   window.addEventListener("chatforce:update", (e) => {
     FRESH.app = e.detail;
     paintUpdate();
+    if (settingsOpen()) paintSettings();
+  });
+  window.addEventListener("chatforce:progress", (e) => {
+    if (!FRESH.checking) return;
+    FRESH.got = e.detail;
+    const v = $(".set-update-v");
+    if (v) v.textContent = updateFacts();
   });
   window.addEventListener("chatforce:latest", (e) => (e.detail?.error ? toast(L.desktop.failed, "x") : toast(tr(L.desktop.latest, { v: e.detail }))));
   window.addEventListener("chatforce:download", (e) => (e.detail.ok ? toast(tr(L.desktop.saved, { name: e.detail.name })) : toast(L.desktop.notSaved, "x")));
   aboutDesktop();
 }
 
-// ---------- Settings → Desktop app ----------
-async function checkDesktop(rowId) {
-  SET.busy.add(rowId);
+// At the foot of the Settings sidebar: the version you have, and a press that looks for a newer one.
+const updateFacts = () => (FRESH.got !== null ? `${Math.round(FRESH.got * 100)}%` : FRESH.app || FRESH.about?.version || "");
+function updateButton() {
+  if (!DESK) return null;
+  const ready = FRESH.app || FRESH.hq;
+  return el(
+    "button",
+    { class: `set-update${ready ? " ready" : ""}`, type: "button", "data-act": "update", disabled: FRESH.checking, "aria-busy": FRESH.checking ? "true" : null, onclick: ready ? updateNow : checkDesktop },
+    icon("refresh", "ico-18"),
+    el("span", {}, FRESH.app ? L.desktop.restart : FRESH.hq ? L.update : L.desktop.check),
+    el("span", { class: "set-update-v" }, updateFacts()),
+  );
+}
+async function checkDesktop() {
+  FRESH.checking = true;
   paintSettings();
   try {
     FRESH.app = await DESK.checkUpdate();
@@ -105,10 +124,13 @@ async function checkDesktop(rowId) {
   } catch {
     toast(L.desktop.failed, "x");
   }
-  SET.busy.delete(rowId);
+  FRESH.checking = false;
+  FRESH.got = null;
   paintUpdate();
   paintSettings();
 }
+
+// ---------- Settings → Desktop app ----------
 async function desktopAutostart(on) {
   await DESK.autostart(on).catch((err) => toast(String(err), "x"));
   aboutDesktop();
@@ -120,7 +142,6 @@ function desktopSection() {
       {
         title: null,
         rows: [
-          { kind: "button", id: "version", label: a ? `Version ${a.version}` : "Version", ...(FRESH.app ? { button: "Restart to update", run: updateNow } : { button: "Check for updates", run: checkDesktop }) },
           { kind: "toggle", id: "autostart", label: "Open at login", value: !!a?.autostart, local: true },
           { kind: "button", id: "hq", label: a?.hq || location.host, button: "Change server", run: () => DESK.changeHq() },
         ],

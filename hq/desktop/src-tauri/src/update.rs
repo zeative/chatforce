@@ -93,6 +93,17 @@ pub async fn fetch(app: &AppHandle, wait: Option<Duration>, mut progress: impl F
     Ok(Some(version))
 }
 
+/// Tells the page how far the download is, in steps of a hundredth.
+pub fn progress(app: &AppHandle) -> impl FnMut(f64) + Send + use<> {
+    let (app, mut last) = (app.clone(), 0.0);
+    move |p| {
+        if p - last >= 0.01 {
+            last = p;
+            tell(&app, "chatforce:progress", json!(p));
+        }
+    }
+}
+
 fn text(e: impl std::fmt::Display) -> String {
     eprintln!("update: {e}");
     e.to_string()
@@ -120,15 +131,7 @@ pub async fn at_start(app: &AppHandle) {
     }
     hq.save(app, |s| s.tried = Some(version));
     tell(app, "chatforce:progress", json!(0));
-    let shown = Mutex::new(0.0);
-    let went = fetch(app, Some(Duration::from_secs(10)), |p| {
-        let mut last = shown.lock().unwrap();
-        if p - *last > 0.01 {
-            *last = p;
-            tell(app, "chatforce:progress", json!(p));
-        }
-    })
-    .await;
+    let went = fetch(app, Some(Duration::from_secs(10)), progress(app)).await;
     if matches!(went, Ok(Some(_))) {
         let _ = apply(app);
     }

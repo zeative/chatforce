@@ -1078,6 +1078,13 @@ body.calm *, body.calm *::before, body.calm *::after { animation-duration: 0.001
 .set-dot { margin-left: auto; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 .set-agent-off { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; background: rgba(240, 178, 50, 0.1); color: #f0c25e; font-size: var(--fs-sm); }
 .set-agent-off .dot { width: 7px; height: 7px; border-radius: 50%; background: #f0b232; }
+/* The desktop app only: check for updates, always in view. */
+.set-update { display: flex; align-items: center; gap: 10px; flex: none; height: 34px; padding: 0 12px; border-radius: 7px; color: var(--sub); font-weight: 500; text-align: left; transition: background-color 0.1s, color 0.1s; }
+.set-update .ico { color: var(--icon); }
+.set-update:hover { background: var(--hover); color: var(--strong); }
+.set-update-v { margin-left: auto; color: var(--muted); font-size: var(--fs-sm); font-weight: 400; font-variant-numeric: tabular-nums; }
+.set-update.ready, .set-update.ready .ico { color: var(--accent); }
+.set-update[aria-busy] .ico { animation: spin 0.9s linear infinite; }
 .set-main { position: relative; min-width: 0; min-height: 0; display: grid; grid-template-rows: 1fr; }
 .set-head { position: absolute; top: 20px; right: 20px; z-index: 2; display: grid; justify-items: center; gap: 6px; }
 .set-head-title, .set-menu { display: none; }

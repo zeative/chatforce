@@ -53,7 +53,7 @@ window.I18N = {
     noAgentAnswer: "The agent server didn't answer. The change may still go through.",
     reconnecting: "Reconnecting…",
     update: "Update",
-    desktop: { latest: (x) => `Version ${x.v} is the latest`, failed: "Couldn't check for updates", saved: (x) => (x.name ? `${x.name} saved to Downloads` : "Saved to Downloads"), notSaved: "The download failed" },
+    desktop: { check: "Check for updates", restart: "Restart to update", latest: (x) => `Version ${x.v} is the latest`, failed: "Couldn't check for updates", saved: (x) => (x.name ? `${x.name} saved to Downloads` : "Saved to Downloads"), notSaved: "The download failed" },
     loading: "Loading…",
 
     // the sidebar

@@ -124,7 +124,11 @@ header (40px), the channel and the member list (222px). The user panel floats ov
 - **Tooltips**: every icon button and truncated label explains itself in Discord's black tooltip with an arrow,
   after 300ms (instantly while another tooltip was just open), also on keyboard focus. A timestamp's tooltip is the
   full date. The `title` attribute is never used.
-- **Toasts**: one short line at the bottom center for 1.8s after copying something; nothing else uses them.
+- **Updates**: when a new version is ready, a small orange Update pill sits at the right of the title bar, on the phone at the right
+  of Home's heading; nothing shows before that. Looking for one by hand is a single row, at the foot of the Settings sidebar in the
+  desktop app and under About on the phone's You tab: "Check for updates" with the version at the end, which turns while it looks,
+  counts the download, and becomes "Restart to update" in orange.
+- **Toasts**: one short line at the bottom center for 1.8s after copying something, or after a check that found nothing new.
 - **Sidebar shortcuts**: a project row shows Tasks and Work logs icons on hover, `#team-activity` shows Work logs, a
   direct message row shows × to close it (it comes back when a new message arrives).
 - **Live line**: while an agent runs, a line above the composer says who and what, in words, from the run's latest

@@ -17,7 +17,8 @@
       checkUpdate: () => call("check_update"), // the version that is ready, or null
       installUpdate: () => call("install_update"), // restarts the app
       // What happens in the app arrives as events on window: chatforce:update (a version is ready), chatforce:latest (none
-      // is), chatforce:download ({ name, ok }) and chatforce:window ({ maximized, fullscreen }).
+      // is), chatforce:progress (0 to 1, while checkUpdate downloads one), chatforce:download ({ name, ok }) and
+      // chatforce:window ({ maximized, fullscreen }).
     }),
   });
 

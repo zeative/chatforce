@@ -167,7 +167,7 @@ fn change_hq(app: AppHandle) {
 /// The version that is ready to run, or nothing when this is the newest.
 #[tauri::command]
 async fn check_update(app: AppHandle) -> Result<Option<String>, String> {
-    update::fetch(&app, None, |_| {}).await
+    update::fetch(&app, None, update::progress(&app)).await
 }
 
 #[tauri::command]

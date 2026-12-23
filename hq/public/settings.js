@@ -449,6 +449,7 @@ function paintSettings() {
       !d ? el("p", { class: "set-empty" }, "Loading…") : null,
     ),
     d && !d.agent.connected ? el("p", { class: "set-agent-off" }, el("span", { class: "dot" }), d.agent.at ? "Agent server isn't reporting" : "Agent server isn't running") : null,
+    updateButton(),
   );
   const meta = all.find((x) => x.id === SET.section);
   let body;
