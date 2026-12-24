@@ -699,8 +699,9 @@ const browserName = () => {
 // off by it. Arrows, Home, End and typing move through it; more than ten entries get a filter. Options with a `group` sit
 // under its heading.
 // On a composer (`cls`) the button is plain text; an option's `face` is what it says there, and `data-list` makes it a new
-// button for patchKids when only the list behind it has changed.
-function pickButton(options, value, { label, id, off, wide, cls, onPick }) {
+// button for patchKids when only the list behind it has changed. `note` is a word at the end of an option; `search` asks
+// for the options that fit what is typed, for a list too long to have here.
+function pickButton(options, value, { label, id, off, wide, cls, search, onPick }) {
   const cur = options.find((o) => o.value === value);
   const face = (o) => (o?.avatar ? avatar(o.avatar, 20) : o?.logo ? logo(o.logo, "ico-16") : o?.icon ? icon(o.icon, "ico-16") : null);
   const btn = el("button", { class: cls ?? `set-select set-pick ${wide ? "wide" : ""}`, type: "button", "aria-haspopup": "listbox", "aria-expanded": "false", "aria-label": `${label}: ${cur?.label ?? value}`, "data-pick": id, "data-list": cls ? sidOf(JSON.stringify(options)) : null, disabled: off || null }, face(cur), el("span", {}, cur?.face ?? cur?.label ?? value), cls ? icon("chevD", "ico-12") : null);
@@ -715,12 +716,20 @@ function pickButton(options, value, { label, id, off, wide, cls, onPick }) {
         { class: "set-opt", type: "button", role: "option", tabindex: "-1", "aria-selected": o.value === value ? "true" : "false", disabled: (o.off && o.value !== value) || null, onclick: () => (closePick(), o.value !== value && onPick(o.value)) },
         faces ? el("span", { class: "set-opt-i" }, face(o)) : null,
         el("span", { class: "set-opt-l" }, o.label),
+        o.note ? el("span", { class: "set-opt-at" }, o.note) : null,
         o.off && o.hint ? el("small", {}, o.hint) : null,
         o.value === value ? icon("check", "ico-16") : null,
       );
+    let have = options;
+    let asked = "";
     const draw = (q = "") => {
       const s = q.trim().toLowerCase();
-      const rows = options.filter((o) => `${o.label} ${o.group || ""}`.toLowerCase().includes(s));
+      if (search && s !== asked) {
+        asked = s;
+        if (!s) have = options;
+        else setTimeout(() => s === asked && search(s).then((r) => s === asked && ((have = r), draw(q)), () => {}), 200);
+      }
+      const rows = have.filter((o) => `${o.label} ${o.group || ""}`.toLowerCase().includes(s));
       let group = null;
       fill(list, rows.map((o) => [o.group && o.group !== group ? el("p", { class: "set-opt-h" }, (group = o.group)) : null, option(o)]), rows.length ? null : el("p", { class: "set-empty" }, "No match."));
     };
@@ -756,7 +765,7 @@ function pickButton(options, value, { label, id, off, wide, cls, onPick }) {
 function floatPop(btn, id, pop, min = 220) {
   closePick(false);
   // Under a composer's left controls it starts where they do; anywhere else it ends where its button ends.
-  Object.assign(PICK, { btn, id, node: pop, end: min && !btn.matches(".strip .ctl, .ctls:first-of-type .ctl") });
+  Object.assign(PICK, { btn, id, node: pop, end: min && !btn.matches(".strip .ctl, .ctls:first-of-type .ctl, .cx .ctl") });
   btn.setAttribute("aria-expanded", "true");
   (settingsOpen() ? $("#settings") : document.body).append(pop);
   const b = btn.getBoundingClientRect();

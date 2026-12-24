@@ -25,6 +25,8 @@ function nothingToLose() {
     !document.querySelector(".set-dialog-back, .fm-back, .viewer:not([hidden]), #setup:not([hidden])") &&
     $("#modal").hidden &&
     !SET.busy.size &&
+    !unsavedFiles() &&
+    !Object.values(S.spots ?? {}).some((x) => x.length) &&
     !(settingsOpen() && editingRow()) &&
     !DICT.rec &&
     !DICT.recog &&

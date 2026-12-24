@@ -1,22 +1,26 @@
 "use strict";
-// The panel on the right: a project's tasks, work, files and whatever else registers a tab, or the profile of whoever a
-// direct message is with. It is closed until asked for, remembers that, and lies over the chat on a narrow window.
+// The panel on the right: a project's tasks, work and whatever else registers a tab (its files and changes are in code.js),
+// or the profile of whoever a direct message is with. It is closed until asked for, remembers that, and lies over the chat
+// on a narrow window. Its left edge drags, and it can take the whole width beside the sidebar.
 //
 // A tab of your own, from any script loaded after this one:
 //
 //   window.__cf.panelTab({
 //     id: "changes",                 // its address is #/p/<slug>/changes
 //     title: "Changes",
-//     order: 40,                     // Tasks 10, Work 20, Files 30; left out: 50
+//     order: 40,                     // Made 5, Tasks 10, Work 20, Changes 25, Files 30; left out: 50
 //     has: (project) => boolean,     // whether there is anything to show; the tab isn't there without it
 //     render: (el, project) => {},   // fills el
+//     load: (project) => {},         // optional: asked again and again while the tab is open; it decides how often to look
+//     fill: true,                    // optional: el is as tall as the panel and scrolls by itself, without a margin
+//     wide: (project) => boolean,    // optional: whether what it shows now needs more room than a list
 //   });
 //
 // `project` is an entry of the team's state: { slug, name, status, counts, … }. `render` gets the same `el` for as long as
 // the tab stays open and is called again after every change of the team's state; the panel scrolls, el doesn't have to.
 // When something of yours arrives in between (a request that ended), call window.__cf.paintPanel().
 
-const PANEL = { open: store.get("cf.panel.v1", false), last: "tasks", peek: null, key: null, body: null, board: { slug: null, v: null, data: null } };
+const PANEL = { open: store.get("cf.panel.v1", false), full: false, width: store.get("cf.panel.w.v1", {}), last: "tasks", peek: null, key: null, body: null, board: { slug: null, v: null, data: null } };
 const TABS = [];
 function panelTab(t) {
   TABS.push({ order: 50, ...t });
@@ -50,32 +54,88 @@ function togglePanel() {
   renderPanel();
   loadPanel();
 }
+const panelTabNow = (tabs = panelTabs()) => tabs.find((t) => t.id === (S.route.tab ?? PANEL.last)) ?? tabs[0];
+function setFull(on) {
+  PANEL.full = on;
+  renderPanel();
+}
+// A list needs little room and a diff a lot, so the panel remembers a width for each.
+const panelRoom = () => ($("#panel").classList.contains("wide") ? "wide" : "list");
+function setPanelWidth(px) {
+  const most = innerWidth - (panelWide() ? $("#sidebar").offsetWidth + 380 : 40);
+  px == null ? delete PANEL.width[panelRoom()] : (PANEL.width[panelRoom()] = Math.round(Math.max(340, Math.min(most, px))));
+  store.set("cf.panel.w.v1", PANEL.width);
+  paintPanelWidth();
+}
+function paintPanelWidth() {
+  for (const k of ["list", "wide"]) PANEL.width[k] ? $(".app").style.setProperty(`--panel-${k}`, `${PANEL.width[k]}px`) : $(".app").style.removeProperty(`--panel-${k}`);
+}
+function panelEdge() {
+  const now = () => $("#panel").getBoundingClientRect().width;
+  return el("div", {
+    class: "panel-edge",
+    role: "separator",
+    tabindex: "0",
+    "aria-orientation": "vertical",
+    "aria-label": L.code.width,
+    ondblclick: () => setPanelWidth(null),
+    onkeydown: (e) => {
+      const by = { ArrowLeft: 24, ArrowRight: -24 }[e.key];
+      if (by) e.preventDefault(), setPanelWidth(now() + by);
+    },
+    onpointerdown: (e) => {
+      if (e.button) return;
+      e.preventDefault();
+      const grip = e.currentTarget;
+      const off = $("#panel").getBoundingClientRect().left - e.clientX;
+      grip.setPointerCapture(e.pointerId);
+      document.body.classList.add("sizing");
+      grip.onpointermove = (m) => setPanelWidth(innerWidth - m.clientX - off);
+      grip.onpointerup = grip.onpointercancel = () => ((grip.onpointermove = grip.onpointerup = grip.onpointercancel = null), document.body.classList.remove("sizing"));
+    },
+  });
+}
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !PANEL.full || !panelOpen() || e.defaultPrevented || settingsOpen() || e.target.closest?.("input, textarea")) return;
+  setFull(false);
+});
 function renderPanel() {
   if (!S.st || !S.route) return;
   const tabs = panelTabs();
   const open = panelOpen() && tabs.length > 0;
   $(".app").classList.toggle("panel-open", open);
+  $(".app").classList.toggle("panel-full", open && PANEL.full);
   $("#panel").hidden = !open;
   $("#panel-toggle").hidden = !tabs.length;
   $("#panel-toggle").setAttribute("aria-pressed", String(open));
   if (!open) return void ((PANEL.key = null), fill($("#panel")));
   const r = S.route;
-  const cur = tabs.find((t) => t.id === (r.tab ?? PANEL.last)) ?? tabs[0];
+  const cur = panelTabNow(tabs);
   const key = `${viewKey()}|${cur.id}|${cur.id === "work" && r.run ? runId(r.run) : ""}`;
   const fresh = PANEL.key !== key;
   if (fresh) (PANEL.key = key), (PANEL.body = el("div", {}));
-  if (!$("#panel .panel-head")) fill($("#panel"), el("header", { class: "panel-head", "data-tauri-drag-region": "deep" }, el("nav", { class: "tabs", "aria-label": L.panel }), el("button", { class: "icon-btn panel-x", type: "button", "aria-label": L.closePanel, onclick: togglePanel }, icon("x", "ico-18"))), el("div", { class: "panel-body" }));
+  if (!$("#panel .panel-head")) {
+    const full = el("button", { class: "icon-btn panel-wide", type: "button", onclick: () => setFull(!PANEL.full) });
+    fill($("#panel"), panelEdge(), el("header", { class: "panel-head", "data-tauri-drag-region": "deep" }, el("nav", { class: "tabs", "aria-label": L.panel }), full, el("button", { class: "icon-btn panel-x", type: "button", "aria-label": L.closePanel, "data-tip": L.closePanel, onclick: () => ((PANEL.full = false), togglePanel()) }, icon("x", "ico-18"))), el("div", { class: "panel-body" }), el("footer", { class: "panel-foot", hidden: true }));
+  }
+  const full = $("#panel .panel-wide");
+  if (full.dataset.full !== String(PANEL.full)) fill(full, icon(PANEL.full ? "shrink" : "expand", "ico-16")), Object.assign(full.dataset, { full: PANEL.full, tip: PANEL.full ? L.code.leaveFull : L.code.full }), full.setAttribute("aria-label", full.dataset.tip);
+  $("#panel").classList.toggle("wide", !!cur.wide?.(panelProject()));
   patchKids($("#panel .tabs"), tabs.length > 1 ? tabs.map((t) => tabLink(href(r.server, t.id === "work" ? "logs" : t.id), t.title, t === cur)) : [el("h2", {}, cur.title)]);
+  if (fresh) $("#panel .tabs [aria-current]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   const box = $("#panel .panel-body");
+  box.classList.toggle("fill", !!cur.fill);
   if (fresh) fill(box, PANEL.body), (box.scrollTop = 0);
   const paint = () => cur.render(PANEL.body, panelProject());
   // A log at work stays at its end; anything else stays where it is.
   cur.id === "work" && r.run ? tailing(box, paint) : paint();
+  paintSpots();
 }
 // What an open tab needs from the server beyond the team's state: the board, and the logs that are open.
 async function loadPanel() {
   const slug = panelProject()?.slug;
   if (slug && panelOpen()) {
+    panelTabNow()?.load?.(panelProject());
     const b = PANEL.board;
     try {
       const j = await api(`/api/board/${encodeURIComponent(slug)}?v=${encodeURIComponent(b.slug === slug ? (b.v ?? "") : "")}`);
@@ -167,20 +227,7 @@ panelTab({
   },
 });
 
-// ---------- files ----------
-// What was sent in the chat, newest first: pictures together, then the rest.
+// What was sent in the chat, newest first; the tab Files (code.js) has it below the project's own files.
 const chatFiles = (slug) => (S.chKey === `p/${slug}` && Array.isArray(S.ch) ? S.ch.flatMap((e) => (e.files ?? []).map((f) => ({ f, who: { key: e.from, at: e.at } }))).reverse() : []);
-panelTab({
-  id: "files",
-  title: L.tabs.files,
-  order: 30,
-  has: (p) => chatFiles(p.slug).length > 0,
-  render(box, p) {
-    const all = chatFiles(p.slug).filter((x) => matches(x.f.name, member(x.who.key).name));
-    const pics = all.filter((x) => kindOfFile(x.f) === "image" && x.f.file);
-    const rest = all.filter((x) => !pics.includes(x));
-    patchKids(box, all.length ? [pics.length ? el("div", { class: "pics" }, pics.map((x) => imageTile(x.f, x.who))) : null, rest.map((x) => fileCard(x.f, kindOfFile(x.f)))] : [noResults()]);
-  },
-});
-
+paintPanelWidth();
 window.__cf = Object.assign(window.__cf ?? {}, { panelTab, paintPanel: renderPanel });

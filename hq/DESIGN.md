@@ -36,6 +36,9 @@ selection. No other greys: a new shade is a mistake.
 | `--ink` | `#1b1b1f` | Text on the accent |
 | `--amber` / `--red` / `--green` | `#f2b84b` / `#fa777c` / `#4cc38a` | Needs you or blocked / failed / done, connected |
 
+Code has colors of its own, in `public/code.css` only: green and red at 11% behind added and removed lines and at 30% behind
+the words that changed, and five quiet ones for the words of a language. A line that is picked is orange at 14%.
+
 Names stay in neutral text colors; faces carry identity.
 
 ## Type
@@ -66,9 +69,11 @@ Three columns; each starts with a line of 52px, so titles, tabs and the workspac
   New order. The projects. Direct messages, the Manager first. Closed projects behind one line. Settings and the team at the
   foot, and Update when there is one.
 - **The conversation.** A lane of at most 736px in the middle. No banner, no welcome.
-- **The panel, 400px.** Closed until asked for, and remembered. A project's Tasks, Work and Files, and whatever other scripts
-  add (see the top of `public/panel.js`); beside a direct message, the profile. A tab exists only when there is something in
-  it.
+- **The panel, 400px.** Closed until asked for, and remembered. A project's Tasks, Work, Changes and Files, and whatever
+  other scripts add (see the top of `public/panel.js`); beside a direct message, the profile. A tab exists only when there is
+  something in it. What needs room (a diff, a file, something the team made) opens it wider: the window less 726px, at most
+  1240. Dragging its edge changes the one or the other, and both are kept; a double click on the edge puts it back. A button
+  gives it the whole width beside the sidebar.
 
 Under 1180px the panel lies over the conversation; under 760px so does the sidebar, menus are sheets from the bottom, and
 Settings and dialogs take the whole screen.
@@ -86,7 +91,8 @@ The page opens on **New order**: a question and one composer in the middle, also
   no name. Reply, react and more float over the hovered message.
 - **Run** (28px): face, name, the step as a moving light, how long. Finished: "Ran 3 commands, edited 2 files · 4m 12s", where
   it ended. It opens in place to its steps (at most 320px, then it scrolls), and a step to what went in and came out. More
-  than four together show three and "2 more". In a direct message the face and name are left out.
+  than four together show three and "2 more". In a direct message the face and name are left out. A run that changed files says
+  so at the end, "4 files +120 −3", and a click there opens them.
 - **Round.** An order and everything it set off folds into "Worked 42m · 14 messages" with the faces of who took part; the
   order stays above it and the last word below. It folds when the chat is opened (or seen again after ten minutes away),
   never while it is being read. Three things or fewer never fold.
@@ -97,6 +103,21 @@ The page opens on **New order**: a question and one composer in the middle, also
   environment when there are two or more, hang below the card.
 - **Task row** (32px): number, title, face; the note under a blocked one. A click opens the rest in place. Blocked, in
   progress, queued; done is folded.
+- **Changes** (`public/code.js`): two lines of 40 and 36px, then the files. First where the repository is: the branch (its
+  list also makes a new one), how much there is to push and to pull, and one grey button that is always the next sensible
+  step: Commit, Push, Pull, Open pull request, View pull request, Publish. Everything else is in the menu next to it. Then
+  what is compared (uncommitted, the branch, a run, a commit), how many files and lines, and how it is shown.
+- **Commit** opens a small card in the same place: the message, a tick for every file, one orange button. An empty message is
+  written by the engine. While something works, its button says what it is doing.
+- **Changed file** (34px, stays on top while its lines scroll by): folder in grey, name, "New", "Deleted" or "Renamed" where
+  it is so, `+12 −3`. Up to six small files are open, more are closed. Lines have one column of numbers and a sign besides the
+  color; side by side from 860px on. Unchanged lines fold into "42 unchanged lines", which opens them.
+- **Comment**: over the numbers with the pointer, by selecting text, or with the arrow keys and Enter, lines are picked and an
+  orange "Comment" stands at their end. They become chips on the composer (`cart.ts 12-18`), several for one message, and are
+  the same chips under the message once it is sent. Where the panel covers the composer, its foot says how many wait.
+- **Files**: the folders (28px rows, one request per folder), a field that finds names or, with "Text", what is in them, and
+  below, what was sent in the chat. A file opens in the same place, from 760px on next to the folders. Editing keeps the
+  colors; an orange dot is what isn't saved. When an agent was faster, a note offers Reload and Overwrite.
 - **Menus**: one kind everywhere (right-click, a title, "more"): 32px rows, icon first, a check for one of a set.
 - **Settings**: a popup of 1160 by 840. Every row has one shape: name left, value or control right. Anything that needs
   typing or choosing opens its own dialog. Named services wear their real logo in its own colors; an icon only stands in
@@ -149,5 +170,6 @@ Lucide shapes, 1.75 stroke, 16 or 18px, inline from one table in `app.js` (more 
 
 - Every interactive element is a real button or link with a label; avatars are decorative (`aria-hidden`) next to the name
   they belong to.
-- Focus is a 2px accent outline. Lists and menus move with the arrow keys, Escape closes what is on top.
+- Focus is a 2px accent outline. Lists and menus move with the arrow keys, Escape closes what is on top. In the editor Tab
+  indents; after Escape it moves on again. Ctrl or Cmd with S saves.
 - What hover shows is also there for the keyboard, and on a phone behind a long press.

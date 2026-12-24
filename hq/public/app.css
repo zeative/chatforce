@@ -52,7 +52,6 @@
   --bar: 52px; /* the top line of every column */
   --lane: 736px; /* how wide a conversation gets */
   --side: 256px;
-  --panel: 400px;
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -230,11 +229,28 @@ button.side-h:hover { color: var(--text); }
 .channel { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
 .scrim { display: none; }
 
-.panel { width: var(--panel); min-width: 360px; flex: none; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--bg); }
-.panel-head { flex: none; display: flex; align-items: center; justify-content: space-between; height: var(--bar); padding: 0 12px 0 10px; }
+/* As wide as a list needs, or as what is opened in it does; dragging its edge sets either (panel.js). */
+.panel { position: relative; width: min(var(--panel-list, 400px), calc(100vw - var(--side) - 380px)); flex: none; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--bg); }
+.panel.wide { width: clamp(420px, var(--panel-wide, min(100vw - var(--side) - 470px, 1240px)), 100vw - var(--side) - 380px); }
+.panel-full .main { display: none; }
+.app.panel-full .panel { flex: 1; width: auto; min-width: 0; }
+.panel-edge { position: absolute; top: 0; bottom: 0; left: -4px; z-index: 5; width: 8px; cursor: col-resize; touch-action: none; }
+.panel-edge::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 1px; transition: background-color 0.12s; }
+.panel-edge:hover::after, .sizing .panel-edge::after { background: var(--line-2); }
+.panel-edge:focus-visible { outline: 0; }
+.panel-edge:focus-visible::after { background: var(--accent); }
+.panel-full .panel-edge { display: none; }
+.sizing, .sizing * { cursor: col-resize !important; user-select: none; -webkit-user-select: none; }
+.sizing iframe { pointer-events: none; }
+.panel-head { flex: none; display: flex; align-items: center; height: var(--bar); padding: 0 12px 0 10px; }
+.panel-head .tabs { flex: 1; overflow-x: auto; scrollbar-width: none; }
 .panel-head h2 { padding-left: 6px; font-size: 14px; font-weight: 600; color: var(--strong); }
 .panel-x { display: none; }
+.panel:has(.pc-view) .panel-wide { display: none; } /* what the team made has a full window of its own */
 .panel-body { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 16px 24px; }
+.panel-body.fill { overflow: hidden; padding: 0; }
+.panel-body.fill > div { height: 100%; }
+.panel-foot { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 10px 12px 10px 18px; border-top: 1px solid var(--line); color: var(--strong); }
 /* The desktop app has no title bar: macOS puts its three buttons over the sidebar's first line, Windows and Linux theirs
    over the right end of whatever is there. */
 [data-desktop] :is(.side-top, .topbar, .panel-head) { user-select: none; -webkit-user-select: none; }
@@ -578,6 +594,8 @@ pre:hover > .pre-copy, .pre-copy:focus-visible { opacity: 1; }
 .tip { position: fixed; z-index: 95; max-width: 280px; padding: 5px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--pop); font-size: var(--fs-sm); line-height: 16px; font-weight: 500; color: var(--strong); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4); pointer-events: none; overflow-wrap: anywhere; }
 .toast { position: fixed; left: 50%; bottom: calc(28px + env(safe-area-inset-bottom)); z-index: 90; display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 32px); padding: 9px 14px 9px 11px; border: 1px solid var(--line); border-radius: 12px; background: var(--pop); color: var(--strong); font-weight: 500; box-shadow: var(--lift); translate: -50% 0; animation: cf-rise 0.2s var(--ease); }
 .toast .ico { color: var(--muted); }
+.toast button { margin: -4px -6px -4px 4px; padding: 4px 8px; border-radius: 6px; font-weight: 600; color: var(--accent-text); }
+.toast button:hover { background: var(--hover); }
 
 /* ---------- the image viewer ---------- */
 .viewer { position: fixed; inset: 0; z-index: 90; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: rgba(8, 8, 10, 0.94); animation: cf-fade 0.15s ease-out; }
@@ -769,7 +787,8 @@ pre:hover > .pre-copy, .pre-copy:focus-visible { opacity: 1; }
 .set-opt:disabled { opacity: 0.55; pointer-events: none; }
 .set-opt .ico { color: var(--muted); }
 .set-opt-i { width: 18px; flex: none; display: grid; place-items: center; }
-.set-opt-l { flex: 1; min-width: 0; }
+.set-opt-l { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.set-opt-at { flex: none; font-size: var(--fs-xs); font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
 .set-opt small { font-size: var(--fs-sm); color: var(--amber); }
 .set-num { width: 84px; height: 32px; padding: 0 8px; border-radius: 8px; background: var(--bubble); border: 1px solid var(--line-2); color: var(--strong); font-variant-numeric: tabular-nums; text-align: right; }
 .set-unit { color: var(--muted); }
@@ -962,7 +981,10 @@ body.calm *, body.calm *::before, body.calm *::after { animation-duration: 0.001
 
 /* ---------- narrower: the panel lies over the conversation, then so does the sidebar ---------- */
 @media (max-width: 1180px) {
-  .panel { position: fixed; top: 0; right: 0; bottom: 0; z-index: 22; box-shadow: var(--lift); animation: cf-slide 0.2s var(--ease); }
+  .panel, .panel.wide { position: fixed; top: 0; right: 0; bottom: 0; z-index: 22; width: min(var(--panel-list, 400px), 100vw - 40px); box-shadow: var(--lift); animation: cf-slide 0.2s var(--ease); }
+  .panel.wide { width: min(var(--panel-wide, 780px), 100vw - 40px); }
+  .app.panel-full .panel { width: 100vw; }
+  [data-desktop="macos"]:not([data-fullscreen]) .panel-full .panel-head { padding-left: 84px; }
   .panel-x { display: grid; }
   .app.panel-open .scrim { display: block; position: fixed; inset: 0; z-index: 21; background: var(--shade); }
 }
@@ -979,7 +1001,8 @@ body.calm *, body.calm *::before, body.calm *::after { animation-duration: 0.001
   .topbar .tab { padding: 0 8px; }
   .topbar:has(.tabs:not([hidden])) .topbar-title { display: none; }
   .find { flex: 1; }
-  .panel { width: 100%; min-width: 0; padding-top: env(safe-area-inset-top); }
+  .panel, .panel.wide { width: 100%; padding-top: env(safe-area-inset-top); }
+  .panel-edge, .panel-wide { display: none; }
   .scroller, .home { padding-inline: 16px; }
   .page { padding-inline: 8px; }
   .foot { padding: 0 8px calc(8px + env(safe-area-inset-bottom)); }
