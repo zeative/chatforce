@@ -20,6 +20,7 @@ const MAX_PATCH = 6_000_000;
 const KEEP_MS = 2 * 60_000; // an answer nobody fetched
 const REPOS = 20;
 const LISTED = 2000; // files in one list of changes, for the page
+const GITHUB_API = process.env.CF_GITHUB_API || "https://api.github.com";
 
 class Refused extends Error {
   constructor(message, status = 400, more = {}) {
@@ -141,11 +142,11 @@ export function gitEnv() {
 }
 let own = null;
 const FORMAT = "%H%x1f%s%x1f%aI%x1f%an";
-function git(cwd, args, { ok = false, paths = null } = {}) {
+function git(cwd, args, { ok = false, paths = null, ms = 30_000 } = {}) {
   return new Promise((resolve, reject) => {
     // Looking never writes, and nothing waits for a password.
     const env = { ...baseEnv(), ...(own ??= gitEnv()), ...(process.env.GIT_CONFIG_GLOBAL ? { GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL } : {}), GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" };
-    const p = spawn(which("git") ?? "git", ["-c", "core.quotepath=off", ...args, ...(paths ? ["--pathspec-from-file=-", "--pathspec-file-nul"] : [])], { cwd, env, windowsHide: true, stdio: [paths ? "pipe" : "ignore", "pipe", "pipe"], timeout: 30_000 });
+    const p = spawn(which("git") ?? "git", ["-c", "core.quotepath=off", ...args, ...(paths ? ["--pathspec-from-file=-", "--pathspec-file-nul"] : [])], { cwd, env, windowsHide: true, stdio: [paths ? "pipe" : "ignore", "pipe", "pipe"], timeout: ms });
     // Any number of files: a command line has room for a few hundred on Windows.
     if (paths) p.stdin.on("error", () => {}), p.stdin.end(paths.join("\0"));
     const out = [];
@@ -169,8 +170,11 @@ const shelf = async (cwd) => lines(await git(cwd, ["stash", "list", "--format=%H
 
 // What went wrong, in words for someone who doesn't use Git: by what Git or the engine said.
 const SAID = [
-  [/authentication failed|could not read username|permission denied \(publickey|terminal prompts disabled|invalid credentials|HTTP 40[13]|not signed in|gh auth login/i, "The remote repository refused the sign-in. Connect GitHub in Settings."],
-  [/non-fast-forward|fetch first|tip of your current branch is behind|push_rejected_non/i, "The remote repository has newer commits. Pull first."],
+  [/authentication failed|could not read username|permission denied \(publickey|terminal prompts disabled|invalid credentials|HTTP 40[13]|not signed in|no github credential/i, "The remote repository refused the sign-in. Connect GitHub in Settings."],
+  [/non-fast-forward|fetch first|tip of your current branch is behind|push_rejected_non|has commits this branch doesn't have/i, "The remote repository has newer commits. Pull first."],
+  [/name already exists on this account/i, "There is a repository with that name already."],
+  [/exceeds GitHub's file size limit|large files detected/i, "A file is too large for GitHub. It takes up to 100 MB."],
+  [/push protection|contains secrets/i, "GitHub refused it, because there is a secret in a commit."],
   [/repository not found|does not appear to be a git repository/i, "The remote repository can't be found, or this account may not see it."],
   [/could not resolve host|unable to access|connection (timed out|refused)|remote_unreachable/i, "The remote repository can't be reached."],
   [/no configured push destination|no (git )?remote|has no upstream|no tracking information|no such remote|does not have a remote/i, "This repository has no remote yet."],
@@ -186,12 +190,15 @@ const SAID = [
   [/not a git repository/i, "This isn't a repository."],
   [/hook/i, "A hook of this repository stopped it."],
 ];
-const sayGit = (text) => SAID.find(([is]) => is.test(text))?.[1] ?? "Git couldn't do that.";
+// The engine's own sentence first, and then the reason behind it.
+const sayGit = (text, why = "") => [text, why].map((t) => SAID.find(([is]) => is.test(t))?.[1]).find(Boolean) ?? "Git couldn't do that.";
+const wholeOf = (e) => [e.message, e.why].filter(Boolean).join(" ");
 
 // ---------- answering ----------
 // engine: createEngine() of engine.mjs. busy(slug): whether an agent works there now. ready(): why the engine can't be
-// asked yet, or null. writer(): what writes commit messages, set up in the engine. redact: hides the team's secrets.
-export function createDesk({ engine, busy = () => false, ready = () => null, writer = async () => {}, redact = (s) => s, log = console.log }) {
+// asked yet, or null. account(): gives the engine the GitHub account of Settings, as it is now, and says
+// { github: its token }. writer(): what writes commit messages, set up in the engine. redact: hides the team's secrets.
+export function createDesk({ engine, busy = () => false, ready = () => null, account = async () => {}, writer = async () => {}, redact = (s) => s, log = console.log }) {
   const prs = new Map(); // folder → what the remote said last: { pr, at }
   const steps = new Map(); // question → where it is, for work that takes longer
 
@@ -211,8 +218,8 @@ export function createDesk({ engine, busy = () => false, ready = () => null, wri
     try {
       return await engine.call(tag, payload, each);
     } catch (e) {
-      log(`code: ${tag}: ${redact(e.message)}`);
-      throw new Refused(sayGit(e.message));
+      log(`code: ${tag}: ${redact(wholeOf(e))}`);
+      throw new Refused(sayGit(e.message, e.why));
     }
   };
   // The engine compares only in folders it knows as a project.
@@ -242,6 +249,7 @@ export function createDesk({ engine, busy = () => false, ready = () => null, wri
       const base = { repos, repo: at, busy: !!busy(slug) };
       if (!repos.length) return { ...base, is: false };
       const cwd = repoOf(root, at);
+      if (fresh) await account();
       const [st, files, count, url] = await Promise.all([
         call("vcs.refreshStatus", fresh ? { cwd } : { cwd, localOnly: true }),
         changedFiles(root, slug, cwd),
@@ -311,12 +319,30 @@ export function createDesk({ engine, busy = () => false, ready = () => null, wri
     },
     save: ({ root, ...a }) => saveFile(root, a),
 
-    commit: (a) => stacked(a, a.pr ? "commit_push_pr" : a.push ? "commit_push" : "commit"),
+    // The pull request is a step of its own: when it fails, what is committed and pushed is still said to be.
+    async commit(a) {
+      const done = await stacked(a, a.push || a.pr ? "commit_push" : "commit");
+      if (!a.pr) return done;
+      return openPr(a).then((r) => ({ ...done, pr: r.pr }), (e) => ({ ...done, note: e.message }));
+    },
     push: (a) => stacked(a, "push"),
-    pr: (a) => stacked(a, "create_pr"),
+    pr: (a) => openPr(a),
+    // The engine's own pull gives up as soon as both sides have something new. Then this puts them together, and when the
+    // same lines changed on both, everything stays as it was.
     async pull({ root, repo }) {
-      const r = await call("vcs.pull", { cwd: repoOf(root, repo) });
-      return { pulled: r.status === "pulled" };
+      const cwd = repoOf(root, repo);
+      const merging = async () => (await git(cwd, ["rev-parse", "-q", "--verify", "MERGE_HEAD"], { ok: true })).code === 0;
+      if (await merging()) no("There are conflicts that have to be solved first.", 409);
+      const up = await git(cwd, ["rev-parse", "-q", "--verify", "@{upstream}"], { ok: true });
+      if (up.code !== 0) no(sayGit("no upstream"));
+      await git(cwd, ["fetch", "-q"], { ms: 5 * 60_000 });
+      const behind = Number((await git(cwd, ["rev-list", "--count", "HEAD..@{upstream}"])).out);
+      if (!behind) return { pulled: false };
+      const r = await git(cwd, ["merge", "-q", "--no-edit", "@{upstream}"], { ok: true, ms: 60_000 });
+      if (r.code === 0) return { pulled: true };
+      if (!(await merging())) no(sayGit(r.err));
+      await git(cwd, ["merge", "--abort"]);
+      no("The same lines changed here and in the remote repository. Ask an agent to pull and solve it.", 409);
     },
     async branch({ root, repo, name }) {
       return { branch: (await call("vcs.createRef", { cwd: repoOf(root, repo), refName: branchName(name), switchRef: true })).refName };
@@ -333,8 +359,19 @@ export function createDesk({ engine, busy = () => false, ready = () => null, wri
     },
     async publish({ root, repo, name, private: hidden }) {
       if (!/^[A-Za-z0-9._-]{1,100}(\/[A-Za-z0-9._-]{1,100})?$/.test(String(name ?? ""))) no("That isn't a name for a repository.");
-      const r = await call("sourceControl.publishRepository", { cwd: repoOf(root, repo), provider: "github", repository: name, visibility: hidden === false ? "public" : "private", remoteName: "origin", protocol: "https" });
-      return { url: r.repository?.url ?? r.remoteUrl ?? null };
+      const cwd = repoOf(root, repo);
+      const has = async (ref) => (await git(cwd, ["rev-parse", "-q", "--verify", ref], { ok: true })).code === 0;
+      if ((await git(cwd, ["remote", "get-url", "origin"], { ok: true })).code === 0) no("This repository has a remote already.", 409);
+      if (!(await has("HEAD"))) no("There is no commit in this repository yet.");
+      const [short, owner] = name.split("/").reverse();
+      const mine = !owner || owner.toLowerCase() === (await github("/user")).login.toLowerCase();
+      const made = await github(mine ? "/user/repos" : `/orgs/${owner}/repos`, { name: short, private: hidden !== false });
+      await git(cwd, ["remote", "add", "origin", made.clone_url]);
+      // What GitHub gets first is its main branch, so that one goes before the branch somebody is on.
+      const now = (await git(cwd, ["symbolic-ref", "-q", "--short", "HEAD"], { ok: true })).out.trim();
+      const main = (await has("refs/heads/main")) ? "main" : (await has("refs/heads/master")) ? "master" : null;
+      for (const b of new Set([main, now].filter(Boolean))) await git(cwd, ["push", "-q", "-u", "origin", `refs/heads/${b}:refs/heads/${b}`], { ms: 9 * 60_000 });
+      return { url: made.html_url };
     },
     // Nothing is thrown away: it goes on Git's own shelf (the stash), where Undo takes it from.
     async discard({ root, slug, repo, files }) {
@@ -361,11 +398,11 @@ export function createDesk({ engine, busy = () => false, ready = () => null, wri
     },
   };
 
-  // Commit, push and pull request in one go, the way the engine does it: it writes the message when there is none, makes
-  // a branch when asked, runs the hooks, and says where it is.
+  // Commit and push in one go, the way the engine does it: it writes the message when there is none, makes a branch when
+  // asked, runs the hooks, and says where it is.
   async function stacked({ root, slug, repo, id, message, files, branch }, action) {
     const cwd = repoOf(root, repo);
-    await known(root, slug);
+    await Promise.all([known(root, slug), account()]);
     const paths = action.startsWith("commit") ? await withOldNames(root, slug, cwd, files ?? ((await strangers(cwd)).length || (cwd === root && (await changesBoard(cwd))) ? (await changedFiles(root, slug, cwd)).map((f) => f.path) : null)) : null;
     const text = typeof message === "string" ? message.trim().slice(0, 10_000) : "";
     if (!text) await writer().catch((e) => log(`code: the writer: ${redact(e.message)}`));
@@ -377,7 +414,7 @@ export function createDesk({ engine, busy = () => false, ready = () => null, wri
       });
     const kept = async (e) => {
       // No model to write the message: then it says what changed, plainly.
-      if (text || !action.startsWith("commit") || !/generat|text generation|provider|codex|claude|model/i.test(e.message)) throw e;
+      if (text || !action.startsWith("commit") || !unwritten(e)) throw e;
       const all = await changedFiles(root, slug, cwd);
       const names = paths ?? all.map((f) => f.path);
       if (!names.length) no("There is nothing to commit.");
@@ -386,9 +423,9 @@ export function createDesk({ engine, busy = () => false, ready = () => null, wri
     try {
       await go(text).catch(kept);
     } catch (e) {
-      if (e instanceof Refused) throw e;
-      log(`code: ${action}: ${redact(e.message)}`);
-      throw new Refused(sayGit(e.message));
+      if (e instanceof Refused || (action === "create_pr" && unwritten(e))) throw e;
+      log(`code: ${action}: ${redact(wholeOf(e))}`);
+      throw new Refused(sayGit(e.message, e.why));
     }
     if (result?.pr?.url) prs.set(cwd, { branch: result.pr.headBranch ?? result.branch?.name, pr: { number: result.pr.number, title: result.pr.title, url: result.pr.url, state: "open" } });
     if (action === "commit" && result?.commit?.status === "skipped_no_changes") no("There is nothing to commit.");
@@ -397,6 +434,40 @@ export function createDesk({ engine, busy = () => false, ready = () => null, wri
       branch: result?.branch?.name ?? result?.push?.branch ?? null, pushed: result?.push?.status === "pushed",
       pr: result?.pr?.url ? { number: result.pr.number ?? null, url: result.pr.url, title: result.pr.title ?? "" } : null,
     };
+  }
+  // Nobody was there to write a text: no agent that is signed in, or one that has reached its limit.
+  const unwritten = (e) => e.tag === "TextGenerationError";
+  async function openPr(a) {
+    try {
+      return await stacked({ ...a, branch: false }, "create_pr");
+    } catch (e) {
+      if (e instanceof Refused) throw e;
+      log(`code: create_pr: ${redact(wholeOf(e))}`);
+    }
+    // Then the commits say what it is about.
+    const cwd = repoOf(a.root, a.repo);
+    const said = async (...args) => (await git(cwd, args)).out.trim();
+    const repo = remoteOf(await said("remote", "get-url", "origin"))?.url?.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)$/)?.[1];
+    if (!repo) no("Nobody could write the pull request. Sign in to an agent first.");
+    const at = await said("rev-parse", "--abbrev-ref", "HEAD");
+    const { default_branch: base } = await github(`/repos/${repo}`);
+    const commits = (await said("log", "--reverse", "-n", "50", "--format=%s", `origin/${base}..HEAD`)).split("\n").filter(Boolean);
+    if (!commits.length) no("There is nothing new in this branch.");
+    const name = at.split("/").at(-1).replace(/[-_]+/g, " ").trim();
+    const title = commits.length === 1 ? commits[0] : name.charAt(0).toUpperCase() + name.slice(1);
+    const pr = await github(`/repos/${repo}/pulls`, { title: title.slice(0, 250), head: (await said("rev-parse", "--abbrev-ref", "@{upstream}")).replace(/^origin\//, ""), base, body: commits.length === 1 ? "" : commits.map((c) => `- ${c}`).join("\n") });
+    prs.set(cwd, { branch: at, pr: { number: pr.number, title: pr.title, url: pr.html_url, state: "open" } });
+    return { commit: null, branch: at, pushed: false, pr: { number: pr.number, url: pr.html_url, title: pr.title } };
+  }
+  async function github(path, body) {
+    const token = (await account())?.github ?? spawnSync(which("gh") ?? "gh", ["auth", "token"], { encoding: "utf8", windowsHide: true, timeout: 10_000 }).stdout?.trim();
+    if (!token) no(sayGit("not signed in"));
+    const res = await fetch(GITHUB_API + path, { method: body ? "POST" : "GET", headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "User-Agent": "Chatforce" }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(20_000) }).catch(() => no("The remote repository can't be reached."));
+    const j = await res.json().catch(() => ({}));
+    if (res.ok) return j;
+    const why = [j.message, ...(j.errors ?? []).map((x) => x.message ?? "")].filter(Boolean).join(" ");
+    log(`code: github ${path}: ${res.status} ${redact(why)}`);
+    no(res.status === 401 ? sayGit("not signed in") : res.status === 403 || res.status === 404 ? "This account may not do that there." : sayGit(why));
   }
   const changesBoard = async (cwd) => !!(await git(cwd, ["status", "--porcelain", "--", `:(top,literal)${BOARD}`], { ok: true })).out.trim();
   // The files somebody ticked; one with a new name brings its old one along. null means all of them.

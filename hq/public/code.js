@@ -562,6 +562,7 @@ async function gitDo(d, body, said) {
   try {
     r = await codeWork(d.slug, { repo: d.repo, ...body }, (step) => ((d.doing.step = step), renderPanel()));
     said?.(r);
+    if (r.note) d.note = r.note;
   } catch (e) {
     if (e.message !== "401") d.note = e.message;
   }

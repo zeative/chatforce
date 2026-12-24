@@ -65,16 +65,16 @@ const CALL = {
   "vcs.listRefs": ({ cwd, query }) => ({ refs: local(cwd).filter((n) => !query || n.includes(query)).map((name) => ({ name, current: name === branch(cwd), isDefault: name === "main" })), nextCursor: null }),
   "vcs.createRef": ({ cwd, refName }) => (git(cwd, "switch", "-q", "-c", refName), { refName }),
   "vcs.switchRef": ({ cwd, refName }) => (git(cwd, "switch", "-q", refName), { refName }),
-  "vcs.pull": ({ cwd }) => ({ status: /up to date/i.test(git(cwd, "pull", "--ff-only")) ? "skipped_up_to_date" : "pulled" }),
   "vcs.init": ({ cwd }) => (git(cwd, "init", "-q", "-b", "main"), {}),
   "projects.listEntries": ({ cwd, directoryPath }) => ({ entries: readdirSync(join(cwd, directoryPath), { withFileTypes: true }).filter((d) => d.name !== ".git").map((d) => ({ path: [directoryPath, d.name].filter(Boolean).join("/"), kind: d.isDirectory() ? "directory" : "file" })), truncated: false }),
   "projects.searchEntries": ({ cwd, query }) => ({ entries: readdirSync(cwd, { recursive: true }).map((p) => String(p).replaceAll("\\", "/")).filter((p) => !/^\.git(\/|$)/.test(p) && p.includes(query)).map((path) => ({ path, kind: "file" })), truncated: false }),
   "projects.searchContents": ({ cwd, query }) => ({ matches: spawnSync("git", ["grep", "-n", "-F", "--untracked", query], { cwd, encoding: "utf8" }).stdout.split("\n").filter(Boolean).map((l) => l.match(/^(.*?):(\d+):(.*)$/)).map((m) => ({ path: m[1], lineNumber: Number(m[2]), lineContent: m[3], matchRanges: [{ start: m[3].indexOf(query), end: m[3].indexOf(query) + query.length }] })), truncated: false }),
   "git.runStackedAction": async ({ cwd, action, commitMessage, filePaths }, each) => {
+    if (action === "create_pr") throw Object.assign(new Error("Text generation failed in generatePrContent: no model"), { tag: "TextGenerationError" });
     const result = { branch: {}, commit: {}, push: {}, pr: {} };
     if (action.startsWith("commit")) {
       each({ kind: "phase_started", phase: "commit" });
-      if (!commitMessage) throw new Error("Text generation failed in generateCommitMessage: no model");
+      if (!commitMessage) throw Object.assign(new Error("Text generation failed in generateCommitMessage: no model"), { tag: "TextGenerationError" });
       if (commitMessage === "slow") await Bun.sleep(3000);
       if (filePaths) git(cwd, "reset", "-q"); // only these, whatever was staged before
       git(cwd, "add", "--all", ...(filePaths ? ["--", ...filePaths] : []));
@@ -92,5 +92,5 @@ const CALL = {
 };
 createDesk({
   engine: { project: async () => {}, call: async (tag, payload, each) => CALL[tag](payload, each) },
-  busy: (slug) => slug === busy, log: (m) => process.env.LOUD && console.log(m),
+  account: async () => ({ github: "right-token" }), busy: (slug) => slug === busy, log: (m) => process.env.LOUD && console.log(m),
 }).open();

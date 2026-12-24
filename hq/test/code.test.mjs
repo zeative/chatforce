@@ -10,7 +10,8 @@ import { make } from "./demo-home/make.mjs";
 setDefaultTimeout(60_000);
 const WINDOWS = process.platform === "win32";
 const ROOT = join(import.meta.dir, ".."), PASSWORD = "demo-password-1", SLUG = "kite-store";
-let dir, home, root, origin, cookie, board, procs = [];
+let dir, home, root, origin, cookie, board, github, procs = [];
+const asked = []; // what GitHub was asked to do
 const P = `/api/code/${SLUG}`;
 const git = (cwd, ...args) => {
   const r = spawnSync("git", ["-c", "user.name=Test", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8" });
@@ -55,9 +56,22 @@ beforeAll(async () => {
   board = `${readFileSync(join(root, "project.json"), "utf8")}\n\n`;
   put("project.json", board);
   git(root, "remote", "add", "origin", join(dir, "remote.git"));
+  // GitHub, for as much of it as is asked.
+  github = Bun.serve({ port: 0, hostname: "127.0.0.1", async fetch(req) {
+    const at = `${req.method} ${new URL(req.url).pathname}`, body = req.method === "POST" ? await req.json() : null;
+    if (req.headers.get("authorization") !== "Bearer right-token") return Response.json({ message: "Bad credentials" }, { status: 401 });
+    if (body) asked.push([at, body]);
+    if (at === "GET /user") return Response.json({ login: "acme" });
+    if (at === "GET /repos/acme/kite") return Response.json({ default_branch: "main" });
+    if (at === "POST /repos/acme/kite/pulls") return Response.json({ number: 7, title: body.title, html_url: "https://github.com/acme/kite/pull/7" }, { status: 201 });
+    if (at !== "POST /user/repos") return Response.json({ message: "Not Found" }, { status: 404 });
+    if (body.name === "taken") return Response.json({ message: "Repository creation failed.", errors: [{ message: "name already exists on this account" }] }, { status: 422 });
+    git(dir, "init", "-q", "--bare", "-b", "main", `${body.name}.git`);
+    return Response.json({ clone_url: join(dir, `${body.name}.git`), html_url: `https://github.com/acme/${body.name}` }, { status: 201 });
+  } });
   const port = 5900 + Math.floor(Math.random() * 90);
   origin = `http://127.0.0.1:${port}`;
-  const env = { PATH: process.env.PATH, HOME: dir, GIT_CONFIG_GLOBAL: join(dir, "gitconfig"), ...(WINDOWS ? { SystemRoot: process.env.SystemRoot, USERPROFILE: dir, TEMP: process.env.TEMP } : {}) };
+  const env = { PATH: process.env.PATH, HOME: dir, GIT_CONFIG_GLOBAL: join(dir, "gitconfig"), CF_GITHUB_API: `http://127.0.0.1:${github.port}`, ...(WINDOWS ? { SystemRoot: process.env.SystemRoot, USERPROFILE: dir, TEMP: process.env.TEMP } : {}) };
   procs = [
     Bun.spawn(["bun", join(ROOT, "server.mjs")], { env: { ...env, PORT: String(port), DATA_DIR: home, OUTBOX_DIR: outbox, STATE_DIR: state, CHATFORCE_PASSWORD: PASSWORD }, stdout: "ignore", stderr: "inherit" }),
     Bun.spawn(["bun", join(import.meta.dir, "desk.mjs"), "field-app"], { env: { ...env, CF_HOME: home, CF_OUTBOX: outbox, ...(process.env.LOUD ? { LOUD: "1" } : {}) }, stdout: "inherit", stderr: "inherit" }),
@@ -67,6 +81,7 @@ beforeAll(async () => {
   cookie = r.headers.get("set-cookie").split(";")[0];
 });
 afterAll(async () => {
+  github.stop(true);
   for (const p of procs) p.kill();
   await Promise.all(procs.map((p) => p.exited));
   rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
@@ -207,6 +222,50 @@ describe("the repository", () => {
     expect((await get("branches")).branches.map((b) => [b.name, b.current])).toEqual([["feature/x", true], ["main", false]]);
     expect(await act("switch", { name: "main" })).toMatchObject({ branch: "main" });
     expect(await act("pull")).toMatchObject({ ok: true, pulled: false });
+  });
+  test("a pull brings both sides together, and changes nothing when it can't", async () => {
+    const other = join(dir, "other");
+    git(dir, "clone", "-q", "remote.git", "other");
+    const theirs = (file, text) => (writeFileSync(join(other, file), text), git(other, "add", "."), git(other, "commit", "-qm", `Their ${file}`), git(other, "pull", "-q", "--no-rebase", "--no-edit"), git(other, "push", "-q"));
+    theirs("theirs.txt", "hi\n");
+    put("ours.txt", "hi\n");
+    await act("commit", { message: "Ours", files: ["ours.txt"] });
+    expect(await act("pull")).toMatchObject({ ok: true, pulled: true });
+    expect([existsSync(join(root, "theirs.txt")), readFileSync(join(root, "project.json"), "utf8") === board]).toEqual([true, true]);
+    expect(await act("push")).toMatchObject({ ok: true, pushed: true });
+    theirs("theirs.txt", "one\n");
+    put("theirs.txt", "two\n");
+    expect((await act("pull")).error).toStartWith("There are changes that aren't committed yet.");
+    await act("commit", { message: "Two", files: ["theirs.txt"] });
+    expect(await act("pull")).toMatchObject({ status: 409, error: expect.stringContaining("The same lines changed") });
+    expect([readFileSync(join(root, "theirs.txt"), "utf8"), (await get("git")).files]).toEqual(["two\n", []]);
+    git(root, "reset", "-q", "--hard", "HEAD~1");
+    put("project.json", board);
+  });
+  test("goes to GitHub: the main branch first, and a pull request the commits write when no model can", async () => {
+    git(root, "remote", "remove", "origin");
+    await act("branch", { name: "add-tips" });
+    for (const f of ["tips.md", "more.md"]) put(f, "x\n"), await act("commit", { message: `Add ${f}`, files: [f] });
+    expect(await act("publish", { name: "taken" })).toMatchObject({ status: 400, error: "There is a repository with that name already." });
+    expect(await act("publish", { name: "nobody/kite" })).toMatchObject({ status: 400, error: "This account may not do that there." });
+    expect(git(root, "remote").trim()).toBe("");
+    expect(await act("publish", { name: "Acme/kite", private: true })).toMatchObject({ ok: true, url: "https://github.com/acme/kite" });
+    expect(asked.at(-1)).toEqual(["POST /user/repos", { name: "kite", private: true }]);
+    expect(git(join(dir, "kite.git"), "for-each-ref", "--format=%(refname:short)").trim().split("\n")).toEqual(["add-tips", "main"]);
+    expect(await get("git")).toMatchObject({ branch: "add-tips", main: false, upstream: true, ahead: 0 });
+    expect(await act("publish", { name: "again" })).toMatchObject({ status: 409 });
+    git(root, "remote", "set-url", "origin", "https://github.com/acme/kite.git");
+    expect(await act("pr")).toMatchObject({ ok: true, pr: { number: 7, url: "https://github.com/acme/kite/pull/7", title: "Add tips" } });
+    expect(asked.at(-1)).toEqual(["POST /repos/acme/kite/pulls", { title: "Add tips", head: "add-tips", base: "main", body: "- Add tips.md\n- Add more.md" }]);
+    expect((await get("git")).pr).toMatchObject({ number: 7, state: "open" });
+    // Committed and pushed, and only the pull request can't be made: both are said.
+    git(root, "remote", "set-url", "origin", join(dir, "kite.git"));
+    put("tips.md", "y\n");
+    expect(await act("commit", { message: "Better tips", files: ["tips.md"], push: true, pr: true })).toMatchObject({ ok: true, commit: { subject: "Better tips" }, pushed: true, pr: null, note: expect.stringContaining("pull request") });
+    await act("switch", { name: "main" });
+    git(root, "remote", "set-url", "origin", join(dir, "remote.git"));
+    git(root, "fetch", "-q");
+    git(root, "branch", "-q", "-u", "origin/main", "main");
   });
   test("others in its folder are left alone, and don't stop it", async () => {
     // One with a commit and one without: Git would add a bare reference to the first and refuse because of the second.

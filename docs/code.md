@@ -32,8 +32,8 @@ All answers are JSON. An error is `{ "error": "A sentence." }`; when the agents 
 | `op` | |
 | --- | --- |
 | `save` | `path`, `text`, `was` (the hash it was opened with), `force`. 409 with `"changed": true` when the file is another one by now |
-| `commit` | `message` (empty: the engine writes it with the model for light work), `files` (`null`: all), `push`, `pr`, `branch` (make a new one first) |
-| `push`, `pr`, `pull` | |
+| `commit` | `message` (empty: the engine writes it with the model for light work), `files` (`null`: all), `push`, `pr`, `branch` (make a new one first). When the commit is made and only the pull request fails, the answer has a `note` that says why |
+| `push`, `pr`, `pull` | `pr`: the model for light work writes it, and without one the commits do (GitHub only). `pull` merges when both sides have something new, and leaves everything as it was when that takes a person |
 | `branch`, `switch` | `name` |
 | `init`, `publish` | `publish` makes a GitHub repository: `name`, `private` |
 | `discard`, `undo` | `files` (`null`: all) → `{ undo }`. What is discarded goes to Git's stash, and `undo` with `id` brings it back |

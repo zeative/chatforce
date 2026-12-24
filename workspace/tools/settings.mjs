@@ -263,20 +263,16 @@ const OPS = {
   "github.connect": async ({ token }) => {
     const t = String(token ?? "").trim();
     if (!/^[A-Za-z0-9_-]{20,255}$/.test(t)) no("That doesn't look like a GitHub token.");
-    let res;
-    try {
-      res = await fetch(`${GITHUB_API}/user`, { headers: { Authorization: `Bearer ${t}`, "User-Agent": "Chatforce", Accept: "application/vnd.github+json" }, signal: AbortSignal.timeout(20_000) });
-    } catch {
-      no("Couldn't reach GitHub.");
-    }
+    const res = await githubUser(t).catch(() => no("Couldn't reach GitHub."));
     if (res.status === 401) no("GitHub refused the token.");
     if (!res.ok) no(`GitHub answered with an error (${res.status}).`);
     const account = String((await res.json()).login ?? "");
     mgr.setSecrets({ GITHUB_PERSONAL_ACCESS_TOKEN: t });
     writeJson(GITHUB, { at: now(), account });
-    // Runs get the token as GH_TOKEN; this makes git use it through gh.
-    await run("git", ["config", "--global", "--replace-all", "credential.https://github.com.helper", "!gh auth git-credential"]);
-    slowCache.at = 0;
+    // Runs get the token as GH_TOKEN; this makes git use it through gh. On someone's own computer their Git stays as it is,
+    // and only what Chatforce starts signs in with it (gitEnv in code.mjs).
+    if (!LOCAL) await run("git", ["config", "--global", "--replace-all", "credential.https://github.com.helper", "!gh auth git-credential"]);
+    slowCache = { ...slowCache, at: 0, github: { ok: true, account, scopes: res.headers.get("x-oauth-scopes") || null } };
     return `Connected as ${account}.`;
   },
   // Disconnecting GitHub is deleting its token, and so is doing that under Secrets.
@@ -307,6 +303,20 @@ function serviceList() {
 const GITHUB_TOKEN = "GITHUB_PERSONAL_ACCESS_TOKEN";
 const NO_GITHUB = { ok: false, account: null, scopes: null };
 let slowCache = { at: 0, versions: { claude: null, bun: Bun.version, gh: null }, github: NO_GITHUB };
+const githubUser = (token) => fetch(`${GITHUB_API}/user`, { headers: { Authorization: `Bearer ${token}`, "User-Agent": "Chatforce", Accept: "application/vnd.github+json" }, signal: AbortSignal.timeout(20_000) });
+// The account that was connected here, or else the one GitHub's own program (gh) is signed in with. That one isn't on
+// every computer, so a connected account is asked for without it.
+async function githubNow() {
+  const token = existsSync(GITHUB) ? mgr.secrets().GITHUB_PERSONAL_ACCESS_TOKEN : null;
+  if (!token) {
+    const r = await run("gh", ["auth", "status", "--hostname", "github.com"], { timeout: 20_000 });
+    return r.ok ? { ok: true, account: r.out.match(/account ([A-Za-z0-9-]+)/)?.[1] ?? null, scopes: r.out.match(/Token scopes: (.+)/)?.[1]?.replaceAll("'", "") ?? null } : NO_GITHUB;
+  }
+  const known = readJson(GITHUB, {}).account ?? null;
+  const res = await githubUser(token).catch(() => null);
+  if (!res || res.status >= 500) return { ok: true, account: known, scopes: slowCache.github.scopes }; // no network says nothing about the token
+  return res.ok ? { ok: true, account: String((await res.json()).login ?? known ?? ""), scopes: res.headers.get("x-oauth-scopes") || null } : NO_GITHUB;
+}
 async function refreshSlow() {
   if (Date.now() - slowCache.at < 600_000) return;
   const mine = (slowCache.at = Date.now());
@@ -315,15 +325,10 @@ async function refreshSlow() {
     const r = await run(bin, [...args, "--version"], { timeout: 20_000 });
     return r.ok ? (r.out.match(/\d+\.\d+[\w.-]*/)?.[0] ?? r.out.split("\n")[0].slice(0, 60)) : null;
   };
-  const token = existsSync(GITHUB) ? mgr.secrets().GITHUB_PERSONAL_ACCESS_TOKEN : null;
-  const [code, gh, node, status] = await Promise.all([version(claude()), version("gh"), version("node"), run("gh", ["auth", "status", "--hostname", "github.com"], { env: token ? { GH_TOKEN: token } : {}, timeout: 20_000 })]);
+  const [code, gh, node, github] = await Promise.all([version(claude()), version("gh"), version("node"), githubNow()]);
   slowCache.versions = { claude: code, bun: Bun.version, gh, ...(node ? { node } : {}) };
   if (slowCache.at !== mine) return; // GitHub was connected or disconnected in the meantime: the next round has the answer
-  slowCache.github = {
-    ok: status.ok,
-    account: status.ok ? (status.out.match(/account ([A-Za-z0-9-]+)/)?.[1] ?? readJson(GITHUB, {}).account ?? null) : null,
-    scopes: status.ok ? (status.out.match(/Token scopes: (.+)/)?.[1]?.replaceAll("'", "") ?? null) : null,
-  };
+  slowCache.github = github;
 }
 const jobs = (readJson(SNAP, {}).jobs ?? []).filter((j) => j?.id).slice(-40);
 async function snapshot() {

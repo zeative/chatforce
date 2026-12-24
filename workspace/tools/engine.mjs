@@ -130,7 +130,15 @@ const freePort = () =>
 
 // ---------- the connection ----------
 
-class RpcError extends Error {}
+// tag: the engine's name for what went wrong. why: what was behind it, when it says more than its own sentence.
+class RpcError extends Error {
+  constructor(cause) {
+    super(causeText(cause));
+    const e = [cause].flat().map((c) => c?.error ?? c?.defect ?? c)[0];
+    this.tag = e?._tag ?? null;
+    this.why = whyText(e?.cause);
+  }
+}
 // What went wrong, out of Effect's cause: the first message a person could read.
 function causeText(cause) {
   const list = Array.isArray(cause) ? cause : [cause];
@@ -140,6 +148,15 @@ function causeText(cause) {
     if (text) return String(text).slice(0, 600);
   }
   return "The engine refused it.";
+}
+
+function whyText(cause) {
+  const said = [];
+  for (let e = cause, i = 0; e && i < 6; e = e.cause, i++) {
+    const text = typeof e === "string" ? e : (e.detail ?? e.message);
+    if (text && !said.includes(text)) said.push(String(text).slice(0, 600));
+  }
+  return said.join(": ");
 }
 
 async function connect(origin, token, onClose) {
@@ -169,7 +186,7 @@ async function connect(origin, token, onClose) {
       } else if (m._tag === "Exit") {
         calls.delete(m.requestId);
         if (m.exit._tag === "Success") c.ok(m.exit.value);
-        else c.no(new RpcError(causeText(m.exit.cause)));
+        else c.no(new RpcError(m.exit.cause));
       }
     }
   };

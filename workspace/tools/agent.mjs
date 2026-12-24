@@ -385,10 +385,11 @@ const instances = new Map(); // engine instance → its settings: one per member
 let access = { tools: {}, off: () => [], skipped: [] };
 // The engine's own instance of every coding agent, so it can say which ones are there and signed in.
 const watched = () => Object.fromEntries(Object.entries(CODERS).map(([driver, c]) => [driver, { driver, name: c.name }]));
-const configure = () => {
+const configure = async () => {
   access = manager().engineTools();
   const github = existsSync(GITHUB) ? (manager().secrets().GITHUB_PERSONAL_ACCESS_TOKEN ?? null) : null;
-  return engine.configure({ instances: { ...watched(), ...Object.fromEntries(instances) }, tools: access.tools, writer, github });
+  await engine.configure({ instances: { ...watched(), ...Object.fromEntries(instances) }, tools: access.tools, writer, github });
+  return { github };
 };
 // What writes a commit message or a pull request when the owner leaves it empty: the model for light work.
 let writer = null;
@@ -403,7 +404,7 @@ async function readyWriter() {
 }
 // The owner's own look at a project's files and history (code.mjs).
 const desk = createDesk({
-  engine, writer: readyWriter, redact: (s) => manager().redact(String(s)),
+  engine, account: configure, writer: readyWriter, redact: (s) => manager().redact(String(s)),
   busy: (slug) => [...running.values()].some((r) => r.project === slug),
   ready: () => (engineNow.state === "ready" ? null : engineNow.state === "failed" ? "The agents' engine can't start." : "Just a moment, it is starting."),
 });
@@ -440,10 +441,10 @@ async function startEngine() {
       await sleep(wait);
     }
   }
-  // Someone signs in to an agent or installs one: that shows within a minute.
+  // Someone signs in to an agent or installs one, or takes the GitHub account away: that shows within a minute.
   for (;;) {
     await sleep(engineNow.agents?.some((a) => a.state === "ready") ? 60_000 : 10_000);
-    await look(true).catch((e) => complain("the engine", e));
+    await configure().then(() => look(true)).catch((e) => complain("the engine", e));
   }
 }
 
