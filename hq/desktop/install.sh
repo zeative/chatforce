@@ -5,7 +5,7 @@
 #
 # It downloads the newest release from GitHub, checks it against the release's checksums and puts it with your other apps:
 # in /Applications on macOS, and for your user alone (no administrator password) on Linux. Running it again updates or
-# repairs the app; your server's address and sign-in stay.
+# repairs the app; your team, your environments and your sign-ins stay.
 set -eu
 
 release="${CHATFORCE_RELEASE:-https://github.com/zeative/chatforce/releases/latest/download}"
@@ -25,10 +25,12 @@ get() { # get <file of the release>: into $work, checked
 
 case "$(uname -s)" in
   Darwin)
-    get Chatforce-mac.app.tar.gz
+    # A terminal that runs in Rosetta calls every Mac an Intel one.
+    if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then app=Chatforce-mac.app.tar.gz; else app=Chatforce-mac-intel.app.tar.gz; fi
+    get "$app"
     apps=/Applications
     [ -w "$apps" ] || { apps="$HOME/Applications"; mkdir -p "$apps"; }
-    tar -xzf "$work/Chatforce-mac.app.tar.gz" -C "$work"
+    tar -xzf "$work/$app" -C "$work"
     osascript -e 'quit app id "app.chatforce.desktop"' >/dev/null 2>&1 || true
     rm -rf "$apps/Chatforce.app"
     mv "$work/Chatforce.app" "$apps/"

@@ -3,7 +3,7 @@
   "productName": "Chatforce",
   "identifier": "app.chatforce.desktop",
   "build": {
-    "beforeBuildCommand": "node scripts/ui.mjs",
+    "beforeBuildCommand": "node scripts/ui.mjs && node scripts/bundle.mjs",
     "frontendDist": "../ui"
   },
   "app": {
@@ -28,6 +28,9 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "resources": {
+      "runtime/": "runtime/"
+    },
     "macOS": {
       "minimumSystemVersion": "12.0",
       "signingIdentity": "-",

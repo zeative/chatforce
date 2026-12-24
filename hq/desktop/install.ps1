@@ -3,7 +3,7 @@
 #   irm https://github.com/zeative/chatforce/releases/latest/download/install.ps1 | iex
 #
 # It downloads the newest release from GitHub, checks it against the release's checksums and runs the installer. Running it
-# again updates or repairs the app; your server's address and sign-in stay.
+# again updates or repairs the app; your team, your environments and your sign-ins stay.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue' # the progress bar makes the download many times slower
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12

@@ -13,7 +13,7 @@ use std::{
 const OWN: [&str; 6] = ["APPDIR", "APPIMAGE", "ARGV0", "OWD", "GDK_BACKEND", "GTK_THEME"];
 
 /// What has to change for the environment to be as it is outside: a new value, or none.
-fn changes() -> Vec<(OsString, Option<OsString>)> {
+pub fn changes() -> Vec<(OsString, Option<OsString>)> {
     let Some(inside) = env::var_os("APPDIR").filter(|_| env::var_os("APPIMAGE").is_some()) else { return Vec::new() };
     env::vars_os()
         .filter_map(|(name, value)| {
@@ -33,6 +33,16 @@ fn without(value: &OsStr, inside: &Path) -> Option<OsString> {
     }
     let left = env::split_paths(value).filter(|path| !path.as_os_str().is_empty() && !path.starts_with(inside));
     env::join_paths(left).ok().filter(|left| !left.is_empty())
+}
+
+/// Starts a program as if from outside: Chatforce on this computer, and with it your Git, Claude Code and the others.
+pub fn clean(command: &mut tokio::process::Command) {
+    for (name, value) in changes() {
+        match value {
+            Some(value) => command.env(name, value),
+            None => command.env_remove(name),
+        };
+    }
 }
 
 /// Opens a link with the program the system has for it. False when this isn't an AppImage: then nobody is in the way.

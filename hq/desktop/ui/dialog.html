@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Chatforce</title>
+<link rel="stylesheet" href="start.css">
+</head>
+<body class="dialog" data-tauri-drag-region>
+
+<form id="form" novalidate data-tauri-drag-region>
+  <h1 id="title" data-tauri-drag-region></h1>
+  <div class="field" id="name-field" hidden>
+    <label for="name">Name</label>
+    <input id="name" type="text" maxlength="60" autocomplete="off" spellcheck="false">
+  </div>
+  <div class="field" id="address-field" hidden>
+    <label for="address">Address</label>
+    <input id="address" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="chatforce.example.com" aria-describedby="error">
+    <p class="error" id="error" role="alert"></p>
+  </div>
+  <footer>
+    <button type="button" class="plain" id="guide" hidden>Set up another computer</button>
+    <button type="button" class="plain" id="cancel">Cancel</button>
+    <button type="submit" id="go"></button>
+  </footer>
+</form>
+
+<script src="dialog.js"></script>
+</body>
+</html>

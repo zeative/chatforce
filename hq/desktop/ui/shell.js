@@ -1,4 +1,4 @@
-// Runs on every page of the window before the page's own scripts: the web app's, and the start page. It gives the web app
+// Runs on every page of the window before the page's own scripts: an environment's, and the app's own. It gives the web app
 // `window.chatforceDesktop` (public/desktop.js uses it), a Notification that is the system's own, and on Windows and
 // Linux the window's buttons. The web app's security policy allows no inline styles, so styles go in as constructed
 // sheets.
@@ -13,7 +13,13 @@
       about: () => call("about"), // { version, hq, autostart, update }
       autostart: (on) => call("autostart", { on }),
       badge: (count) => call("badge", { count }),
-      changeHq: () => call("change_hq"),
+      changeHq: () => call("change_hq"), // the app's own list of environments; pages from before `environments` use it
+      // [{ id, name, local, current, state }], this computer first. `state` is "online", "offline", "starting", "off",
+      // "failed" or null (not known yet). When something changes, the new list comes as the event chatforce:environments.
+      environments: () => call("environments"),
+      openEnvironment: (id) => call("open_environment", { id }), // "local" is this computer; signs in there again too
+      // Asks in a window of the app: nothing to add one, or an id and "edit", "remove" or (this computer) "stop".
+      environmentDialog: (id, what) => call("environment_dialog", { id, what }),
       checkUpdate: () => call("check_update"), // the version that is ready, or null
       installUpdate: () => call("install_update"), // restarts the app
       // What happens in the app arrives as events on window: chatforce:update (a version is ready), chatforce:latest (none
@@ -24,7 +30,7 @@
 
   // ---------- notifications ----------
   const shown = new Map();
-  let next = 1;
+  let next = 1 + Math.floor(Math.random() * 1e9); // not the number of one that an earlier page showed
   let permission = os === "macos" ? "default" : "granted"; // only macOS asks
   class DesktopNotification extends EventTarget {
     static get permission() {

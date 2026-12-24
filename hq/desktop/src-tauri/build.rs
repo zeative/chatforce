@@ -1,9 +1,19 @@
 fn main() {
-    // Naming the commands puts them behind permissions: the server's page only gets the ones hq.rs grants it.
+    // Naming the commands puts them behind permissions: an environment's page only gets the ones environments.rs grants it.
     let commands = tauri_build::AppManifest::new().commands(&[
+        // The app's own pages (capabilities/own.json).
         "boot",
-        "connect",
+        "environments_page",
+        "environment",
+        "add_environment",
+        "save_environment",
+        "remove_environment",
+        "stop_local",
         "open_link",
+        // Everyone's.
+        "environments",
+        "open_environment",
+        "environment_dialog",
         "about",
         "autostart",
         "badge",

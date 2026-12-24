@@ -1,61 +1,40 @@
-// The start page: the mark while the app looks for an update and opens your server, a form when there is none yet, and
-// a way on when it can't be reached. Opening it replaces this page (src-tauri/src/lib.rs).
+// The start page: the mark while your environment opens, and a way on when it doesn't. Opening it replaces this page
+// (`boot` in src-tauri/src/lib.rs).
 const $ = (id) => document.getElementById(id);
 const call = (name, args) => window.__TAURI_INTERNALS__.invoke(name, args);
-const changing = location.search === "?change";
-let retry = 0;
+let line = 0, retry = 0;
 
 function show(id) {
-  for (const x of ["opening", "connect", "away"]) $(x).hidden = x !== id;
+  for (const x of ["opening", "away"]) $(x).hidden = x !== id;
+}
+/** Words only when it takes longer than people wait for without wondering. */
+function say(text, now = false) {
+  clearTimeout(line);
+  $("state").textContent = text;
+  if (now) $("state").hidden = false;
+  else line = setTimeout(() => ($("state").hidden = false), 3000);
 }
 
 async function boot() {
   clearTimeout(retry);
-  // Once per run of the app: coming back to this page is about the server, not about updates.
-  const first = !sessionStorage.getItem("booted");
-  sessionStorage.setItem("booted", "1");
-  const { hq, open } = await call("boot", { first }).catch(() => ({ hq: null, open: false }));
+  say("Starting");
+  const { open, name, local, why } = await call("boot").catch((e) => ({ open: false, name: "", local: true, why: String(e) }));
   if (open) return;
-  if (!hq) return form();
-  $("away-title").textContent = `Can't reach ${hq}`;
+  $("title").textContent = local ? "Chatforce couldn't start" : `Can't reach ${name}`;
+  $("why").textContent = local ? why : "";
   $("retry").disabled = false;
   show("away");
-  retry = setTimeout(boot, 5000);
+  // A computer elsewhere may be back any moment. This one says what is wrong, and that doesn't go away by waiting.
+  if (!local) retry = setTimeout(boot, 5000);
 }
 
-function form(address = "") {
-  clearTimeout(retry);
-  show("connect");
-  $("address").value = address;
-  $("address").focus();
-}
-function wrong(text) {
-  $("error").textContent = text;
-  $("address").setAttribute("aria-invalid", text ? "true" : "false");
-}
-
-$("connect").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  wrong("");
-  $("go").disabled = true;
-  try {
-    await call("connect", { address: $("address").value });
-  } catch (text) {
-    wrong(String(text));
-    $("address").select();
-    $("address").focus();
-  }
-  $("go").disabled = false;
+$("list").addEventListener("click", () => call("environments_page"));
+$("retry").addEventListener("click", () => {
+  $("retry").disabled = true;
+  $("state").hidden = true;
+  show("opening");
+  boot();
 });
-$("address").addEventListener("input", () => wrong(""));
-$("guide").addEventListener("click", () => call("open_link"));
-$("change").addEventListener("click", () => form());
-$("retry").addEventListener("click", () => (($("retry").disabled = true), boot()));
+window.addEventListener("chatforce:updating", () => say("Updating", true));
 
-window.addEventListener("chatforce:progress", (e) => {
-  $("updating").hidden = false;
-  $("bar").value = e.detail;
-});
-
-if (changing) form();
-else boot();
+boot();

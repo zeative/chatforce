@@ -1,0 +1,24 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "own",
+  "description": "The app's own pages. What the page of an environment may do is granted to its address alone, in src/environments.rs.",
+  "windows": ["main", "dialog"],
+  "permissions": [
+    "allow-boot",
+    "allow-environments-page",
+    "allow-environment",
+    "allow-add-environment",
+    "allow-save-environment",
+    "allow-remove-environment",
+    "allow-stop-local",
+    "allow-open-link",
+    "allow-environments",
+    "allow-open-environment",
+    "allow-environment-dialog",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close"
+  ]
+}

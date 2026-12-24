@@ -1,18 +1,21 @@
-//! New versions of the app itself. (The page needs none of this: it always comes from your server.)
+//! New versions of the app itself, and with it of what runs on this computer. (The page of another environment needs none
+//! of this: it always comes from there.)
 //!
-//! Starting the app checks first and, when there is one, installs it before your server opens. While the app runs it
-//! looks again after a minute and then every hour, downloads in the background and lets the page show its Update
-//! button. Where the app can replace its own files (macOS, AppImage) that has then already happened, and the next start
-//! is the new version either way; on Windows the installer runs when you press the button or quit.
+//! The app looks when it starts and then every hour, downloads in the background and lets the page show its Update button.
+//! Nothing waits for that: opening the app is never slower because there is something new. Where the app can replace its
+//! own files (macOS, AppImage) that has then already happened, and the next start is the new version either way. On
+//! Windows the installer runs when you press the button or quit, and when neither happened, at the next start.
 
-use std::{sync::Mutex, time::Duration};
+use std::{fs, path::PathBuf, sync::Mutex, time::Duration};
 
 use serde_json::json;
 use tauri::{AppHandle, Manager, utils::config::BundleType, utils::platform::bundle_type};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
-use crate::{hq::Hq, tell};
+use crate::{environments::Environments, local::Local, tell};
 
+/// Opening your environment comes first.
+const SOON: Duration = Duration::from_secs(5);
 const MINUTE: Duration = Duration::from_secs(60);
 const HOUR: Duration = Duration::from_secs(60 * 60);
 
@@ -56,20 +59,16 @@ fn out_of_place() -> bool {
 }
 
 /// Looks for a newer version and gets it ready. `Ok(None)`: this is the newest.
-pub async fn fetch(app: &AppHandle, wait: Option<Duration>, mut progress: impl FnMut(f64) + Send) -> Result<Option<String>, String> {
+pub async fn fetch(app: &AppHandle, mut progress: impl FnMut(f64) + Send) -> Result<Option<String>, String> {
     let updates = app.state::<Updates>();
     let _one = updates.busy.lock().await;
-    let mut updater = app.updater_builder();
-    if let Some(wait) = wait {
-        updater = updater.timeout(wait);
-    }
-    let found = updater.build().map_err(text)?.check().await.map_err(text)?;
+    let found = app.updater_builder().build().map_err(text)?.check().await.map_err(text)?;
     let Some(mut update) = found else { return Ok(updates.version()) };
     let version = update.version.clone();
     if out_of_place() || updates.version().as_ref() == Some(&version) {
         return Ok(Some(version));
     }
-    update.timeout = None; // `wait` was for asking, not for downloading
+    update.timeout = None; // for as long as the download takes
     let mut got = 0;
     let bytes = update
         .download(
@@ -87,6 +86,7 @@ pub async fn fetch(app: &AppHandle, wait: Option<Duration>, mut progress: impl F
         tauri::async_runtime::spawn_blocking(move || update.install(bytes)).await.map_err(text)?.map_err(text)?;
         Ready::Restart
     } else {
+        keep(app, &version, &bytes);
         Ready::Install(Box::new(update), bytes)
     };
     *updates.ready.lock().unwrap() = Some((version.clone(), ready));
@@ -109,47 +109,68 @@ fn text(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
-/// Before your server opens: a new version goes in right away. Returns when there is nothing to do or it didn't work.
-pub async fn at_start(app: &AppHandle) {
-    // Packages from a Linux package manager ask for the administrator's password. That can wait until you want it.
-    if cfg!(debug_assertions) || matches!(bundle_type(), None | Some(BundleType::Deb | BundleType::Rpm)) || out_of_place() {
-        return;
+/// Where Windows keeps an installer that was downloaded and checked, but hasn't run yet: the computer can be switched off
+/// before you quit the app.
+fn kept(app: &AppHandle) -> Option<PathBuf> {
+    cfg!(windows).then(|| app.path().app_local_data_dir().ok().map(|dir| dir.join("update")))?
+}
+
+/// Whether an update goes in before anything else starts.
+pub fn waits(app: &AppHandle) -> bool {
+    kept(app).is_some_and(|folder| folder.is_dir())
+}
+
+fn keep(app: &AppHandle, version: &str, installer: &[u8]) {
+    let Some(folder) = kept(app) else { return };
+    let new = folder.join("new");
+    let kept = fs::create_dir_all(&folder).and_then(|()| fs::write(&new, installer)).and_then(|()| fs::rename(&new, folder.join(version)));
+    if let Err(e) = kept {
+        text(e);
     }
-    let hq = app.state::<Hq>();
+}
+
+/// Before your environment opens, on Windows: the version that was downloaded last time goes in. On success the app ends
+/// here and comes back as the new one.
+pub async fn at_start(app: &AppHandle) {
+    let Some(folder) = kept(app).filter(|folder| folder.is_dir()) else { return };
     let updater = app.updater_builder().timeout(Duration::from_secs(4)).build();
     let Ok(updater) = updater else { return };
-    let version = match updater.check().await {
-        Ok(Some(update)) => update.version,
-        Ok(None) => return,
-        Err(e) => {
-            text(e);
-            return;
-        }
+    let found = match updater.check().await {
+        Ok(found) => found,
+        Err(e) => return drop(text(e)), // there is still tomorrow
     };
-    if hq.saved().tried.as_ref() == Some(&version) {
-        return;
-    }
-    hq.save(app, |s| s.tried = Some(version));
-    tell(app, "chatforce:progress", json!(0));
-    let went = fetch(app, Some(Duration::from_secs(10)), progress(app)).await;
-    if matches!(went, Ok(Some(_))) {
-        let _ = apply(app);
+    let installer = found.as_ref().and_then(|update| fs::read(folder.join(&update.version)).ok());
+    // Gone before it runs: one that doesn't take isn't tried again and again, and an older one is of no use.
+    let _ = fs::remove_dir_all(&folder);
+    if let (Some(update), Some(installer)) = (found, installer) {
+        tell(app, "chatforce:updating", json!(null));
+        let _ = update.install(installer).map_err(text);
     }
 }
 
 /// Runs the version that is ready. On success the app ends here and comes back as the new one.
-pub fn apply(app: &AppHandle) -> Result<(), String> {
+pub async fn apply(app: &AppHandle) -> Result<(), String> {
     let ready = app.state::<Updates>().ready.lock().unwrap().take();
     match ready {
         None => Ok(()),
         Some((_, Ready::Restart)) => app.restart(),
-        Some((version, Ready::Install(update, bytes))) => match update.install(&bytes) {
-            Ok(()) => app.restart(),
-            Err(e) => {
-                *app.state::<Updates>().ready.lock().unwrap() = Some((version, Ready::Install(update, bytes)));
-                Err(text(e))
+        Some((version, Ready::Install(update, bytes))) => {
+            // The installer ends the app at once, without a chance to stop anything after that.
+            if cfg!(windows) {
+                app.state::<Local>().stop(app).await;
+                let _ = kept(app).map(fs::remove_dir_all);
             }
-        },
+            match update.install(&bytes) {
+                Ok(()) => app.restart(),
+                Err(e) => {
+                    *app.state::<Updates>().ready.lock().unwrap() = Some((version, Ready::Install(update, bytes)));
+                    if app.state::<Environments>().local_on() {
+                        app.state::<Local>().start(app);
+                    }
+                    Err(text(e))
+                }
+            }
+        }
     }
 }
 
@@ -159,6 +180,7 @@ pub fn at_quit(app: &AppHandle) {
         return;
     }
     if let Some((_, Ready::Install(update, bytes))) = app.state::<Updates>().ready.lock().unwrap().take() {
+        let _ = kept(app).map(fs::remove_dir_all);
         let _ = update.restart_after_install(false).install(&bytes);
     }
 }
@@ -168,13 +190,14 @@ pub fn keep_looking(app: AppHandle) {
         return;
     }
     tauri::async_runtime::spawn(async move {
-        // Soon after the start for a connection that was too slow for the check there, and for the deb and rpm.
-        let mut wait = MINUTE;
+        let mut wait = SOON;
         loop {
             tokio::time::sleep(wait).await;
-            wait = HOUR;
             let known = app.state::<Updates>().version();
-            if let Ok(Some(version)) = fetch(&app, None, |_| {}).await
+            let went = fetch(&app, |_| {}).await;
+            // A connection that wasn't there yet at the start is there soon.
+            wait = if went.is_err() && wait == SOON { MINUTE } else { HOUR };
+            if let Ok(Some(version)) = went
                 && known.as_ref() != Some(&version)
             {
                 tell(&app, "chatforce:update", json!(version));

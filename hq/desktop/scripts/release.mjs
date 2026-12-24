@@ -12,21 +12,23 @@ const REPO = process.env.GITHUB_REPOSITORY || "zeative/chatforce";
 const TAG = `desktop-v${version}`;
 
 // The keys are the updater's: system-processor, and on Linux the package the app came from. A plain linux-x86_64 is for an
-// app that doesn't know.
+// app that doesn't know. `from` is the build's folder, for files that have the same name in two of them. The first
+// versions were one app for both kinds of Mac; each of those asks for the kind it runs on.
 const FILES = [
-  { end: ".dmg", name: "Chatforce-mac.dmg" },
-  { end: ".app.tar.gz", name: "Chatforce-mac.app.tar.gz", keys: ["darwin-aarch64", "darwin-x86_64"] },
-  { end: ".exe", name: "Chatforce-windows.exe", keys: ["windows-x86_64"] },
-  { end: ".AppImage", name: "Chatforce-linux.AppImage", keys: ["linux-x86_64", "linux-x86_64-appimage"] },
-  { end: ".deb", name: "Chatforce-linux.deb", keys: ["linux-x86_64-deb"] },
-  { end: ".rpm", name: "Chatforce-linux.rpm", keys: ["linux-x86_64-rpm"] },
+  { from: "desktop-macOS", end: ".dmg", name: "Chatforce-mac.dmg" },
+  { from: "desktop-macOS", end: ".app.tar.gz", name: "Chatforce-mac.app.tar.gz", keys: ["darwin-aarch64"] },
+  { from: "desktop-macOS-Intel", end: ".dmg", name: "Chatforce-mac-intel.dmg" },
+  { from: "desktop-macOS-Intel", end: ".app.tar.gz", name: "Chatforce-mac-intel.app.tar.gz", keys: ["darwin-x86_64"] },
+  { from: "desktop-Windows", end: ".exe", name: "Chatforce-windows.exe", keys: ["windows-x86_64"] },
+  { from: "desktop-Linux", end: ".AppImage", name: "Chatforce-linux.AppImage", keys: ["linux-x86_64", "linux-x86_64-appimage"] },
+  { from: "desktop-Linux", end: ".deb", name: "Chatforce-linux.deb", keys: ["linux-x86_64-deb"] },
+  { from: "desktop-Linux", end: ".rpm", name: "Chatforce-linux.rpm", keys: ["linux-x86_64-rpm"] },
 ];
 
-const all = readdirSync(from, { recursive: true }).map((f) => join(from, String(f)));
 mkdirSync(to, { recursive: true });
 const platforms = {}, sums = [];
-for (const { end, name, keys = [] } of FILES) {
-  const made = all.filter((f) => f.endsWith(end));
+for (const { from: build, end, name, keys = [] } of FILES) {
+  const made = readdirSync(join(from, build), { recursive: true }).map((f) => join(from, build, String(f))).filter((f) => f.endsWith(end));
   if (made.length !== 1) throw new Error(`${name}: expected one file ending in ${end}, found ${made.map((f) => basename(f)).join(", ") || "none"}`);
   copyFileSync(made[0], join(to, name));
   sums.push(`${createHash("sha256").update(readFileSync(made[0])).digest("hex")}  ${name}`);

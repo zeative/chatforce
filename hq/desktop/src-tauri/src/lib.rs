@@ -1,29 +1,38 @@
-//! Chatforce on the desktop: a window onto your own server.
+//! Chatforce on the desktop. It runs Chatforce on this computer (local.rs) and opens straight into its page, without an
+//! address or a password. Other environments, such as your company's server, are one click away (environments.rs).
 //!
-//! The page comes from your server, so a new version of the web app is in here right away. The app adds what a browser
-//! tab can't: a window of its own, notifications while it's closed to the tray or the Dock, and starting with the
-//! computer.
+//! Every environment has its own page, so page and server always fit together. The app adds what a browser tab can't: a
+//! window of its own, notifications while it's closed to the tray or the Dock, and starting with the computer.
 //!
-//! `ui/index.html` is the start page (connect, or your server can't be reached); `ui/shell.js` runs on every page.
+//! The app's own pages are in `ui/`: `index.html` while something opens or can't be reached, `environments.html` with the
+//! list, and `dialog.html`, a small window for whatever is typed or confirmed. `ui/shell.js` runs on every page.
 
+mod address;
 #[cfg(target_os = "linux")]
 mod appimage;
-mod hq;
+mod environments;
+mod local;
 mod notify;
+mod runtime;
 mod update;
+mod user_env;
 
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{
+        Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
-use hq::Hq;
+use environments::{Environments, LOCAL, Row};
+use local::{Local, State as LocalState};
 use serde::Serialize;
 use serde_json::{Value, json};
 use tauri::{
     AppHandle, Manager, RunEvent, State, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent,
-    menu::{MenuBuilder, MenuEvent},
+    menu::{MenuBuilder, MenuEvent, MenuItem, MenuItemBuilder},
     utils::config::BackgroundThrottlingPolicy,
     webview::{Color, DownloadEvent, NewWindowResponse, PageLoadEvent, PermissionKind, PermissionResponse},
 };
@@ -32,15 +41,21 @@ use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_window_state::StateFlags;
 use update::Updates;
 
-const BACKGROUND: Color = Color(0x27, 0x28, 0x2c, 0xff);
+const BACKGROUND: Color = Color(0x0f, 0x0f, 0x11, 0xff);
 const SETUP_GUIDE: &str = "https://github.com/zeative/chatforce#quick-start";
 const START: &str = "index.html";
+const LIST: &str = "environments.html";
+const DIALOG: &str = "dialog";
 
-/// Sends the web app's page (or the start page) something that happened in the app, as a DOM event.
+/// Sends the page in the window something that happened in the app, as a DOM event.
 pub(crate) fn tell(app: &AppHandle, event: &str, detail: Value) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.eval(format!("window.dispatchEvent(new CustomEvent({}, {{ detail: {detail} }}))", json!(event)));
     }
+}
+
+pub(crate) fn tell_environments(app: &AppHandle) {
+    tell(app, "chatforce:environments", json!(app.state::<Environments>().rows(app)));
 }
 
 fn show(app: &AppHandle) {
@@ -51,16 +66,57 @@ fn show(app: &AppHandle) {
     }
 }
 
-/// The start page's address differs per system: tauri://localhost or http://tauri.localhost.
+/// The app's own pages' address differs per system: tauri://localhost or http://tauri.localhost.
 struct Start(Mutex<Option<Url>>);
 
-/// The start page. It opens your server by itself, unless `change` says you want to type another address.
-fn go_start(app: &AppHandle, change: bool) {
-    let page = app.state::<Start>().0.lock().unwrap().clone();
-    if let (Some(w), Some(mut page)) = (app.get_webview_window("main"), page) {
-        page.set_query(change.then_some("change"));
-        let _ = w.navigate(page);
+/// Counts what was asked to be opened. Opening takes a while, and only the last thing you asked for may still open.
+#[derive(Default)]
+struct Turn(AtomicU64);
+impl Turn {
+    fn next(&self) -> u64 {
+        self.0.fetch_add(1, Ordering::SeqCst) + 1
+    }
+    fn is(&self, turn: u64) -> bool {
+        self.0.load(Ordering::SeqCst) == turn
+    }
+}
+
+/// "Open in browser", which this computer's page can't: it lets in nobody but the app.
+struct InBrowser(MenuItem<tauri::Wry>);
+
+fn shows(app: &AppHandle, id: &str, home: Option<&Url>) {
+    app.state::<Environments>().show(id, home);
+    if let Some(item) = app.try_state::<InBrowser>() {
+        let _ = item.0.set_enabled(home.is_some() && id != LOCAL);
+    }
+}
+
+/// One of the app's own pages in the window. The start page opens the current environment by itself.
+fn go(app: &AppHandle, page: &str) {
+    let start = app.state::<Start>().0.lock().unwrap().clone();
+    if let (Some(w), Some(mut at)) = (app.get_webview_window("main"), start) {
+        app.state::<Turn>().next();
+        shows(app, "", None);
+        at.set_path(page);
+        let _ = w.navigate(at);
         show(app);
+    }
+}
+
+/// The page of an environment. `at` is where to begin, on the same address.
+fn enter(app: &AppHandle, id: &str, home: &Url, at: Url) -> Result<(), String> {
+    let w = app.get_webview_window("main").ok_or("The window is gone.")?;
+    app.state::<Turn>().next();
+    app.state::<Environments>().grant(app, home);
+    let _ = w.set_badge_count(None); // the number of the one before
+    shows(app, id, Some(home));
+    w.navigate(at).map_err(|e| e.to_string())
+}
+
+/// This computer's page has another address than before: its port was taken. A window that shows the old one follows.
+pub(crate) fn local_moved(app: &AppHandle, home: &Url) {
+    if app.state::<Environments>().shown().is_some_and(|(id, before)| id == LOCAL && before.origin() != home.origin()) {
+        go(app, START);
     }
 }
 
@@ -75,74 +131,221 @@ fn open_outside(app: &AppHandle, url: &Url) {
     let _ = app.opener().open_url(url.as_str(), None::<&str>);
 }
 
-// ---------- the start page ----------
+// ---------- opening an environment ----------
 
-#[derive(Serialize)]
+#[derive(Serialize, Default)]
 struct Boot {
-    hq: Option<String>,
+    /// Nothing more to do for the start page: another page is on its way.
     open: bool,
+    name: String,
+    local: bool,
+    /// Why it can't be opened.
+    why: String,
+    others: bool,
 }
 
-/// First thing on every start: a newer version of the app goes in, then your server opens if it answers.
+/// The start page asks this as soon as it is there, and again for "Try again".
 #[tauri::command]
-async fn boot(app: AppHandle, hq: State<'_, Hq>, first: bool) -> Result<Boot, String> {
-    let saved = hq.saved().hq;
-    // Asked meanwhile, so looking for an update doesn't make the start any longer.
-    let answer = saved.clone().map(|hq| tauri::async_runtime::spawn(async move { hq::find(&hq).await }));
+async fn boot(app: AppHandle, environments: State<'_, Environments>, turn: State<'_, Turn>) -> Result<Boot, String> {
+    let mine = turn.next();
+    static FIRST: std::sync::Once = std::sync::Once::new();
+    let mut first = false;
+    FIRST.call_once(|| first = true);
     if first {
         update::at_start(&app).await;
-    }
-    let (Some(saved), Some(answer)) = (saved, answer) else { return Ok(Boot { hq: None, open: false }) };
-    let name = hq::label(&saved);
-    match answer.await.map_err(|e| e.to_string())? {
-        Ok(home) => {
-            open_hq(&app, &hq, home)?;
-            Ok(Boot { hq: Some(name), open: true })
+        if environments.local_on() {
+            app.state::<Local>().start(&app);
         }
-        Err(_) => Ok(Boot { hq: Some(name), open: false }),
+    }
+    let done = Boot { open: true, ..Boot::default() };
+    let Some(current) = environments.current() else {
+        go(&app, LIST);
+        return Ok(done);
+    };
+    let went = if current.is_local() {
+        let local = app.state::<Local>();
+        local.start(&app);
+        match local.settled().await {
+            Ok(run) => run.enter().await.map(|at| (run.home.clone(), at)),
+            Err(why) => Err(why),
+        }
+    } else {
+        let found = address::find(current.url.as_ref().ok_or("It has no address.")?).await;
+        environments.saw(&app, &current.id, found.as_ref().ok().map(|(_, meta)| meta));
+        found.map(|(home, _)| (home.clone(), home))
+    };
+    if !turn.is(mine) {
+        return Ok(done);
+    }
+    match went.and_then(|(home, at)| enter(&app, &current.id, &home, at)) {
+        Ok(()) => Ok(done),
+        Err(why) => Ok(Boot { open: false, name: current.label(), local: current.is_local(), why, others: environments.count() > 1 }),
     }
 }
 
+/// Opens one of the list. This computer's page also asks it for itself, when its sign-in has run out.
 #[tauri::command]
-async fn connect(app: AppHandle, hq: State<'_, Hq>, address: String) -> Result<(), String> {
+async fn open_environment(app: AppHandle, environments: State<'_, Environments>, id: String) -> Result<(), String> {
+    if !environments.choose(&app, &id) {
+        return Err("This environment isn't in the list any more.".into());
+    }
+    let mine = app.state::<Turn>().next();
+    if id == LOCAL {
+        let local = app.state::<Local>();
+        local.start(&app);
+        // Without the start page in between when it runs already.
+        if let LocalState::Ready(run) = local.now()
+            && let Ok(at) = run.enter().await
+        {
+            return if app.state::<Turn>().is(mine) { enter(&app, LOCAL, &run.home, at) } else { Ok(()) };
+        }
+        if !app.state::<Turn>().is(mine) {
+            return Ok(());
+        }
+    }
+    go(&app, START);
+    Ok(())
+}
+
+/// The list as it is known now. What has changed since then follows as an event.
+#[tauri::command]
+fn environments(app: AppHandle, environments: State<'_, Environments>) -> Vec<Row> {
+    let look = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if look.state::<Environments>().look(&look).await {
+            tell_environments(&look);
+        }
+    });
+    environments.rows(&app)
+}
+
+/// Asks in a window of the app's own, so the page neither learns an address nor can fill one in.
+#[tauri::command]
+async fn environment_dialog(app: AppHandle, environments: State<'_, Environments>, id: Option<String>, what: Option<String>) -> Result<(), String> {
+    let query = match (id, what.as_deref()) {
+        (None, _) => "add".to_string(),
+        (Some(id), what) => {
+            let known = environments.get(&id).ok_or("This environment isn't in the list any more.")?;
+            match what {
+                Some("stop") if known.is_local() => "stop".into(),
+                Some("remove") if !known.is_local() => format!("remove={}", known.id),
+                _ if !known.is_local() => format!("edit={}", known.id),
+                _ => return Err("There's nothing to change about this computer.".into()),
+            }
+        }
+    };
+    open_dialog(&app, &query).map_err(|e| e.to_string())
+}
+
+// ---------- the app's own pages ----------
+
+#[tauri::command]
+fn environments_page(app: AppHandle) {
+    go(&app, LIST);
+}
+
+#[derive(Serialize)]
+struct Details {
+    name: String,
+    address: String,
+}
+
+#[tauri::command]
+fn environment(environments: State<'_, Environments>, id: String) -> Option<Details> {
+    let e = environments.get(&id)?;
+    Some(Details { name: e.label(), address: e.url.as_ref().map(address::label).unwrap_or_default() })
+}
+
+#[tauri::command]
+async fn add_environment(app: AppHandle, environments: State<'_, Environments>, address: String) -> Result<(), String> {
     let mut why = String::new();
-    for try_ in hq::candidates(&address)? {
-        match hq::find(&try_).await {
-            Ok(home) => return open_hq(&app, &hq, home),
+    for at in address::candidates(&address)? {
+        match address::find(&at).await {
+            Ok((home, meta)) => {
+                // This computer by its address is still this computer.
+                if let LocalState::Ready(run) = app.state::<Local>().now()
+                    && run.home.port() == home.port()
+                    && matches!(home.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"))
+                {
+                    return open_environment(app.clone(), environments, LOCAL.into()).await;
+                }
+                environments.add(&app, home, &meta);
+                go(&app, START);
+                return Ok(());
+            }
             Err(e) => why = e,
         }
     }
     Err(why)
 }
 
-fn open_hq(app: &AppHandle, hq: &Hq, home: Url) -> Result<(), String> {
-    hq.save(app, |s| s.hq = Some(home.clone()));
-    hq.grant(app, &home);
-    let w = app.get_webview_window("main").ok_or("The window is gone.")?;
-    w.navigate(home).map_err(|e| e.to_string())
+#[tauri::command]
+fn save_environment(app: AppHandle, environments: State<'_, Environments>, id: String, name: String) {
+    environments.rename(&app, &id, &name);
+    tell_environments(&app);
 }
 
-/// "Set up a server" on the start page, for whoever has the app but no server yet.
+/// Forgets it and signs out there.
+#[tauri::command]
+async fn remove_environment(app: AppHandle, environments: State<'_, Environments>, id: String) -> Result<(), String> {
+    let Some(url) = environments.get(&id).and_then(|e| e.url) else { return Ok(()) };
+    let current = environments.current().is_some_and(|e| e.id == id);
+    environments.remove(&app, &id);
+    if current {
+        // On to the next, or the choice between them.
+        go(&app, START);
+    }
+    tell_environments(&app);
+    if let Some(w) = app.get_webview_window("main") {
+        let cookies = w.cookies_for_url(url.clone()).unwrap_or_default();
+        if !cookies.is_empty() {
+            let all = cookies.iter().map(|c| format!("{}={}", c.name(), c.value())).collect::<Vec<_>>().join("; ");
+            let origin = url.origin().ascii_serialization();
+            if let (Ok(client), Ok(logout)) = (address::client().build(), url.join("/api/logout")) {
+                let _ = client.post(logout).header("Origin", origin).header("Cookie", all).send().await;
+            }
+            for cookie in cookies {
+                let _ = w.delete_cookie(cookie);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Ends Chatforce on this computer until it is opened again.
+#[tauri::command]
+async fn stop_local(app: AppHandle, environments: State<'_, Environments>) -> Result<(), String> {
+    environments.local_off(&app);
+    let shown = environments.shown().is_some_and(|(id, _)| id == LOCAL);
+    if shown {
+        go(&app, LIST);
+    }
+    app.state::<Local>().stop(&app).await;
+    Ok(())
+}
+
+/// "Set up another computer", for whoever wants Chatforce on a server.
 #[tauri::command]
 fn open_link(app: AppHandle) {
     open_outside(&app, &SETUP_GUIDE.parse().expect("an address"));
 }
 
-// ---------- what the server's page can use (ui/shell.js) ----------
+// ---------- what an environment's page can use (ui/shell.js) ----------
 
 #[derive(Serialize)]
 struct About {
     version: String,
+    /// The name of the open environment, under the name the pages of older servers look for.
     hq: Option<String>,
     autostart: bool,
     update: Option<String>,
 }
 
 #[tauri::command]
-fn about(app: AppHandle, hq: State<'_, Hq>, updates: State<'_, Updates>) -> About {
+fn about(app: AppHandle, environments: State<'_, Environments>, updates: State<'_, Updates>) -> About {
     About {
         version: app.package_info().version.to_string(),
-        hq: hq.saved().hq.as_ref().map(hq::label),
+        hq: environments.current().map(|e| e.label()),
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
         update: updates.version(),
     }
@@ -159,20 +362,21 @@ fn badge(window: Window, count: i64) {
     let _ = window.set_badge_count((count > 0).then_some(count));
 }
 
+/// What the pages of older servers call "Change server".
 #[tauri::command]
 fn change_hq(app: AppHandle) {
-    go_start(&app, true);
+    go(&app, LIST);
 }
 
 /// The version that is ready to run, or nothing when this is the newest.
 #[tauri::command]
 async fn check_update(app: AppHandle) -> Result<Option<String>, String> {
-    update::fetch(&app, None, update::progress(&app)).await
+    update::fetch(&app, update::progress(&app)).await
 }
 
 #[tauri::command]
 async fn install_update(app: AppHandle) -> Result<(), String> {
-    update::apply(&app)
+    update::apply(&app).await
 }
 
 #[tauri::command]
@@ -181,8 +385,35 @@ async fn allow_notifications() -> bool {
 }
 
 #[tauri::command]
-async fn show_notification(app: AppHandle, id: i32, title: String, body: String) -> Result<(), String> {
+async fn show_notification(app: AppHandle, notices: State<'_, Notices>, id: i32, title: String, body: String) -> Result<(), String> {
+    if let Some((from, _)) = app.state::<Environments>().shown() {
+        let mut from_ = notices.0.lock().unwrap();
+        if from_.len() > 200 {
+            from_.clear();
+        }
+        from_.insert(id, from);
+    }
     notify::show(app, id, title, body).await
+}
+
+/// Which environment a notification came from. It can still be there when another one is open.
+#[derive(Default)]
+struct Notices(Mutex<HashMap<i32, String>>);
+
+/// A click on a notification opens what it was about.
+fn on_notice(app: &AppHandle, id: i32) {
+    show(app);
+    let from = app.state::<Notices>().0.lock().unwrap().remove(&id);
+    let open = app.state::<Environments>().shown().map(|(id, _)| id);
+    match from {
+        Some(from) if open.as_ref() != Some(&from) => {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = open_environment(app.clone(), app.state(), from).await;
+            });
+        }
+        _ => tell(app, "chatforce:notice", json!(id)),
+    }
 }
 
 // ---------- the window ----------
@@ -211,14 +442,14 @@ fn open_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .initialization_script(shell)
         .on_navigation(move |url| {
             let own = url.scheme() == "tauri" || url.host_str() == Some("tauri.localhost") || url.as_str() == "about:blank";
-            if own || matches!(url.scheme(), "blob" | "data") || nav.state::<Hq>().owns(url) {
+            if own || matches!(url.scheme(), "blob" | "data") || nav.state::<Environments>().owns(url) {
                 return true;
             }
             open_outside(&nav, url);
             false
         })
         .on_new_window(move |url, _| {
-            if outside.state::<Hq>().owns(&url) {
+            if outside.state::<Environments>().owns(&url) {
                 open_side_window(outside.clone(), url);
             } else {
                 open_outside(&outside, &url);
@@ -228,6 +459,9 @@ fn open_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .on_page_load(|window, page| {
             if page.event() == PageLoadEvent::Finished {
                 tell_window(window.app_handle());
+                // Without its query: that can be a ticket.
+                let at = page.url();
+                local::note(&format!("shows {}://{}{}", at.scheme(), address::label(at), at.path()));
             }
         })
         // Dictating is the only thing the web app asks the browser for.
@@ -315,14 +549,14 @@ fn tell_window(app: &AppHandle) {
 fn open_side_window(app: AppHandle, url: Url) {
     tauri::async_runtime::spawn(async move {
         let label = (1..).map(|n| format!("side-{n}")).find(|l| app.get_webview_window(l).is_none()).unwrap();
-        let (nav, title) = (app.clone(), app.package_info().name.clone());
+        let (nav, title, home) = (app.clone(), app.package_info().name.clone(), url.origin());
         let _ = WebviewWindowBuilder::new(&app, label, WebviewUrl::External(url))
             .title(title)
             .inner_size(1000.0, 720.0)
             .background_color(BACKGROUND)
             .theme(Some(tauri::Theme::Dark))
             .on_navigation(move |url| {
-                let ok = url.as_str() == "about:blank" || nav.state::<Hq>().owns(url);
+                let ok = url.as_str() == "about:blank" || url.origin() == home;
                 if !ok {
                     open_outside(&nav, url);
                 }
@@ -332,12 +566,47 @@ fn open_side_window(app: AppHandle, url: Url) {
     });
 }
 
+/// Adding, changing or removing an environment: a small window of the app's own over the big one.
+fn open_dialog(app: &AppHandle, query: &str) -> tauri::Result<()> {
+    if let Some(open) = app.get_webview_window(DIALOG) {
+        let _ = open.destroy();
+    }
+    let Some(main) = app.get_webview_window("main") else { return Ok(()) };
+    let asks = query.starts_with("remove") || query == "stop";
+    let size = (420.0, if asks { 148.0 } else { 292.0 });
+    let own = |url: &Url| url.scheme() == "tauri" || url.host_str() == Some("tauri.localhost") || url.as_str() == "about:blank";
+    let mut window = WebviewWindowBuilder::new(app, DIALOG, WebviewUrl::App(format!("dialog.html?{query}").into()))
+        .title("Chatforce")
+        .inner_size(size.0, size.1)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .skip_taskbar(true)
+        .decorations(false)
+        .background_color(BACKGROUND)
+        .theme(Some(tauri::Theme::Dark))
+        .on_navigation(own)
+        .parent(&main)?;
+    if let (Ok(at), Ok(around), Ok(scale)) = (main.outer_position(), main.outer_size(), main.scale_factor()) {
+        let (at, around) = (at.to_logical::<f64>(scale), around.to_logical::<f64>(scale));
+        window = window.position(at.x + (around.width - size.0) / 2.0, at.y + (around.height - size.1) / 2.5);
+    }
+    window.build()?;
+    Ok(())
+}
+
 // ---------- menus ----------
+
+fn in_browser(app: &AppHandle, text: &str) -> tauri::Result<MenuItem<tauri::Wry>> {
+    let item = MenuItemBuilder::with_id("browser", text).enabled(false).build(app)?;
+    app.manage(InBrowser(item.clone()));
+    Ok(item)
+}
 
 /// The menu bar on macOS. Edit has to be there, or Cmd+C and Cmd+V do nothing.
 #[cfg(target_os = "macos")]
 fn menu_bar(app: &AppHandle) -> tauri::Result<()> {
-    use tauri::menu::{MenuItemBuilder, SubmenuBuilder};
+    use tauri::menu::SubmenuBuilder;
     let item = |id: &str, text: &str, keys: Option<&str>| {
         let item = MenuItemBuilder::with_id(id, text);
         if let Some(keys) = keys { item.accelerator(keys) } else { item }.build(app)
@@ -348,8 +617,8 @@ fn menu_bar(app: &AppHandle) -> tauri::Result<()> {
                 .about(None)
                 .item(&item("check", "Check for Updates…", None)?)
                 .separator()
-                .item(&item("change", "Change Server…", None)?)
-                .item(&item("browser", "Open in Browser", None)?)
+                .item(&item("change", "Environments…", None)?)
+                .item(&in_browser(app, "Open in Browser")?)
                 .separator()
                 .services()
                 .separator()
@@ -386,8 +655,8 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
         .text("open", "Open Chatforce")
         .separator()
         .text("reload", "Reload")
-        .text("browser", "Open in browser")
-        .text("change", "Change Server…")
+        .item(&in_browser(app, "Open in browser")?)
+        .text("change", "Environments…")
         .text("check", "Check for updates")
         .separator()
         .text("quit", "Quit")
@@ -408,14 +677,17 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
 /// Loads the web app's page again where you are, or goes to the start page when it can't be reached.
 fn reload(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
-        let hq = app.state::<Hq>();
-        if let (Some(w), Some(saved)) = (app.get_webview_window("main"), hq.saved().hq)
-            && w.url().is_ok_and(|page| hq.owns(&page))
-            && hq::find(&saved).await.is_ok()
-        {
-            let _ = w.reload();
-        } else {
-            go_start(&app, false);
+        let there = match app.state::<Environments>().shown() {
+            Some((id, _)) if id == LOCAL => match app.state::<Local>().now() {
+                LocalState::Ready(run) => run.is_ours().await,
+                _ => false,
+            },
+            Some((_, home)) => address::find(&home).await.is_ok(),
+            None => false,
+        };
+        match app.get_webview_window("main") {
+            Some(w) if there => drop(w.reload()),
+            _ => go(&app, START),
         }
     });
 }
@@ -434,18 +706,18 @@ fn on_menu(app: &AppHandle, event: MenuEvent) {
     match event.id().as_ref() {
         "open" => show(app),
         "quit" => app.exit(0),
-        "change" => go_start(app, true),
+        "change" => go(app, LIST),
         "reload" => reload(app.clone()),
         "browser" => {
-            if let Some(hq) = app.state::<Hq>().saved().hq {
-                open_outside(app, &hq);
+            if let Some((_, home)) = app.state::<Environments>().shown() {
+                open_outside(app, &home);
             }
         }
         "check" => {
             show(app);
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
-                match update::fetch(&app, None, |_| {}).await {
+                match update::fetch(&app, |_| {}).await {
                     Ok(Some(version)) => tell(&app, "chatforce:update", json!(version)),
                     Ok(None) => tell(&app, "chatforce:latest", json!(app.package_info().version.to_string())),
                     Err(e) => tell(&app, "chatforce:latest", json!({ "error": e })),
@@ -467,9 +739,9 @@ fn on_window(window: &Window, event: &WindowEvent) {
     }
     let app = window.app_handle();
     match event {
-        // Closing keeps the app around for notifications: in the Dock on macOS, next to the clock on Windows. Many Linux
-        // desktops have no such place, so there closing is quitting.
-        WindowEvent::CloseRequested { api, .. } if cfg!(any(target_os = "macos", windows)) => {
+        // Closing keeps the app around, and with it the agents on this computer: in the Dock on macOS, next to the clock on
+        // Windows and Linux. A Linux desktop without such a place gives no way back to it, so there closing is quitting.
+        WindowEvent::CloseRequested { api, .. } if has_tray() => {
             api.prevent_close();
             if window.is_fullscreen().unwrap_or(false) {
                 let _ = window.set_fullscreen(false);
@@ -488,9 +760,43 @@ fn on_window(window: &Window, event: &WindowEvent) {
     }
 }
 
+/// The app was started once more while it runs. `chatforce --quit` and `chatforce --update` are for scripts: they do what
+/// Quit and the Update button do.
+fn asked(app: &AppHandle, words: &[String]) {
+    if words.iter().any(|w| w == "--quit") {
+        app.exit(0);
+    } else if words.iter().any(|w| w == "--update") {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let went = match update::fetch(&app, |_| {}).await {
+                Ok(_) => update::apply(&app).await,
+                Err(e) => Err(e),
+            };
+            if let Err(e) = went {
+                local::note(&format!("update: {e}"));
+            }
+        });
+    } else {
+        show(app);
+    }
+}
+
+/// Whether the app's icon can be seen while its window is closed. A Linux desktop says so on the session bus.
+fn has_tray() -> bool {
+    #[cfg(target_os = "linux")]
+    return (|| {
+        let bus = zbus::blocking::Connection::session().ok()?;
+        let watcher = zbus::blocking::Proxy::new(&bus, "org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher", "org.kde.StatusNotifierWatcher").ok()?;
+        watcher.get_property::<bool>("IsStatusNotifierHostRegistered").ok()
+    })()
+    .unwrap_or(false);
+    #[cfg(not(target_os = "linux"))]
+    true
+}
+
 pub fn run() {
     // This plugin first, so a second start ends before it does anything.
-    let app = tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)));
+    let app = tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, words, _| asked(app, &words)));
     #[cfg(not(target_os = "macos"))]
     let app = app.plugin(tauri_plugin_notification::init());
     let app = app
@@ -506,8 +812,16 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             boot,
-            connect,
+            environments_page,
+            environment,
+            add_environment,
+            save_environment,
+            remove_environment,
+            stop_local,
             open_link,
+            environments,
+            open_environment,
+            environment_dialog,
             about,
             autostart,
             badge,
@@ -521,10 +835,20 @@ pub fn run() {
         .on_window_event(on_window)
         .setup(|app| {
             let app = app.handle();
-            app.manage(Hq::load(app));
+            if std::env::args().any(|word| word == "--quit") {
+                std::process::exit(0); // there is none to quit
+            }
+            app.manage(Local::default());
+            app.manage(Environments::load(app));
             app.manage(Updates::default());
+            app.manage(Turn::default());
+            app.manage(Notices::default());
             app.manage(Zoom(Mutex::new(1.0)));
             app.manage(Start(Mutex::new(None)));
+            // Before the window: by the time that is there, this has come a long way.
+            if app.state::<Environments>().local_on() && !update::waits(app) {
+                app.state::<Local>().start(app);
+            }
             #[cfg(target_os = "macos")]
             menu_bar(app)?;
             #[cfg(not(target_os = "macos"))]
@@ -533,11 +857,7 @@ pub fn run() {
             }
             let window = open_window(app)?;
             *app.state::<Start>().0.lock().unwrap() = window.url().ok();
-            // A click on a notification opens what it was about.
-            notify::start(app, |app, id| {
-                show(app);
-                tell(app, "chatforce:notice", json!(id));
-            });
+            notify::start(app, on_notice);
             update::keep_looking(app.clone());
             Ok(())
         })
@@ -547,7 +867,14 @@ pub fn run() {
     app.run(|app, event| match event {
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => show(app),
+        // Quitting looks done at once; what runs on this computer still gets the time to stop well.
+        RunEvent::ExitRequested { .. } => {
+            for (_, window) in app.webview_windows() {
+                let _ = window.hide();
+            }
+        }
         RunEvent::Exit => {
+            tauri::async_runtime::block_on(app.state::<Local>().stop(app));
             update::at_quit(app);
             #[cfg(target_os = "linux")]
             appimage::leave();

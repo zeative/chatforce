@@ -1,4 +1,4 @@
-/* The start page looks like the web app's sign-in page (hq/public/app.css), so the two feel like one app. */
+/* The app's own pages look like the web app's (hq/public/app.css), so the two feel like one app. */
 @font-face {
   font-family: "DM Sans";
   font-weight: 100 1000;
@@ -51,10 +51,7 @@ button, input { font: inherit; }
   74% { transform: translateY(-9px) scale(0.98, 1.03); }
   84% { transform: scale(1.03, 0.96); }
 }
-.updating { position: absolute; top: calc(50% + 78px); display: grid; justify-items: center; gap: 10px; color: var(--muted); font-size: 12.5px; animation: rise 0.42s var(--ease) both; }
-progress { -webkit-appearance: none; appearance: none; width: 180px; height: 4px; border: 0; border-radius: 2px; overflow: hidden; background: #1f2023; }
-progress::-webkit-progress-bar { background: #1f2023; }
-progress::-webkit-progress-value { background: var(--accent); transition: width 0.2s linear; }
+.state { position: absolute; top: calc(50% + 78px); color: var(--muted); font-size: 12.5px; animation: rise 0.42s var(--ease) both; }
 
 /* ---------- the cards ---------- */
 .card {
@@ -62,24 +59,64 @@ progress::-webkit-progress-value { background: var(--accent); transition: width 
   background: var(--surface); border: 1px solid var(--tile); border-radius: 10px; box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 18px 40px rgba(0, 0, 0, 0.4); animation: rise 0.42s var(--ease) both;
 }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
-.brand { display: flex; align-items: center; gap: 8px; margin-bottom: 22px; font-size: 15px; font-weight: 700; letter-spacing: -0.01em; color: var(--strong); }
-.brand .mark { width: 26px; height: 26px; fill: var(--accent); }
 .card h1 { margin-bottom: 20px; font-size: 20px; line-height: 26px; font-weight: 700; letter-spacing: -0.01em; color: var(--strong); overflow-wrap: anywhere; }
-.card label { margin-bottom: 8px; font-size: 11px; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; color: var(--muted); }
-.card input {
+.card #why { margin: -8px 0 20px; color: var(--muted); overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+.card #why:empty { display: none; }
+label { margin-bottom: 8px; font-size: 11px; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; color: var(--muted); }
+input {
   height: 40px; padding: 0 12px; border: 1px solid #1d1e21; border-radius: 7px; background: #1f2023; color: var(--text); font-size: 14px; caret-color: var(--accent);
   -webkit-user-select: text; user-select: text; cursor: text; transition: border-color 0.15s, box-shadow 0.15s;
 }
-.card input::placeholder { color: #84868d; }
-.card input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(255, 122, 43, 0.18); }
-.card input[aria-invalid="true"] { border-color: var(--red); }
-.error { min-height: 18px; margin: 6px 0 10px; font-size: 12.5px; color: var(--red-text); }
-.card button { height: 40px; border: 0; border-radius: 7px; background: var(--accent); color: var(--ink); font-weight: 700; transition: background-color 0.15s, transform 0.1s; }
-.card button:hover { background: var(--accent-hover); }
-.card button:active { transform: translateY(1px); }
-.card button:disabled { background: #4a4b51; color: var(--muted); }
-.card .plain { margin-top: 8px; background: none; color: var(--muted); font-weight: 600; }
-.card .plain:hover { background: rgba(255, 255, 255, 0.04); color: var(--text); }
+input::placeholder { color: #84868d; }
+input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(255, 122, 43, 0.18); }
+input[aria-invalid="true"] { border-color: var(--red); }
+input[readonly] { color: var(--muted); }
+input[readonly]:focus { border-color: #1d1e21; box-shadow: none; }
+.error { min-height: 18px; margin: 6px 0 0; font-size: 12.5px; color: var(--red-text); }
+button { height: 40px; padding: 0 16px; border: 0; border-radius: 7px; background: var(--accent); color: var(--ink); font-weight: 700; white-space: nowrap; transition: background-color 0.15s, transform 0.1s; }
+button:hover { background: var(--accent-hover); }
+button:active { transform: translateY(1px); }
+button:disabled { background: #4a4b51; color: var(--muted); }
+button.danger { background: var(--red); color: var(--strong); }
+button.danger:hover { background: #f04a4e; }
+button.small { height: 32px; padding: 0 14px; font-size: 13px; }
+button.grey { background: #3f4046; color: var(--text); }
+button.grey:hover { background: #4a4b51; }
+button.plain { background: none; color: var(--muted); font-weight: 600; }
+button.plain:hover { background: rgba(255, 255, 255, 0.04); color: var(--text); }
+.card > button.plain { margin-top: 8px; }
+
+/* ---------- the list ---------- */
+.card.wide { width: min(560px, calc(100% - 32px)); padding: 24px; }
+.wide header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+.wide h1 { margin: 0; }
+.wide ul { margin: 0; padding: 0; list-style: none; border-radius: 8px; background: #26272b; }
+.wide li { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 60px; padding: 10px 14px 10px 16px; }
+.wide li + li { border-top: 1px solid var(--tile); }
+.wide .name { min-width: 0; }
+.wide .name b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; color: var(--strong); }
+.wide .is { font-size: 12.5px; color: var(--muted); }
+.wide .is.online { color: #57c785; }
+.wide .is.failed { color: var(--red-text); }
+.wide .do { position: relative; display: flex; align-items: center; gap: 6px; }
+.wide .more { height: 32px; padding: 0 10px; background: none; color: var(--muted); font-size: 16px; }
+.wide .more:hover { background: rgba(255, 255, 255, 0.06); color: var(--text); }
+.menu { position: absolute; z-index: 1; top: 36px; left: 0; display: grid; min-width: 140px; padding: 6px; border: 1px solid #3a3b41; border-radius: 8px; background: #1f2023; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45); }
+.menu button { height: 32px; padding: 0 10px; border-radius: 5px; background: none; color: var(--text); text-align: left; font-size: 13px; font-weight: 500; }
+.menu button:hover, .menu button:focus-visible { background: rgba(255, 255, 255, 0.07); outline: none; }
+.menu button.danger { color: var(--red-text); }
+
+/* ---------- the small window ---------- */
+body.dialog { display: block; background: var(--surface); }
+body.dialog::before { display: none; }
+.dialog form { display: flex; flex-direction: column; height: 100%; padding: 24px; border: 1px solid #3a3b41; }
+.dialog h1 { margin-bottom: 18px; font-size: 18px; line-height: 24px; font-weight: 700; color: var(--strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dialog .field { display: flex; flex-direction: column; margin-bottom: 12px; }
+.dialog footer { display: flex; gap: 8px; margin-top: auto; }
+.dialog footer button { height: 36px; }
+.dialog #guide { margin-right: auto; padding: 0; }
+.dialog #guide:hover { background: none; }
+.dialog #guide[hidden] + #cancel { margin-left: auto; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before { animation: none !important; transition: none !important; }

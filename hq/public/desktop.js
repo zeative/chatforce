@@ -137,21 +137,13 @@ async function desktopAutostart(on) {
 }
 function desktopSection() {
   if (DESK) {
-    const a = FRESH.about;
-    return [
-      {
-        title: null,
-        rows: [
-          { kind: "toggle", id: "autostart", label: "Open at login", value: !!a?.autostart, local: true },
-          { kind: "button", id: "hq", label: a?.hq || location.host, button: "Change server", run: () => DESK.changeHq() },
-        ],
-      },
-    ];
+    return [{ title: null, rows: [{ kind: "toggle", id: "autostart", label: "Open at login", value: !!FRESH.about?.autostart, local: true }] }];
   }
   const ua = navigator.userAgent;
   const mine = /Windows/.test(ua) ? "windows" : /Mac OS X/.test(ua) ? "apple" : "linux";
   const rows = [
-    { logo: "apple", label: "macOS", href: `${DESKTOP_FILES}/Chatforce-mac.dmg` },
+    { logo: "apple", label: "macOS", badge: "Apple silicon", href: `${DESKTOP_FILES}/Chatforce-mac.dmg` },
+    { logo: "apple", label: "macOS", badge: "Intel", href: `${DESKTOP_FILES}/Chatforce-mac-intel.dmg` },
     { logo: "windows", label: "Windows", href: `${DESKTOP_FILES}/Chatforce-windows.exe` },
     { logo: "linux", label: "Linux", badge: "AppImage", href: `${DESKTOP_FILES}/Chatforce-linux.AppImage` },
     { logo: "linux", label: "Linux", badge: "deb", href: `${DESKTOP_FILES}/Chatforce-linux.deb` },

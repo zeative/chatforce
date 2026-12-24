@@ -1,105 +1,17 @@
-//! Where your server is: what people type turned into an address that answers, and what its page may ask of the app.
+//! What people type turned into an address where Chatforce answers.
 
 use std::{
-    collections::HashSet,
-    fs,
     net::{Ipv4Addr, Ipv6Addr},
-    path::PathBuf,
-    sync::Mutex,
     time::Duration,
 };
 
-use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, ipc::CapabilityBuilder, utils::url::UrlPattern};
+use serde::Deserialize;
 use url::{Host, Url};
 
-/// Kept between starts, in the app's config folder.
-#[derive(Default, Clone, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Saved {
-    pub hq: Option<Url>,
-    /// The update that was last installed while starting. The same one is not tried twice in a row: if it didn't take,
-    /// the app would restart forever.
-    pub tried: Option<String>,
-}
-
-#[derive(Default)]
-pub struct Hq {
-    saved: Mutex<Saved>,
-    granted: Mutex<HashSet<String>>,
-}
-
-fn file(app: &AppHandle) -> Option<PathBuf> {
-    Some(app.path().app_config_dir().ok()?.join("hq.json"))
-}
-
-impl Hq {
-    pub fn load(app: &AppHandle) -> Self {
-        let saved = file(app)
-            .and_then(|f| fs::read(f).ok())
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
-        Self { saved: Mutex::new(saved), granted: Mutex::default() }
-    }
-
-    pub fn saved(&self) -> Saved {
-        self.saved.lock().unwrap().clone()
-    }
-
-    pub fn save(&self, app: &AppHandle, change: impl FnOnce(&mut Saved)) {
-        let mut saved = self.saved.lock().unwrap();
-        change(&mut saved);
-        if let (Some(f), Ok(text)) = (file(app), serde_json::to_vec_pretty(&*saved)) {
-            let _ = f.parent().map(fs::create_dir_all);
-            let _ = fs::write(f, text);
-        }
-    }
-
-    /// Whether a page belongs to the server the app is connected to.
-    pub fn owns(&self, page: &Url) -> bool {
-        self.saved.lock().unwrap().hq.as_ref().is_some_and(|hq| hq.origin() == page.origin())
-    }
-
-    /// Lets the pages of this one address use what `ui/shell.js` offers, and nothing else of the app.
-    pub fn grant(&self, app: &AppHandle, hq: &Url) {
-        let origin = hq.origin().ascii_serialization();
-        // add_capability panics on a pattern it can't read. Such a server opens as in a browser, without the app's
-        // extras.
-        if only(hq).parse::<UrlPattern>().is_err() || !self.granted.lock().unwrap().insert(origin.clone()) {
-            return;
-        }
-        let mut capability = CapabilityBuilder::new(format!("hq-{}", origin.replace(|c: char| !c.is_ascii_alphanumeric(), "-")))
-            .local(false)
-            .remote(only(hq))
-            .window("main");
-        for permission in [
-            "allow-about",
-            "allow-autostart",
-            "allow-badge",
-            "allow-change-hq",
-            "allow-check-update",
-            "allow-install-update",
-            "allow-allow-notifications",
-            "allow-show-notification",
-            "core:webview:allow-set-webview-zoom",
-            "core:window:allow-start-dragging",
-            "core:window:allow-internal-toggle-maximize",
-            "core:window:allow-minimize",
-            "core:window:allow-toggle-maximize",
-            "core:window:allow-close",
-        ] {
-            capability = capability.permission(permission);
-        }
-        if let Err(e) = app.add_capability(capability) {
-            eprintln!("The server's page can't use the app: {e}");
-        }
-    }
-}
-
-/// The pattern that matches the pages of this server and no others. In a pattern a colon starts a name, so those of an
+/// The pattern that matches the pages of this address and no others. In a pattern a colon starts a name, so those of an
 /// IPv6 address are escaped; the ones after the scheme and before the port are read as they are.
-fn only(hq: &Url) -> String {
-    let origin = hq.origin().ascii_serialization();
+pub fn only(home: &Url) -> String {
+    let origin = home.origin().ascii_serialization();
     match (origin.find('['), origin.find(']')) {
         (Some(from), Some(to)) => format!("{}{}{}", &origin[..from], origin[from..to].replace(':', "\\:"), &origin[to..]),
         _ => origin,
@@ -135,7 +47,7 @@ fn allowed(url: &Url) -> bool {
     }
 }
 
-const BAD: &str = "That doesn't look like a server address.";
+const BAD: &str = "That doesn't look like an address.";
 
 /// The addresses worth trying, best first. Spaces, a missing https://, capitals, a trailing slash and a whole page
 /// address ("https://chat.example.com/#/commands") are all fine.
@@ -173,28 +85,29 @@ pub fn label(url: &Url) -> String {
     url.port().map_or_else(|| host.to_string(), |port| format!("{host}:{port}"))
 }
 
-/// What /api/meta says; only used to tell a Chatforce server from any other.
-#[derive(Deserialize)]
-struct Meta {
-    #[allow(dead_code)]
-    brand: String,
-    #[allow(dead_code)]
-    company: String,
+/// What /api/meta says about a place where Chatforce runs. Without a brand and a company it is something else; servers from
+/// before the desktop app could run Chatforce itself say no more than those two.
+#[derive(Deserialize, Clone, Debug)]
+pub struct Meta {
+    pub brand: String,
+    pub company: String,
+    /// Random, and the same whatever address it is reached at.
+    pub id: Option<String>,
 }
 
 #[allow(deprecated)] // the updater brings this provider along; a second one would only make the app bigger
-fn client() -> Result<reqwest::Client, reqwest::Error> {
+pub fn client() -> reqwest::ClientBuilder {
     if rustls::crypto::CryptoProvider::get_default().is_none() {
         let _ = rustls::crypto::ring::default_provider().install_default();
     }
-    reqwest::Client::builder().timeout(Duration::from_secs(8)).build()
+    reqwest::Client::builder().timeout(Duration::from_secs(8))
 }
 
-/// Asks an address whether it is a Chatforce server. The answer is where it really lives, after any redirect.
-pub async fn find(hq: &Url) -> Result<Url, String> {
-    let away = || format!("Can't reach {}.", label(hq));
-    let meta = hq.join("/api/meta").map_err(|_| BAD.to_string())?;
-    let reply = client().map_err(|e| e.to_string())?.get(meta).send().await.map_err(|_| away())?;
+/// Asks an address whether Chatforce is there. The answer is where it really lives, after any redirect.
+pub async fn find(at: &Url) -> Result<(Url, Meta), String> {
+    let away = || format!("Can't reach {}.", label(at));
+    let meta = at.join("/api/meta").map_err(|_| BAD.to_string())?;
+    let reply = client().build().map_err(|e| e.to_string())?.get(meta).send().await.map_err(|_| away())?;
     let home = Url::parse(&reply.url().origin().ascii_serialization()).map_err(|_| away())?;
     if !allowed(&home) {
         return Err(format!("{} has to be opened with https.", label(&home)));
@@ -202,13 +115,14 @@ pub async fn find(hq: &Url) -> Result<Url, String> {
     if reply.status().is_server_error() {
         return Err(away());
     }
-    reply.json::<Meta>().await.map_err(|_| format!("There's no Chatforce server at {}.", label(hq)))?;
-    Ok(home)
+    let meta = reply.json().await.map_err(|_| format!("There's no Chatforce at {}.", label(at)))?;
+    Ok((home, meta))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tauri::utils::url::UrlPattern;
 
     fn tries(typed: &str) -> Vec<String> {
         candidates(typed).unwrap().iter().map(|u| u.origin().ascii_serialization()).collect()
@@ -247,7 +161,7 @@ mod tests {
 
     /// add_capability panics on an address it can't read, so every address that can be typed has to be one it can.
     #[test]
-    fn only_hq_itself_is_let_in() {
+    fn only_the_place_itself_is_let_in() {
         for typed in ["chat.example.com", "localhost:3000", "192.168.1.20:3000", "nas", "[fd00::1]:3000", "https://bücher.example", "https://a_b.example.com:8443"] {
             for hq in candidates(typed).unwrap() {
                 let pattern: UrlPattern = only(&hq).parse().unwrap_or_else(|e| panic!("{hq}: {e}"));
