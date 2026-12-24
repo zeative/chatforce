@@ -15,12 +15,12 @@
 //   bun tools/settings.mjs snapshot      print the snapshot
 //   bun tools/settings.mjs manager       for bin/run-manager.sh: prepare the Manager's session and print its environment
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, unlinkSync, rmSync, lstatSync, statSync, statfsSync, truncateSync, chmodSync } from "node:fs";
-import { loadavg, cpus, uptime } from "node:os";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, unlinkSync, rmSync, lstatSync, statSync, truncateSync, chmodSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
-import { HOME, TOOLS, WORKSPACE, AGENTS, PROJECTS, OUTBOX, RUNTIME, GITHUB, PATHS, CLAUDE, DISCORD_ENV, WORKSPACE_ENV, config, team, discord, manager, readJson, writeJson, die, usage } from "./lib.mjs";
+import { HOME, ROOT, LOCAL, TOOLS, WORKSPACE, AGENTS, OUTBOX, RUNTIME, GITHUB, claude, engineState, DISCORD_ENV, DISCORD_ACCESS as ACCESS, WORKSPACE_ENV, config, team, discord, manager, readJson, writeJson, die, usage } from "./lib.mjs";
 import { Refused, writeAtomic, SECRET_NAME } from "./manage.mjs";
+import { BUN, baseEnv, host } from "./os.mjs";
 
 const INBOX = join(OUTBOX, "settings");
 const SNAP = join(AGENTS, "_settings.json");
@@ -29,7 +29,6 @@ const ADDED = join(AGENTS, "_discord.json"); // { guild, owner }: the account ad
 const MANAGER_TOOLS = join(AGENTS, "_manager-tools.json"); // read by bin/run-manager.sh
 const STOP = join(AGENTS, "STOP");
 const SERVICES = join(AGENTS, ".services");
-const ACCESS = join(HOME, ".claude", "channels", "discord", "access.json");
 const LAYOUT_WAIT_MS = Number(process.env.CF_LAYOUT_WAIT_MS) || 30_000;
 const DISCORD_API = process.env.CF_DISCORD_API || "https://discord.com/api/v10";
 const GITHUB_API = process.env.CF_GITHUB_API || "https://api.github.com";
@@ -57,12 +56,12 @@ const log = (s) => console.log(`[${now()}] ${mgr.redact(s)}`);
 const no = (message) => {
   throw new Refused(message);
 };
-const ENV = { HOME, PATH: PATHS, LANG: "C.UTF-8", TERM: "xterm", ...Object.fromEntries(["CF_DISCORD_API", "CF_WORKSPACE"].filter((k) => process.env[k]).map((k) => [k, process.env[k]])) };
+const ENV = { ...baseEnv(), TERM: "xterm", ...Object.fromEntries(["CF_DISCORD_API", "CF_WORKSPACE", "CF_HOME", "CF_LOCAL", "GIT_CONFIG_GLOBAL", "GH_CONFIG_DIR"].filter((k) => process.env[k]).map((k) => [k, process.env[k]])) };
 // Child processes get a clean environment and never a secret on their command line. Not spawnSync: some take a while,
 // and the snapshot has to keep coming.
 function run(cmd, args, { env = {}, input = "", timeout = 60_000 } = {}) {
   return new Promise((resolve) => {
-    const child = spawn(cmd, args, { cwd: WORKSPACE, env: { ...ENV, ...env }, stdio: ["pipe", "pipe", "pipe"], timeout });
+    const child = spawn(cmd, args, { cwd: WORKSPACE, env: { ...ENV, ...env }, stdio: ["pipe", "pipe", "pipe"], timeout, windowsHide: true });
     let out = "";
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (out += d));
@@ -72,7 +71,15 @@ function run(cmd, args, { env = {}, input = "", timeout = 60_000 } = {}) {
     child.stdin.end(input);
   });
 }
-const services = (...args) => run(join(WORKSPACE, "bin", "services.sh"), args, { timeout: 15_000 });
+// In the container the services are tmux sessions. On someone's own computer local.mjs runs them, and does what the file
+// it finds here says.
+async function services(action, name) {
+  if (!LOCAL) return run(join(WORKSPACE, "bin", "services.sh"), name ? [action, name] : [action], { timeout: 15_000 });
+  if (!name) return { ok: true, out: "" };
+  mkdirSync(SERVICES, { recursive: true });
+  writeFileSync(join(SERVICES, `${name}.do`), action);
+  return { ok: true, out: "" };
+}
 
 // ---------- Discord ----------
 const PERMISSIONS = "805416016"; // channels, roles and webhooks; view, send, history, messages, files, reactions
@@ -148,6 +155,13 @@ async function discordState() {
 }
 
 // ---------- operations ----------
+// { "<question id>": "text" or ["text", …] }
+function checkAnswers(a) {
+  const text = (v) => typeof v === "string" && v.length <= 4000;
+  if (!a || typeof a !== "object" || !Object.keys(a).length || Object.keys(a).length > 20) no("There's no answer in that.");
+  for (const v of Object.values(a)) if (!(text(v) || (Array.isArray(v) && v.length <= 50 && v.every(text)))) no("There's no answer in that.");
+  return a;
+}
 const known = (name) => (name in ABOUT && serviceList().some((s) => s.name === name) ? name : no("There's no such service."));
 const OPS = {
   ...mgr.ops,
@@ -190,8 +204,17 @@ const OPS = {
     if (!(await services("start", name)).ok) no(`Couldn't start ${name}.`);
     return `Started ${name}.`;
   },
+  // What an agent waits for: a yes or no, or answers to its questions. agent.mjs passes it on.
+  "run.answer": ({ id, ok, always, text, answers }) => {
+    const ask = readJson(join(AGENTS, "_asks.json"), []).find((a) => a.id === id);
+    if (!ask) no("That was answered already, or the run is over.");
+    const more = ask.kind === "question" ? { answers: checkAnswers(answers) } : typeof ok === "boolean" ? { ok, ...(ok && always === true ? { always: true } : {}), ...(text ? { text: String(text).slice(0, 2000) } : {}) } : no("Say yes or no.");
+    mkdirSync(join(AGENTS, "_answers"), { recursive: true });
+    writeJson(join(AGENTS, "_answers", `${Date.now()}.json`), { id, ...more });
+    return ask.kind === "question" ? "Answered." : ok ? "Allowed." : "Declined.";
+  },
   "manager.restart": async () => {
-    if (!discord()) no("The Manager's session only runs with Discord connected.");
+    if (LOCAL || !discord()) no("The Manager's session only runs with Discord connected.");
     if (!(await run(join(WORKSPACE, "bin", "restart-manager.sh"), ["1"])).ok) no("Couldn't restart the Manager.");
     return "The Manager is restarting.";
   },
@@ -212,7 +235,7 @@ const OPS = {
     link = { key: null, at: 0, state: null };
     // Adds the channels Chatforce uses, and never touches one that is there. Discord makes a new server wait between two
     // channels, while the web app gives up on an answer after two minutes: past half a minute the rest goes on by itself.
-    const layout = run("bun", [join(TOOLS, "discord.mjs"), "apply", join(WORKSPACE, "layouts", "server.json")], { timeout: 600_000 });
+    const layout = run(BUN, [join(TOOLS, "discord.mjs"), "apply", join(WORKSPACE, "layouts", "server.json")], { timeout: 600_000 });
     const why = (r) => mgr.redact(r.out.split("\n").at(-1)).replace(/^FAILED: /, "").slice(0, 200);
     let timer;
     const done = await Promise.race([layout, new Promise((ok) => (timer = setTimeout(ok, LAYOUT_WAIT_MS)))]);
@@ -266,44 +289,17 @@ const OPS = {
 };
 
 // ---------- the snapshot ----------
-function tmuxSessions() {
-  const r = spawnSync("tmux", ["list-sessions", "-F", "#{session_name}"], { env: { ...process.env, ...ENV }, encoding: "utf8" });
-  return new Set(r.status === 0 ? r.stdout.trim().split("\n") : []);
-}
 function serviceList() {
-  const up = tmuxSessions();
+  const tmux = LOCAL ? null : spawnSync("tmux", ["list-sessions", "-F", "#{session_name}"], { env: { ...process.env, ...ENV }, encoding: "utf8" });
+  const up = tmux && new Set(tmux.status === 0 ? tmux.stdout.trim().split("\n") : []);
   return Object.keys(ABOUT)
     .filter((name) => name !== "access" || discord())
     .map((name) => {
       const s = readJson(join(SERVICES, `${name}.json`), {});
-      const status = !up.has(`svc-${name}`) ? "stopped" : s.fails >= 3 ? "errored" : s.up === false || !s.since ? "launching" : "online";
+      const there = up ? up.has(`svc-${name}`) : s.on === true;
+      const status = !there ? "stopped" : s.fails >= 3 ? "errored" : s.up === false || !s.since ? "launching" : "online";
       return { name, status, about: ABOUT[name], restarts: s.restarts ?? 0, since: s.since && status === "online" ? new Date(s.since * 1000).toISOString() : null };
     });
-}
-function host() {
-  const read = (f) => {
-    try {
-      return readFileSync(f, "utf8").trim();
-    } catch {
-      return "";
-    }
-  };
-  const mem = Object.fromEntries(read("/proc/meminfo").split("\n").map((l) => l.split(/:\s+/)).map(([k, v]) => [k, parseInt(v) * 1024]));
-  const max = read("/sys/fs/cgroup/memory.max");
-  // Files the system caches count as used, but are given back when something needs the room.
-  const cache = Number(read("/sys/fs/cgroup/memory.stat").match(/^inactive_file (\d+)/m)?.[1] ?? 0);
-  const cur = Number(read("/sys/fs/cgroup/memory.current")) - cache;
-  let disk = { total: 0, used: 0 };
-  try {
-    const s = statfsSync(HOME);
-    disk = { total: s.blocks * s.bsize, used: (s.blocks - s.bfree) * s.bsize };
-  } catch {}
-  return {
-    memUsed: cur > 0 ? cur : (mem.MemTotal || 0) - (mem.MemAvailable || 0),
-    memLimit: /^\d+$/.test(max) ? Math.min(Number(max), mem.MemTotal || Infinity) : mem.MemTotal || 0,
-    diskUsed: disk.used, diskTotal: disk.total,
-    load: loadavg().map((x) => Math.round(x * 100) / 100), cpus: cpus().length, uptime: Math.round(uptime()),
-  };
 }
 // Slow to find out and rarely different: asked for in the background, every ten minutes.
 const GITHUB_TOKEN = "GITHUB_PERSONAL_ACCESS_TOKEN";
@@ -317,8 +313,8 @@ async function refreshSlow() {
     return r.ok ? (r.out.match(/\d+\.\d+[\w.-]*/)?.[0] ?? r.out.split("\n")[0].slice(0, 60)) : null;
   };
   const token = existsSync(GITHUB) ? mgr.secrets().GITHUB_PERSONAL_ACCESS_TOKEN : null;
-  const [claude, gh, node, status] = await Promise.all([version(CLAUDE), version("gh"), version("node"), run("gh", ["auth", "status", "--hostname", "github.com"], { env: token ? { GH_TOKEN: token } : {}, timeout: 20_000 })]);
-  slowCache.versions = { claude, bun: Bun.version, gh, ...(node ? { node } : {}) };
+  const [code, gh, node, status] = await Promise.all([version(claude()), version("gh"), version("node"), run("gh", ["auth", "status", "--hostname", "github.com"], { env: token ? { GH_TOKEN: token } : {}, timeout: 20_000 })]);
+  slowCache.versions = { claude: code, bun: Bun.version, gh, ...(node ? { node } : {}) };
   if (slowCache.at !== mine) return; // GitHub was connected or disconnected in the meantime: the next round has the answer
   slowCache.github = {
     ok: status.ok,
@@ -341,7 +337,10 @@ async function snapshot() {
     ops: Object.keys(OPS),
     services: serviceList(),
     noStop: NO_STOP,
-    host: host(),
+    host: host(ROOT),
+    local: LOCAL,
+    engine: { state: engineState().state ?? "starting", progress: engineState().progress ?? null, error: engineState().error ? mgr.redact(engineState().error) : null },
+    agents: (engineState().agents ?? []).map(({ id, name, state, version, models }) => ({ id, name, logo: id, state, version, models: id === "claude" ? [] : models })),
     versions: slowCache.versions,
     github: slowCache.github,
     discord: await discordState(),
@@ -460,7 +459,7 @@ async function settled() {
 // tools like any other. Runs once.
 function upgrade() {
   const mark = join(AGENTS, ".tools-upgraded");
-  if (existsSync(mark)) return;
+  if (LOCAL || existsSync(mark)) return; // on someone's own computer there is no such installation, and gh is theirs
   const file = join(WORKSPACE, ".mcp.json");
   const has = readJson(file, {}).mcpServers ?? {};
   const s = mgr.secrets();
@@ -544,6 +543,7 @@ async function main(cmd) {
     await refreshSlow();
     return void (await snapshot());
   }
+  if (LOCAL) process.stdin.on("end", () => process.exit(0)).on("error", () => process.exit(0)).resume(); // it ends with local.mjs
   log("settings service running");
   let last = 0;
   let trimmed = 0;
@@ -560,7 +560,8 @@ async function main(cmd) {
       if (restartSelf && !changed) {
         await settled();
         await snapshot();
-        spawn(join(WORKSPACE, "bin", "services.sh"), ["restart", "settings"], { env: { ...process.env, ...ENV }, detached: true, stdio: "ignore" }).unref();
+        if (LOCAL) await services("restart", "settings");
+        else spawn(join(WORKSPACE, "bin", "services.sh"), ["restart", "settings"], { env: { ...process.env, ...ENV }, detached: true, stdio: "ignore" }).unref();
         restartSelf = false;
       }
     } catch (e) {

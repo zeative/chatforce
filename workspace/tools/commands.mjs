@@ -15,12 +15,11 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, unlink
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { HOME, AGENTS, OUTBOX, COMMAND_FILES as FILES, COMMAND_INBOX, config, team, nameOf, readJson, writeJson, discord, takeUploads, filesNote, kindOf, sizeText, MAX_ATTACHMENT } from "./lib.mjs";
+import { AGENTS, OUTBOX, COMMAND_FILES as FILES, COMMAND_INBOX, DISCORD_ACCESS as ACCESS, LOCAL, config, team, nameOf, readJson, writeJson, discord, takeUploads, filesNote, kindOf, sizeText, MAX_ATTACHMENT } from "./lib.mjs";
 
 const STORE = join(AGENTS, "_commands.json");
 const STATE = join(AGENTS, "_commands-state.json"); // Discord: what was sent from the web app, and which files were downloaded
 const MANAGER_STATE = join(AGENTS, "manager.state"); // written by bin/run-manager.sh: waiting | running | restarting
-const ACCESS = join(HOME, ".claude", "channels", "discord", "access.json"); // the plugin's list of paired accounts
 const API = process.env.CF_DISCORD_API || "https://discord.com/api/v10";
 const KEEP = 300; // messages in the file
 const WEBHOOK_NAME = "Chatforce"; // the same one tools/discord.mjs uses
@@ -82,7 +81,7 @@ export const history = (n = 10) =>
 // The Manager's own session: "up" while Claude Code runs in tmux, "starting" while it is about to (it catches up on what
 // it missed by itself), "none" when there is no session to wait for.
 function session() {
-  if (!discord()) return "none";
+  if (!discord() || LOCAL) return "none";
   const st = (() => {
     try {
       return readFileSync(MANAGER_STATE, "utf8").trim();

@@ -1,5 +1,5 @@
-// The services themselves, run as they are in the container but in a throwaway home, with a stand-in for Claude Code
-// that writes down how it was called. No network, no real provider.
+// The services themselves, run as they are in the container but in a throwaway home, with stand-ins for the engine
+// (engine.mjs) and for Claude Code that write down how they were called. No network, no real provider.
 import { test, expect, beforeEach, afterEach, describe, setDefaultTimeout } from "bun:test";
 import { writeFileSync, mkdirSync, existsSync, readdirSync, symlinkSync, statSync, renameSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -32,7 +32,7 @@ beforeEach(() => {
   mkdirSync(join(h.home, ".local/bin"), { recursive: true });
   writeFileSync(join(h.home, ".local/bin/claude"), CLAUDE, { mode: 0o755 });
   mkdirSync(join(h.home, "hq-outbox/att"), { recursive: true });
-  env = { HOME: h.home, CF_WORKSPACE: join(h.home, "workspace"), PATH: `${h.home}/.local/bin:${process.env.PATH}`, CF_MERGE_MS: "50" };
+  env = { HOME: h.home, CF_ENGINE: join(import.meta.dir, "engine.mjs"), CF_WORKSPACE: join(h.home, "workspace"), PATH: `${h.home}/.local/bin:${process.env.PATH}`, CF_MERGE_MS: "50" };
 });
 afterEach(async () => {
   for (const p of procs) p.kill("SIGKILL");
@@ -355,14 +355,18 @@ describe("agents", () => {
     order("designer", "Draw a logo", { project: "site" });
     start("agent.mjs", ["daemon"], { ANTHROPIC_AUTH_TOKEN: "stray", CLAUDE_CODE_OAUTH_TOKEN: "stray" });
     const c = await until("a run", () => calls()[0]);
-    expect(c.args[c.args.indexOf("--model") + 1]).toBe("m-2");
-    expect(c.args[c.args.indexOf("--permission-mode") + 1]).toBe("bypassPermissions");
-    expect(Object.keys(JSON.parse(c.args[c.args.indexOf("--mcp-config") + 1]).mcpServers)).toEqual(["mine"]);
-    expect(c.env).toMatchObject({ ANTHROPIC_BASE_URL: "https://second.example", ANTHROPIC_API_KEY: "second-key-1234", MCP_MINE_KEY: "mine-key-1234", CF_AGENT: "designer", CF_PROJECT: "site" });
-    const all = JSON.stringify(c.env);
+    expect(c).toMatchObject({ instance: "designer--second", driver: "claudeAgent", model: "m-2", mode: "full-access", tools: ["mine"], cwd: join(h.home, "projects/site") });
+    expect(c.env).toMatchObject({ ANTHROPIC_BASE_URL: "https://second.example", ANTHROPIC_API_KEY: "second-key-1234", CF_AGENT: "designer" });
+    const all = JSON.stringify([c.env, c.config]);
     for (const v of ["stray", "or-secret-value-123", "theirs-key-1234", "sk-ant-api03-claude-key"]) expect(all).not.toContain(v);
-    expect(JSON.stringify(c.args)).not.toContain("key-1234");
     expect(c.input).toContain("Draw a logo");
+    // Its role is a file, and the keys of the tools go to the engine marked as secret.
+    expect(c.config.launchArgs).toContain(`--append-system-prompt-file "${join(h.home, "agents/designer/.role.md")}"`);
+    expect(h.read("agents/designer/.role.md")).toContain("# You are Designer 🎨 at Kite Labs");
+    const s = h.json("engine-settings.json");
+    expect(s.mcpServers.mine.transport.headers).toEqual([{ name: "X-Key", value: "mine-key-1234", sensitive: true }]);
+    expect(Object.keys(s.mcpServers)).toEqual(["mine", "theirs"]);
+    expect(s.providerInstances["designer--second"].environment.find((v) => v.name === "ANTHROPIC_API_KEY").sensitive).toBe(true);
   });
   test("nothing a run prints puts a key in its log, its result or the chat", async () => {
     h.put("signed-in", "1");
@@ -371,7 +375,7 @@ describe("agents", () => {
     await m.ops["secret.set"]({ name: "PASSPHRASE", value: "correct horse battery" });
     await m.ops["secret.set"]({ name: "ACCOUNT", value: ACCOUNT });
     h.put("answer", `It is correct horse battery and ${ACCOUNT} now.`); // the stand-in says it word by word
-    writeFileSync(join(h.home, ".local/bin/claude"), CLAUDE.replace("const out =", "if (!sys) await Bun.sleep(1500); // a run takes a moment\nconst out =").replace('out({ type: "result", subtype', 'console.error("oops correct horse battery"); out({ type: "user", message: { content: [{ type: "tool_result", content: say }] } });\nout({ type: "result", subtype'), { mode: 0o755 });
+    h.put("answer-after", "1500"); // a run takes a moment
     start("webchat.mjs", ["loop"]);
     start("agent.mjs", ["daemon"]);
     writeFileSync(join(h.home, "hq-outbox/att/11111111-2222-4333-8444-555555555555.txt"), "x");
@@ -381,11 +385,11 @@ describe("agents", () => {
     const run1 = chat().slice(chat().findIndex((l) => l.stream?.startsWith("r")));
     expect(run1.find((l) => l.stream && l.text).text).toBe("It is [secret] and [secret] now.");
     expect(run1.filter((l) => l.delta).map((l) => l.delta).join("")).toBe("It is [secret] and [secret] now.");
-    expect(run1.some((l) => l.text === "◀ It is [secret] and [secret] now.")).toBe(true);
+    expect(chat().some((l) => l.text === "◀ It is [secret] and [secret] now.")).toBe(true);
     const files = ["live", "logs"].flatMap((d) => readdirSync(join(h.home, "agents/qa", d)).map((f) => h.read(`agents/qa/${d}/${f}`)));
     expect(files).toHaveLength(2);
     expect(files.join()).not.toMatch(/correct horse battery|MIIEvQ/);
-    expect(JSON.parse(files[1])).toMatchObject({ res: { result: "It is [secret] and [secret] now." }, stderr: "oops [secret]\n" });
+    expect(JSON.parse(files[1])).toMatchObject({ res: { ok: true, text: "It is [secret] and [secret] now." } });
   }, 45_000);
   test("odd data on a board or in the queue doesn't stop the rest", async () => {
     h.put("signed-in", "1");
@@ -403,7 +407,7 @@ describe("agents", () => {
     order("designer", "Still here?", { project: "../../elsewhere" });
     const d = start("agent.mjs", ["daemon"]);
     const c = await until("the runs of all three", () => new Set(calls().map((x) => x.env.CF_AGENT)).size === 3 && calls());
-    expect([...new Set(c.map((x) => `${x.env.CF_AGENT}@${x.env.CF_PROJECT}`))].sort()).toEqual(["ceo@site", "designer@", "qa@odd"]);
+    expect([...new Set(c.map((x) => `${x.env.CF_AGENT}@${x.cwd.replace(h.home, "")}`))].sort()).toEqual(["ceo@/projects/site", "designer@/agents/designer", "qa@/projects/odd"]);
     expect(c.find((x) => x.env.CF_AGENT === "qa").input).toContain("#1 No deps");
     expect(h.json("projects/odd/project.json").slug).toBe("odd");
     expect((await run("board.mjs", ["show", "odd"])).out).toContain("No deps");
@@ -447,16 +451,15 @@ describe("agents", () => {
     await m.ops["provider.save"](PROVIDER);
     await m.ops["model.member"]({ key: "designer", model: "openrouter/z-ai/glm-5" });
     start("agent.mjs", ["daemon"]);
-    const session = (c) => [c.args[c.args.indexOf("--model") + 1], c.args.includes("--resume") ? "resume" : "new", c.args[c.args.findIndex((a) => a === "--resume" || a === "--session-id") + 1]];
     for (const [i, kind] of ["owner", "agent", "owner", "agent"].entries()) {
       order("designer", `message ${i}`, { kind, project: "site" });
       await until(`run ${i}`, () => calls().length === i + 1 && !Object.keys(h.json("agents/_running.json")).length);
     }
-    const [a, b, c, d] = calls().map(session);
-    expect([a[0], b[0], c[0], d[0]]).toEqual(["z-ai/glm-5", "sonnet", "z-ai/glm-5", "sonnet"]);
-    expect([a[1], b[1], c[1], d[1]]).toEqual(["new", "new", "resume", "resume"]);
-    expect([c[2], d[2]]).toEqual([a[2], b[2]]);
-    expect(h.json("agents/_state.json").sessions).toEqual({ "designer@site|openrouter": a[2], "designer@site": b[2] });
+    const [a, b, c, d] = calls();
+    expect([a, b, c, d].map((x) => x.model)).toEqual(["z-ai/glm-5", "sonnet", "z-ai/glm-5", "sonnet"]);
+    expect(a.thread).not.toBe(b.thread);
+    expect([c.thread, d.thread]).toEqual([a.thread, b.thread]);
+    expect(h.json("agents/_state.json").sessions).toEqual({ "designer@site|openrouter": a.thread, "designer@site": b.thread });
     expect(calls()[1].input).toContain("that conversation isn't here");
     await run("agent.mjs", ["reset", "designer"]);
     expect(h.json("agents/_state.json").sessions).toEqual({});
@@ -479,7 +482,7 @@ describe("agents", () => {
   }, 20_000);
   test("stopping the daemon in the middle of a run puts its work back", async () => {
     h.put("signed-in", "1");
-    writeFileSync(join(h.home, ".local/bin/claude"), CLAUDE.replace("out({ type: \"stream_event\", event: { type: \"content_block_start\"", "await Bun.sleep(60000); out({ type: \"stream_event\", event: { type: \"content_block_start\""), { mode: 0o755 });
+    h.put("answer-after", "60000");
     order("ceo", "Long work");
     const d = start("agent.mjs", ["daemon"]);
     await until("a run", () => calls().length === 1 && Object.keys(h.json("agents/_running.json")).length === 1);
@@ -487,6 +490,88 @@ describe("agents", () => {
     await d.exited;
     expect(queued().map((j) => j.content)).toEqual(["Long work"]);
     expect(h.json("agents/_running.json")).toEqual({});
+  });
+  test("a daemon that is killed loses no message", async () => {
+    h.put("signed-in", "1");
+    h.put("answer-after", "60000");
+    order("ceo", "Long work");
+    const d = start("agent.mjs", ["daemon"]);
+    await until("a run", () => calls().length === 1 && h.json("agents/_inflight.json").length === 1);
+    d.kill("SIGKILL");
+    await d.exited;
+    expect(queued()).toEqual([]);
+    h.put("answer-after", "0");
+    start("agent.mjs", ["daemon"]);
+    const again = await until("the same work again", () => calls()[1]);
+    expect(again.input).toContain("Long work");
+    await until("the end", () => !h.json("agents/_inflight.json").length);
+  });
+  test("a message for someone at work reaches them there, a notice waits", async () => {
+    h.put("signed-in", "1");
+    h.put("answer-after", "2500");
+    h.put("workspace/config.json", { ...h.json("workspace/config.json"), limits: { routineMergeSeconds: 0.05 } });
+    order("designer", "Draw a logo", { project: "site" });
+    start("agent.mjs", ["daemon"]);
+    await until("a run", () => calls().length === 1 && h.json("agents/_running.json")["designer@site"]?.thread);
+    order("designer", "Automatic notice", { project: "site", kind: "system" });
+    order("designer", "In orange, please", { project: "site" });
+    const c = await until("the message in the run", () => calls()[1]);
+    expect(c).toMatchObject({ steer: true, thread: calls()[0].thread });
+    expect(c.input).toContain("In orange, please");
+    expect(c.input).not.toContain("Automatic notice");
+    expect(h.json("agents/_running.json")["designer@site"].said.at).toBeGreaterThan(0);
+    const next = await until("the notice, afterwards", () => calls()[2]);
+    expect(next).toMatchObject({ thread: calls()[0].thread });
+    expect(next.input).toContain("Automatic notice");
+    expect(next.input).not.toContain("In orange");
+  });
+  test("a team without Claude works on another agent of this computer", async () => {
+    h.put("agents.json", { codex: { installed: true, status: "ready", models: [{ slug: "gpt-x", name: "GPT X" }] }, opencode: { installed: true, status: "error", auth: "unauthenticated" } });
+    order("ceo", "Plan it", { project: "site" });
+    start("agent.mjs", ["daemon"]);
+    const c = await until("a run", () => calls()[0]);
+    expect(c).toMatchObject({ instance: "ceo--codex", driver: "codex", model: "gpt-x", mode: "auto" });
+    expect(c.input).toStartWith("# You are CEO 👔 at Kite Labs"); // it has no other place for the role
+    await until("the end", () => !Object.keys(h.json("agents/_running.json")).length);
+    order("ceo", "And now?", { project: "site" });
+    const d = await until("the next run", () => calls()[1]);
+    expect(d.thread).toBe(c.thread);
+    expect(d.input).not.toContain("# You are CEO");
+    await run("settings.mjs", ["once"]);
+    expect(snap().agents.filter((a) => a.state !== "missing")).toMatchObject([{ id: "codex", state: "ready", models: [{ id: "gpt-x", label: "GPT X" }] }, { id: "opencode", state: "signed_out" }]);
+    expect(snap().models).toContain("codex/gpt-x");
+    change("model.member", { key: "qa", model: "codex/gpt-x" });
+    await run("settings.mjs", ["once"]);
+    expect(h.json("workspace/team.json").qa.model).toBe("codex/gpt-x");
+  });
+  test("a usage limit holds the provider until it resets, and a full context makes the next run start fresh", async () => {
+    h.put("signed-in", "1");
+    h.put("answer", "LIMIT");
+    order("ceo", "Plan it", { project: "site" });
+    const d = start("agent.mjs", ["daemon"]);
+    await until("the order is back", () => calls().length === 1 && queued().length === 1);
+    await Bun.sleep(2000);
+    expect(calls()).toHaveLength(1);
+    d.kill("SIGTERM");
+    await d.exited;
+    h.put("answer", "Done.");
+    h.put("tokens", "500000");
+    start("agent.mjs", ["daemon"]);
+    await until("the run", () => calls().length === 2 && !Object.keys(h.json("agents/_running.json")).length);
+    order("ceo", "Next", { project: "site" });
+    const c = await until("the next run", () => calls()[2]);
+    expect(c).toMatchObject({ fresh: true, thread: calls()[1].thread });
+    expect(c.input).toContain("that conversation isn't here");
+  });
+  test("a task with a check counts as done only when it passes", async () => {
+    await run("board.mjs", ["add", "site", "qa", "Write it", "--check", "test -f ready.txt"]);
+    const no = await run("board.mjs", ["done", "site", "1", "Finished"]);
+    expect(no.code).toBe(1);
+    expect(no.err).toContain("NOT DONE: the check of #1 failed (1 of 3)");
+    expect(h.json("projects/site/project.json").tasks[0]).toMatchObject({ status: "todo", failed: 1 });
+    expect((await run("board.mjs", ["check", "site", "1", "true"], { CF_AGENT: "qa" })).err).toContain("The lead decides");
+    writeFileSync(join(h.home, "projects/site/ready.txt"), "");
+    expect((await run("board.mjs", ["done", "site", "1", "Finished"])).out).toContain("OK: #1 done");
   });
 });
 

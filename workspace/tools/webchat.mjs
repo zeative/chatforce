@@ -27,14 +27,16 @@
 
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, unlinkSync, appendFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { HOME, TOOLS, AGENTS, OUTBOX, CHANNEL_LOG, HQ_FILES, COMMAND_FILES, CLAUDE, PATHS, config, team, nameOf, manager, readJson, parseArgs, die, usage, channelPost, commandPost, keepAttachment, takeUploads, filesNote, sayOnce, forgetNotices } from "./lib.mjs";
+import { ROOT, TOOLS, AGENTS, OUTBOX, CHANNEL_LOG, HQ_FILES, COMMAND_FILES, LOCAL, claude, config, team, nameOf, manager, readJson, parseArgs, die, usage, channelPost, commandPost, keepAttachment, takeUploads, filesNote, sayOnce, forgetNotices } from "./lib.mjs";
+import { baseEnv } from "./os.mjs";
 
 const LOG = join(AGENTS, "webchat.log");
 const CHAT_ID = /^[a-z0-9][a-z0-9-]{7,63}$/;
 const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const MARK = "[[TEAM]]";
 const FAST_TIMEOUT_MS = 30_000;
-const FAST_CWD = join(HOME, ".cache", "chatforce-fast"); // an empty folder, so no CLAUDE.md or settings are loaded
+const FAST_CWD = join(ROOT, ".cache", "chatforce-fast"); // an empty folder, so no CLAUDE.md or settings are loaded
+const ME = join(TOOLS, "webchat.mjs").replaceAll("\\", "/");
 const MAX_TEXT = 3900;
 const MAX_MENTIONS = 5;
 
@@ -58,9 +60,12 @@ async function followRun(agent, project, chatId, after) {
   waitingFor.add(`${rk} ${chatId}`);
   let live;
   // Long: without a model provider the message waits until one is connected.
+  let pos = 0;
   for (const end = Date.now() + 12 * 3600_000; !live && Date.now() < end; await Bun.sleep(700)) {
     const r = readJson(join(AGENTS, "_running.json"), {})[rk];
     if (r && r.since >= after) live = join(AGENTS, r.live);
+    // The agent was at work already, and got the message in the middle of it: its answer starts there.
+    else if (r?.said?.at >= after) (live = join(AGENTS, r.live)), (pos = r.said.from);
   }
   waitingFor.delete(`${rk} ${chatId}`);
   if (!live) return log("FOLLOW", rk, chatId, "the run never started");
@@ -96,7 +101,6 @@ async function followRun(agent, project, chatId, after) {
     } else if (ev.type === "result") put({ text: `■ done (${ev.subtype ?? "-"}, ${ev.num_turns ?? 0} steps, ${Math.round((ev.duration_ms ?? 0) / 1000)}s)` });
     return ev.type === "cf_end";
   };
-  let pos = 0;
   let rest = "";
   for (const end = Date.now() + 90 * 60_000; Date.now() < end; await Bun.sleep(300)) {
     let chunk = "";
@@ -187,14 +191,16 @@ async function fastReply({ key, text, history, where, more, id, put, place }) {
     sayOnce(place, route.error);
     return { text: "", escalate: true, ok: false, blocked: route.error, err: route.error };
   }
+  // Only Claude Code answers this way. With another agent the message goes straight to the member, who answers in full.
+  if (route.driver !== "claudeAgent") return { text: "", escalate: true, ok: true };
   const input = `${history ? `The conversation so far (newest last):\n${history}\n\n` : ""}Newest message from ${config().owner.title}:\n${text}`;
-  const env = manager().envFor(route, { ...process.env, PATH: `${process.env.PATH}:${PATHS}` });
+  const env = manager().envFor(route, { ...baseEnv(), DISABLE_AUTOUPDATER: "1" });
   const sysFile = join(FAST_CWD, `${id}.md`);
   writeFileSync(sysFile, fastPrompt(member, listProjects(), where, more));
   const args = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--model", route.model,
     "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--tools", "", "--setting-sources", "",
     "--no-session-persistence", ...(route.auto ? ["--effort", "low"] : []), "--system-prompt-file", sysFile];
-  const proc = Bun.spawn([CLAUDE, ...args], { cwd: FAST_CWD, env, stdin: new Blob([input]), stdout: "pipe", stderr: "ignore" });
+  const proc = Bun.spawn([claude(), ...args], { cwd: FAST_CWD, env, windowsHide: true, stdin: new Blob([input]), stdout: "pipe", stderr: "ignore" });
   const timer = setTimeout(() => proc.kill(), FAST_TIMEOUT_MS);
   const stream = `f${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   let full = "";
@@ -292,7 +298,7 @@ function handleDM(m, text, project) {
           (r.text
             ? `A quick reply was already shown: "${r.text}". Don't repeat that greeting or confirmation; do the work, then send the result with:\n`
             : "They are waiting for an answer in the chat. Reply briefly with:\n") +
-          `bun ${join(TOOLS, "webchat.mjs")} reply ${chatId} "<your reply>"   (add --file <path> to attach a file)\n` +
+          `bun "${ME}" reply ${chatId} "<your reply>"   (add --file <path> to attach a file)\n` +
           "If it is an order for work, confirm in the chat, then handle it as usual (board, lead).",
       });
     });
@@ -332,7 +338,7 @@ function handleChannel(m, text, active) {
             (r.text && target === to[0]
               ? `A quick reply was already shown: "${r.text}". Don't repeat that greeting or confirmation; do the work, then post the result with:\n`
               : "They are waiting for an answer in the channel. Reply there with:\n") +
-            `bun ${join(TOOLS, "webchat.mjs")} post ${project ?? "team"} "<your reply>"   (add --file <path> to attach a file)\n` +
+            `bun "${ME}" post ${project ?? "team"} "<your reply>"   (add --file <path> to attach a file)\n` +
             "If it is an order for work, confirm there, then handle it as usual (board, lead).",
         });
       }
@@ -365,7 +371,7 @@ async function answerCommands({ text, files, dir, quote, onText, onDone }) {
       `Message from ${cfg.owner.title} to the Manager in #commands:\n"${quoted}"${forAgent(files, dir)}\n\n` +
       (r.text ? `The Manager already answered: "${r.text}". Don't repeat that.` : "Nobody has answered yet.") +
       ` It may be about any project; if it needs a new one, create it. When you have a result, a question or a short plan, tell them in #commands with:\n` +
-      `bun ${join(TOOLS, "webchat.mjs")} post commands "<your message>"   (add --file <path> to attach a file)`,
+      `bun "${ME}" post commands "<your message>"   (add --file <path> to attach a file)`,
   });
 }
 
@@ -377,6 +383,7 @@ async function loop() {
   const { commandsLoop, fromHq, history } = await import("./commands.mjs");
   commandHistory = history;
   mkdirSync(OUTBOX, { recursive: true });
+  if (LOCAL) process.stdin.on("end", () => process.exit(0)).on("error", () => process.exit(0)).resume(); // it ends with local.mjs
   log("chat bridge running");
   commandsLoop({ log, answer: answerCommands }).catch((e) => (log("COMMANDS stopped:", e.stack), process.exit(1))); // the service loop starts it again
   let commands = Promise.resolve();

@@ -1,5 +1,5 @@
 // manage.mjs — everything Settings can change about the team: model providers, tools (MCP servers), skills, members,
-// the company and secrets. Self-contained on purpose (no import from lib.mjs): createManager() takes every path it uses,
+// the company and secrets. Self-contained on purpose (only os.mjs is imported): createManager() takes every path it uses,
 // so an installation with another folder layout runs this same file unchanged.
 //
 //   const m = createManager({ home, workspace, agents });
@@ -13,11 +13,12 @@
 // (temporary file, then rename), and the last few versions of a changed file are kept in agents/_backups. The secrets
 // file is the exception: it gets no backup, because a key you replace or delete has to be gone.
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, copyFileSync, chmodSync, openSync, closeSync, fsyncSync, realpathSync, createReadStream, createWriteStream, mkdtempSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, copyFileSync, chmodSync, openSync, closeSync, fsyncSync, realpathSync, createReadStream, createWriteStream, mkdtempSync } from "node:fs";
 import { join, dirname, basename } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { createGunzip } from "node:zlib";
 import { randomUUID } from "node:crypto";
+import { BUN, WINDOWS, baseEnv, groupOptions, killGroup, replaceFile, which } from "./os.mjs";
 
 // An error whose text is meant for the owner. Anything else that is thrown is a bug, and is reported without details.
 export class Refused extends Error {}
@@ -188,7 +189,7 @@ export function writeAtomic(file, data, mode) {
       closeSync(fd);
     }
     chmodSync(tmp, m);
-    renameSync(tmp, target);
+    replaceFile(tmp, target);
   } catch (e) {
     rmSync(tmp, { force: true });
     throw e;
@@ -253,7 +254,9 @@ export function createManager(opts) {
   };
   const claudeModels = opts.claudeModels ?? ["opus", "sonnet", "haiku"];
   const http = opts.fetch ?? globalThis.fetch;
-  const PATH = opts.path ?? `${home}/.local/bin:${home}/.bun/bin:/usr/local/bin:/usr/bin:/bin`;
+  const claude = () => (typeof opts.claude === "function" ? opts.claude() : opts.claude) ?? "claude";
+  // What a program started from here gets to see: the basics, and never a key.
+  const plain = () => ({ ...baseEnv(), HOME: home, ...(opts.path ? { PATH: opts.path } : {}), LANG: "C.UTF-8" });
   // Secrets the web app or another part of the system uses by itself, so deleting a provider or a tool never takes them
   // along. Claude Code's own key is always one: the "Anthropic" provider shares it.
   const keepSecrets = new Set([...(opts.keepSecrets ?? ["OPENAI_API_KEY", "ELEVENLABS_API_KEY"]), "ANTHROPIC_API_KEY"]);
@@ -554,13 +557,17 @@ export function createManager(opts) {
     const i = s.indexOf("/");
     return i < 0 ? { provider: null, model: s } : { provider: s.slice(0, i), model: s.slice(i + 1) };
   }
+  // Coding agents on this computer besides Claude Code, as the engine reports them: Codex, OpenCode and so on. Their
+  // models are <agent>/<model>, and they sign in by themselves.
+  const coders = () => own(Object.fromEntries((opts.coders?.() ?? []).filter((a) => a.id !== "claude").map((a) => [a.id, a])));
   function isModel(ref) {
     if (typeof ref !== "string") return false;
     const { provider, model } = parseRef(ref);
     if (!provider) return CLAUDE_MODEL.test(model);
+    if (coders()[provider]) return !!coders()[provider].models?.some((m) => m.id === model);
     return !!providers()[provider]?.models?.some((m) => m.id === model);
   }
-  const models = () => [...claudeModels, ...Object.entries(providers()).flatMap(([id, p]) => (p.models ?? []).map((m) => `${id}/${m.id}`))];
+  const models = () => [...claudeModels, ...[...Object.entries(coders()), ...Object.entries(providers())].flatMap(([id, p]) => (p.models ?? []).map((m) => `${id}/${m.id}`))];
   const ready = (id) => !!providers()[id]?.models?.length && !missingOf(providers()[id].env).length;
 
   // How the built-in Claude provider is signed in: Claude Code's own login first, then an ANTHROPIC_API_KEY secret.
@@ -571,7 +578,7 @@ export function createManager(opts) {
     if (Date.now() - login.at > (login.ok ? 60_000 : 10_000)) {
       let ok = false;
       try {
-        const r = spawnSync(opts.claude ?? "claude", ["auth", "status"], { env: { HOME: home, PATH, LANG: "C.UTF-8" }, encoding: "utf8", timeout: 20_000, stdio: ["ignore", "pipe", "ignore"] });
+        const r = spawnSync(claude(), ["auth", "status"], { env: plain(), windowsHide: true, encoding: "utf8", timeout: 20_000, stdio: ["ignore", "pipe", "ignore"] });
         ok = JSON.parse(r.stdout || "{}").loggedIn === true;
       } catch {}
       login = { at: Date.now(), ok };
@@ -584,15 +591,19 @@ export function createManager(opts) {
   // A model reference → how to run it: { ok, ref, model, provider, name, env, auto } or { ok: false, error, provider }.
   // A bare name (opus) is the built-in Claude provider; <provider>/<model> is one added in Settings. While Claude isn't
   // signed in, bare names run on the first provider that works, so a team set up with only an OpenRouter key works too.
-  // `auto` says whether Claude Code's auto permission mode can be used: its reviewer is a Claude model.
+  // `driver` is the agent that does it. `auto` says whether it can review its own risky actions: Claude Code only with a
+  // Claude model as the reviewer.
   function route(ref) {
     const all = providers();
     let { provider, model } = parseRef(ref);
+    if (provider && !all[provider] && coders()[provider]) return agentRun(coders()[provider], model);
     if (provider && !all[provider]) ({ provider, model } = { provider: null, model: claudeModels[0] });
     if (!provider) {
       const how = claudeLogin();
-      if (how) return { ok: true, ref: model, model, provider: null, name: "Claude", env: how === "key" ? { ANTHROPIC_API_KEY: secrets().ANTHROPIC_API_KEY } : {}, auto: true };
+      if (how) return { ok: true, ref: model, model, provider: null, driver: "claudeAgent", name: "Claude", env: how === "key" ? { ANTHROPIC_API_KEY: secrets().ANTHROPIC_API_KEY } : {}, auto: true };
       const first = Object.keys(all).find(ready);
+      const other = Object.values(coders()).find((a) => a.state === "ready" && a.models?.length);
+      if (!first && other) return agentRun(other, other.models[0].id);
       if (!first) return { ok: false, provider: null, error: NO_PROVIDER };
       provider = first;
       model = all[first].models[0].id;
@@ -600,7 +611,14 @@ export function createManager(opts) {
     const p = all[provider];
     const lacks = missingOf(p.env);
     if (lacks.length) return { ok: false, provider, error: `${p.name} has no key. Add it in Settings.` };
-    return { ok: true, ref: `${provider}/${model}`, model, provider, name: p.name, ...providerRun(provider, p, model) };
+    return { ok: true, ref: `${provider}/${model}`, model, provider, driver: "claudeAgent", name: p.name, ...providerRun(provider, p, model) };
+  }
+  function agentRun(a, model) {
+    if (a.state === "signed_out") return { ok: false, provider: a.id, error: `${a.name} isn't signed in.` };
+    if (a.state !== "ready") return { ok: false, provider: a.id, error: `${a.name} isn't on this computer.` };
+    const m = a.models?.some((x) => x.id === model) ? model : a.models?.[0]?.id;
+    if (!m) return { ok: false, provider: a.id, error: `${a.name} has no models.` };
+    return { ok: true, ref: `${a.id}/${m}`, model: m, provider: a.id, driver: a.driver, name: a.name, env: {}, auto: a.auto === true };
   }
   function providerRun(id, p, model) {
     const env = {};
@@ -867,10 +885,10 @@ export function createManager(opts) {
   }
   // Bedrock, Vertex and Foundry sign their requests in their own ways, so Claude Code itself makes this one.
   async function testWithClaude(r) {
-    const env = envFor(r, { HOME: home, PATH, LANG: "C.UTF-8", DISABLE_AUTOUPDATER: "1" });
+    const env = envFor(r, { ...plain(), DISABLE_AUTOUPDATER: "1" });
     env.CLAUDE_CODE_MAX_RETRIES ??= "1";
     const args = ["-p", "--output-format", "json", "--model", r.model, "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "", "--no-session-persistence", "--system-prompt", "Answer with OK."];
-    const out = await runCommand(opts.claude ?? "claude", args, { env, input: "Say OK.", timeout: 90_000 });
+    const out = await runCommand(claude(), args, { env, input: "Say OK.", timeout: 90_000 });
     let j = null;
     try {
       j = JSON.parse(out.stdout.trim().split("\n").at(-1));
@@ -881,10 +899,10 @@ export function createManager(opts) {
   // A child process in a group of its own, so whatever it started ends with it.
   function runCommand(cmd, args, { env, input, timeout, cwd = home }) {
     return new Promise((resolve, reject) => {
-      const child = spawn(cmd, args, { env, cwd, detached: true, stdio: ["pipe", "pipe", "pipe"] });
+      const child = spawn(cmd, args, { env, cwd, ...groupOptions, stdio: ["pipe", "pipe", "pipe"] });
       let stdout = "";
       let stderr = "";
-      const timer = setTimeout(() => (killGroup(child), reject(new Refused("No answer in time."))), timeout);
+      const timer = setTimeout(() => (killGroup(child.pid, "SIGKILL"), reject(new Refused("No answer in time."))), timeout);
       child.on("error", (e) => (clearTimeout(timer), reject(e.code === "ENOENT" ? new Refused(`Can't find the command ${cmd}.`) : e)));
       child.stdout.on("data", (d) => (stdout += d));
       child.stderr.on("data", (d) => (stderr = (stderr + d).slice(-8000)));
@@ -893,14 +911,6 @@ export function createManager(opts) {
       child.stdin.end(input ?? "");
     });
   }
-  function killGroup(child) {
-    for (const sig of ["SIGTERM", "SIGKILL"]) {
-      try {
-        process.kill(-child.pid, sig);
-      } catch {}
-    }
-  }
-
   // ---------- tools (MCP servers) ----------
   // The server itself is in .mcp.json, in Claude Code's own format; tools.json says who may use it.
   function toolOf(id) {
@@ -1061,6 +1071,35 @@ export function createManager(opts) {
     }
     return { servers, env, skipped };
   }
+  // The command of a tool as it can be started here: bunx is Bun itself, and on Windows a script needs its real path.
+  function commandOf(s) {
+    if (s.command === "bunx") return [BUN, "x", ...(s.args ?? [])];
+    if (s.command === "bun") return [BUN, ...(s.args ?? [])];
+    return [(WINDOWS && which(s.command)) || s.command, ...(s.args ?? [])];
+  }
+  // All tools for the engine, with their keys filled in, and which of them each member may not use. The engine starts a
+  // command with its own keys and nothing else, and keeps the keys in its own store.
+  function engineTools() {
+    const tools = {};
+    const access = {};
+    const skipped = [];
+    for (const id of Object.keys(mcpServers())) {
+      const t = toolOf(id);
+      if (t.off) continue;
+      const lacks = missingOf(t.server);
+      if (lacks.length) {
+        skipped.push({ id, name: t.name, missing: lacks });
+        continue;
+      }
+      const s = fillIn(t.server);
+      const [command, ...args] = s.url ? [] : commandOf(s);
+      const name = /^[a-z]/.test(id) ? id : `t-${id}`; // the engine wants a letter first
+      tools[name] = s.url ? { url: s.url, headers: s.headers ?? {} } : { command, args, env: { ...opts.toolEnv, ...s.env } };
+      access[name] = t.access;
+    }
+    const off = (member) => Object.keys(access).filter((n) => !(access[n] === "all" || access[n].includes(member)));
+    return { tools, off, skipped };
+  }
   // The secrets a member's run gets as plain variables: all of them, except providers' keys (route() adds the one the run
   // needs) and the keys of tools this member may not use.
   function secretsFor(member) {
@@ -1208,7 +1247,8 @@ export function createManager(opts) {
   // A command: JSON lines over its input and output. The first run may download a package, so it gets longer.
   async function testCommand(server) {
     const s = fillIn(server);
-    const child = spawn(s.command, s.args ?? [], { cwd: home, env: { HOME: home, PATH, LANG: "C.UTF-8", ...opts.toolEnv, ...s.env }, detached: true, stdio: ["pipe", "pipe", "pipe"] });
+    const [command, ...args] = commandOf(s);
+    const child = spawn(command, args, { cwd: home, env: { ...plain(), ...opts.toolEnv, ...s.env }, ...groupOptions, stdio: ["pipe", "pipe", "pipe"] });
     child.stdin.on("error", () => {});
     const c = rpc((msg) => void child.stdin.write(`${JSON.stringify(msg)}\n`));
     let err = "";
@@ -1242,7 +1282,7 @@ export function createManager(opts) {
       clearTimeout(timer);
       ended.catch(() => {});
       work.catch(() => {});
-      killGroup(child);
+      killGroup(child.pid, "SIGKILL");
     }
   }
 
@@ -1281,11 +1321,11 @@ export function createManager(opts) {
     mkdirSync(dirname(to), { recursive: true });
     const old = `${tmp}.old`;
     const had = existsSync(to);
-    if (had) renameSync(to, old);
+    if (had) replaceFile(to, old);
     try {
-      renameSync(tmp, to);
+      replaceFile(tmp, to);
     } catch (e) {
-      if (had) renameSync(old, to);
+      if (had) replaceFile(old, to);
       throw e;
     }
     rmSync(old, { recursive: true, force: true });
@@ -1310,7 +1350,7 @@ export function createManager(opts) {
       if (old) {
         writeAtomic(join(old.path, "SKILL.md"), file);
         writeAtomic(join(old.path, MARK), JSON.stringify({ from: null, ...peek(join(old.path, MARK), {}), at: now(), edited: true }) + "\n");
-        if (next !== id) renameSync(old.path, join(dirname(old.path), next));
+        if (next !== id) replaceFile(old.path, join(dirname(old.path), next));
         return `Saved ${next}.`;
       }
       const tmp = skillTmp();
@@ -1358,7 +1398,7 @@ export function createManager(opts) {
         const to = join(on ? F.skills : F.skillsOff, id);
         if (existsSync(to)) no(`There's already a skill called ${id} there.`);
         mkdirSync(dirname(to), { recursive: true });
-        renameSync(s.path, to);
+        replaceFile(s.path, to);
       }
       return `Turned ${id} ${on ? "on" : "off"}.`;
     },
@@ -1747,7 +1787,7 @@ export function createManager(opts) {
     // Operations that talk to another server or start a program: run these beside the queue, not in it.
     slow: new Set(["provider.test", "tool.test", "skill.import"]),
     can: ["provider", "tool", "skill", "member", ...(F.config ? ["company"] : [])],
-    snapshot, route, envFor, toolsFor, secretsFor, secrets, redact, redactDeep, liveMask, isModel, models, claudeLogin, forgetLogin,
+    snapshot, route, envFor, toolsFor, engineTools, secretsFor, secrets, redact, redactDeep, liveMask, isModel, models, claudeLogin, forgetLogin,
     setSecrets: (values) => writeSecrets(Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v === null ? null : checkSecret(k, v)]))),
     files: F,
   };

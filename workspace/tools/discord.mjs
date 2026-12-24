@@ -9,9 +9,8 @@
 // agents and the other tools never have to know; the commands that arrange a server say that Discord is off.
 
 import { readFileSync, existsSync, writeFileSync, renameSync, mkdirSync } from "node:fs";
-import { homedir } from "node:os";
 import { join, basename } from "node:path";
-import { AGENTS, CHANNEL_LOG, COMMAND_FILES, HQ_FILES, team, config, nameOf, readJson, parseArgs, die, discord, hqPlace, sayInHq, keepAttachment, channelPost } from "./lib.mjs";
+import { AGENTS, CHANNEL_LOG, COMMAND_FILES, HQ_FILES, DISCORD_ACCESS, whoami, team, config, nameOf, readJson, parseArgs, die, discord, hqPlace, sayInHq, keepAttachment, channelPost } from "./lib.mjs";
 
 const API = process.env.CF_DISCORD_API || "https://discord.com/api/v10";
 const VIEW_CHANNEL = "1024";
@@ -274,7 +273,7 @@ async function cmdApply(pos, flags) {
 // The official plugin lets guild messages through per exact channel ID (no wildcard),
 // so every channel is opened to the paired owner accounts.
 async function cmdSyncAccess() {
-  const file = join(homedir(), ".claude/channels/discord/access.json");
+  const file = DISCORD_ACCESS;
   if (!existsSync(file)) return console.log("access.json does not exist yet (not paired).");
   const access = JSON.parse(readFileSync(file, "utf8"));
   const owners = access.allowFrom ?? [];
@@ -330,10 +329,11 @@ async function wake(flags, { key, content, channel, messageId }) {
   const all = team();
   const { enqueue, newTask } = await import("./agent.mjs");
   const { listProjects } = await import("./board.mjs");
-  // Without CF_PROJECT (the Manager, say), a message in a project channel still belongs to that project.
-  const project = process.env.CF_PROJECT || listProjects().find((p) => p.channel === channel || p.slug === channel)?.slug;
-  const task = project ? undefined : process.env.CF_TASK || newTask(`from ${all[key].name}: ${content}`);
-  const kind = process.env.CF_AGENT ? "agent" : "manager";
+  // Outside a project (the Manager, say), a message in a project channel still belongs to that project.
+  const me = whoami();
+  const project = me.project || listProjects().find((p) => p.channel === channel || p.slug === channel)?.slug;
+  const task = project ? undefined : me.task || newTask(`from ${all[key].name}: ${content}`);
+  const kind = me.agent ? "agent" : "manager";
   for (const target of flags.to.split(",").map((t) => t.trim()).filter(Boolean)) {
     if (!all[target]?.agent || target === key) {
       console.log(`(skipping --to ${target}: not another agent)`);
@@ -444,7 +444,7 @@ async function cmdRead(pos, flags) {
   if (!TOKEN) return readHq(ref, limit);
   const after = typeof flags.after === "string" ? `&after=${flags.after}` : "";
   const msgs = await api("GET", `/channels/${await resolveChannel(ref)}/messages?limit=${limit}${after}`);
-  const paired = new Set(readJson(join(homedir(), ".claude/channels/discord/access.json"), {}).allowFrom ?? []);
+  const paired = new Set(readJson(DISCORD_ACCESS, {}).allowFrom ?? []);
   const sent = readJson(join(AGENTS, "_commands-state.json"), {}).sent ?? {};
   for (const m of msgs.reverse()) {
     const mark = (m.webhook_id ? Object.hasOwn(sent, m.id) : !m.author?.bot && paired.has(m.author?.id)) ? "[owner]" : "[not the owner]";

@@ -12,8 +12,9 @@
 //   new <slug> "<Name>" "<brief>"                       create a project (lead or Manager)
 //   list                                                all projects
 //   show <slug>                                         the board, with notes
-//   add <slug> <owner> "<title>" [--deps 1,2] [--desc "..."]
-//   add-many <slug> <file.json>                         [{owner,title,desc,deps:[1]}] in one go (ids in order)
+//   add <slug> <owner> "<title>" [--deps 1,2] [--desc "..."] [--check "<command>"]
+//   add-many <slug> <file.json>                         [{owner,title,desc,deps:[1],check}] in one go (ids in order)
+//   check <slug> <id> "<command>"                       what has to pass before the task counts as done (lead or Manager)
 //   done <slug> <id> "<technical note>" [--summary "<1-2 plain sentences>"] [--files a,b]
 //   block <slug> <id> "<what you need>" [--to <key>]    wake whoever can help (not for waiting on other tasks)
 //   deps <slug> <id> <id1,id2>                          make a task wait for others (starts when they are done)
@@ -22,10 +23,11 @@
 //   assign <slug> <id> <owner>                          give a task to someone else
 //   close <slug> "<summary>"                            the project is finished
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmdirSync, statSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, rmdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { TOOLS, PROJECTS, config, team, parseArgs, die, usage, readJson, discord as discordOn } from "./lib.mjs";
+import { BUN, replaceFile } from "./os.mjs";
 
 export { PROJECTS };
 const DISCORD = join(TOOLS, "discord.mjs");
@@ -72,11 +74,23 @@ export function updateProject(slug, fn) {
     if (!p) throw new Error(`Project "${slug}" does not exist.`);
     const out = fn(p);
     writeFileSync(`${projFile(slug)}.tmp`, JSON.stringify(p, null, 2) + "\n");
-    renameSync(`${projFile(slug)}.tmp`, projFile(slug));
+    replaceFile(`${projFile(slug)}.tmp`, projFile(slug));
     return out;
   } finally {
     rmdirSync(lock);
   }
+}
+
+// A task can say what proves it: a command that is run in the project's folder when its owner reports it done. The next
+// tasks only start on work that passed. Returns null, or what the command printed.
+const CHECK_MS = 10 * 60_000;
+const CHECK_TRIES = 3; // then it is for the lead
+function failedCheck(p, t) {
+  if (!t.check) return null;
+  const r = spawnSync(t.check, { cwd: join(PROJECTS, p.slug), shell: true, encoding: "utf8", timeout: CHECK_MS, maxBuffer: 32e6, windowsHide: true });
+  if (r.status === 0) return null;
+  const out = `${r.stdout ?? ""}\n${r.stderr ?? ""}`.trim().split("\n").slice(-60).join("\n");
+  return `${r.signal ? `It didn't finish in ${CHECK_MS / 60_000} minutes.` : `It ended with ${r.status ?? r.error?.message}.`}\n${out}`;
 }
 
 export const depsDone = (p, t) => t.deps.every((d) => p.tasks.find((x) => x.id === d)?.status === "done");
@@ -90,7 +104,7 @@ function discord(args, asAgent) {
   const env = { ...process.env };
   if (asAgent) env.CF_AGENT = asAgent;
   else delete env.CF_AGENT;
-  const r = spawnSync("bun", [DISCORD, ...args], { env, encoding: "utf8" });
+  const r = spawnSync(BUN, [DISCORD, ...args], { env, encoding: "utf8" });
   if (r.status !== 0) console.error(`(discord: ${(r.stderr || r.stdout).trim()})`);
   return r.stdout ?? "";
 }
@@ -200,7 +214,7 @@ function addTasks(slug, items, by) {
       const id = Math.max(0, ...p.tasks.map((t) => Number(t.id) || 0)) + 1;
       const deps = (it.deps ?? []).map(Number);
       for (const d of deps) if (!p.tasks.find((t) => t.id === d)) throw new Error(`Dependency #${d} does not exist.`);
-      p.tasks.push({ id, owner: it.owner, title: it.title, desc: it.desc ?? "", deps, status: "todo", note: "", files: [], by, updated: new Date().toISOString() });
+      p.tasks.push({ id, owner: it.owner, title: it.title, desc: it.desc ?? "", deps, status: "todo", note: "", files: [], by, ...(typeof it.check === "string" && it.check.trim() ? { check: it.check.trim() } : {}), updated: new Date().toISOString() });
       res.push(id);
     }
     return res;
@@ -238,19 +252,37 @@ if (import.meta.main) {
     } else if (cmd === "show") {
       const p = need(loadProject(slug));
       console.log(renderBoard(p).replace(/\*\*/g, "").replace(/<t:\d+:t>/, new Date().toISOString().slice(11, 16) + " UTC"));
+      for (const t of p.tasks.filter((t) => t.check && t.status !== "done")) console.log(`  #${t.id} counts as done when this passes: ${t.check}`);
       for (const t of p.tasks.filter((t) => t.note || t.files.length)) console.log(`  #${t.id}: ${t.note}${t.files.length ? ` · files: ${t.files.join(", ")}` : ""}`);
     } else if (cmd === "add") {
       need(loadProject(slug));
       const [owner, title] = rest;
       if (!owner || !title) die('Usage: add <slug> <owner> "<title>" [--deps 1,2] [--desc "..."]');
       const deps = typeof flags.deps === "string" ? flags.deps.split(",").filter(Boolean) : [];
-      addTasks(slug, [{ owner, title, desc: typeof flags.desc === "string" ? flags.desc : "", deps }], me);
+      addTasks(slug, [{ owner, title, desc: typeof flags.desc === "string" ? flags.desc : "", deps, check: flags.check }], me);
     } else if (cmd === "add-many") {
       need(loadProject(slug));
       addTasks(slug, JSON.parse(readFileSync(rest[0], "utf8")), me);
+    } else if (cmd === "check") {
+      const p = need(loadProject(slug));
+      const [id, command] = rest;
+      if (!id || !command) die('Usage: check <slug> <id> "<command>"');
+      if (![config().lead, "manager"].includes(me)) die("The lead decides what proves a task. Tell them if the check is wrong.");
+      const t = setStatus(slug, id, p.tasks.find((x) => x.id === Number(id))?.status, null, { check: command, failed: 0 });
+      console.log(`OK: #${t.id} counts as done when this passes: ${command}`);
     } else if (cmd === "done") {
       const p = need(loadProject(slug));
       const [id, note] = rest;
+      const task = p.tasks.find((x) => x.id === Number(id));
+      const why = task && failedCheck(p, task);
+      if (why) {
+        const n = (Number(task.failed) || 0) + 1;
+        setStatus(slug, id, task.status, null, { failed: n });
+        die(
+          `NOT DONE: the check of #${id} failed (${n} of ${CHECK_TRIES}).\n$ ${task.check}\n${why}\n\n` +
+            (n < CHECK_TRIES ? "Fix the work, not the check, then report it done again." : `Three tries are enough. Say what you tried and what is in the way: bun ${join(TOOLS, "board.mjs")} block ${slug} ${id} "<...>" --to ${config().lead}`),
+        );
+      }
       const files = typeof flags.files === "string" ? flags.files.split(",").map((s) => s.trim()) : [];
       const summary = typeof flags.summary === "string" && flags.summary.trim() ? flags.summary.trim() : "";
       const t = setStatus(slug, id, "done", note ?? "", { files, nudged: false, ...(summary ? { summary } : {}) });
@@ -270,7 +302,7 @@ if (import.meta.main) {
             "The task starts by itself once those are done. If you really need a decision, access or someone else's work, say that plainly (or add --force).",
         );
       const to = typeof flags.to === "string" ? flags.to : config().lead;
-      const t = setStatus(slug, id, "blocked", note);
+      const t = setStatus(slug, id, "blocked", note, { needs: to });
       announce(p, t.owner, `🚫 **#${t.id} ${t.title}** is blocked, needs ${team()[to]?.name ?? to}: ${note}`);
       const { enqueue } = await import("./agent.mjs");
       enqueue({
@@ -302,7 +334,7 @@ if (import.meta.main) {
       const p = need(loadProject(slug));
       const [id, note] = rest;
       if (!note) die(`Usage: ${cmd} <slug> <id> "<note>"`);
-      const t = setStatus(slug, id, "todo", `${cmd === "reopen" ? "Reopened" : "Answer"} from ${me}: ${note}`, { nudged: false });
+      const t = setStatus(slug, id, "todo", `${cmd === "reopen" ? "Reopened" : "Answer"} from ${me}: ${note}`, { nudged: false, failed: 0, needs: undefined });
       announce(p, me, `↩️ **#${t.id} ${t.title}** ${cmd === "reopen" ? "reopened" : "continues"}: ${note}`);
       console.log(`OK: #${id} is back in ${t.owner}'s queue.`);
     } else if (cmd === "assign") {

@@ -1,27 +1,30 @@
 // lib.mjs — paths, config and small helpers shared by every Chatforce tool.
 
-import { readFileSync, writeFileSync, existsSync, renameSync, mkdirSync, appendFileSync, statSync, copyFileSync, readdirSync, unlinkSync, chmodSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, appendFileSync, statSync, copyFileSync, readdirSync, unlinkSync, chmodSync } from "node:fs";
 import { homedir, cpus } from "node:os";
-import { join, dirname, basename, extname } from "node:path";
+import { join, dirname, basename, extname, relative, isAbsolute, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { createManager } from "./manage.mjs";
+import { PATH, which, replaceFile } from "./os.mjs";
 
-export const HOME = homedir();
+export const HOME = homedir(); // the person's, or the container's: where their sign-ins are
+export const ROOT = process.env.CF_HOME || HOME; // everything Chatforce writes; the same folder in the container
+export const LOCAL = process.env.CF_LOCAL === "1"; // on someone's own computer, started by local.mjs
 export const TOOLS = dirname(fileURLToPath(import.meta.url));
 export const WORKSPACE = process.env.CF_WORKSPACE || join(TOOLS, "..");
-export const AGENTS = join(HOME, "agents"); // per-agent folders, queue, state, live run logs
-export const PROJECTS = join(HOME, "projects"); // one git repo per project
-export const SECRETS = join(HOME, ".config", "chatforce", "secrets.env");
-export const OUTBOX = process.env.CF_OUTBOX || join(HOME, "hq-outbox"); // messages written by the web app
+export const AGENTS = join(ROOT, "agents"); // per-agent folders, queue, state, live run logs
+export const PROJECTS = join(ROOT, "projects"); // one git repo per project
+export const SECRETS = join(ROOT, ".config", "chatforce", "secrets.env");
+export const OUTBOX = process.env.CF_OUTBOX || join(ROOT, "hq-outbox"); // messages written by the web app
 export const CHANNEL_LOG = join(AGENTS, "_channel.jsonl"); // channel messages, read by the web app
 export const HQ_FILES = join(AGENTS, "_hq-files"); // files attached to channel messages and DMs, served by the web app
 export const COMMAND_FILES = join(AGENTS, "_commands-files"); // files in #commands, served by the web app
 export const COMMAND_INBOX = join(AGENTS, "_commands-inbox"); // what an agent posts in #commands, taken by the bridge
 export const RUNTIME = join(AGENTS, "runtime.json"); // limits and models changed in the web app, over config.json
 export const GITHUB = join(AGENTS, "_github.json"); // exists while the team's GitHub account was connected in the web app
-export const PATHS = `${HOME}/.local/bin:${HOME}/.bun/bin:/usr/local/bin:/usr/bin:/bin`;
-export const CLAUDE = Bun.which("claude", { PATH: `${process.env.PATH}:${PATHS}` }) ?? "claude";
+export const ENGINE = join(ROOT, LOCAL ? "engine" : ".engine"); // what the agents run on (engine.mjs)
+export const claude = () => which("claude") ?? "claude"; // looked up every time: it can be installed while this runs
 
 // Only a real file is read: agents write some of these, and reading a pipe would never end.
 export function readJson(file, fallback) {
@@ -36,7 +39,7 @@ export function readJson(file, fallback) {
 export function writeJson(file, value) {
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(value, null, 2) + "\n");
-  renameSync(tmp, file);
+  replaceFile(tmp, file);
 }
 
 const DEFAULTS = {
@@ -91,12 +94,34 @@ export const nameOf = (key) => (key === "owner" ? config().owner.title : (team()
 let managed;
 export const manager = () =>
   (managed ??= createManager({
-    home: HOME, workspace: WORKSPACE, agents: AGENTS, secretsFile: SECRETS, projectsDir: PROJECTS, claude: CLAUDE, path: PATHS,
+    home: HOME, workspace: WORKSPACE, agents: AGENTS, secretsFile: SECRETS, projectsDir: PROJECTS, claude, path: PATH, local: LOCAL,
+    // On someone's own computer the team's skills stay out of their own Claude Code.
+    ...(LOCAL ? { skillsDir: join(ROOT, "skills", ".claude", "skills"), skillsOffDir: join(ROOT, "skills", ".claude", "skills-off") } : {}),
     // What a tool started for a test needs besides that: the same as in a member's run (see bin/services.sh).
     toolEnv: Object.fromEntries(["BUN_INSTALL_CACHE_DIR", "PLAYWRIGHT_MCP_EXECUTABLE_PATH"].filter((k) => process.env[k]).map((k) => [k, process.env[k]])),
+    coders: () => engineState().agents ?? [], // the coding agents on this computer
     // The team's GitHub account is for everyone (git and gh use it), whoever may use the GitHub tool.
     sharedSecrets: () => (existsSync(GITHUB) ? ["GITHUB_PERSONAL_ACCESS_TOKEN"] : []),
   }));
+
+// ---------- the engine, as the daemon last wrote it down ----------
+// { state: "getting" | "starting" | "ready" | "failed", progress?, error?, agents: [{ id, driver, name, state, auto, models }] }
+export const ENGINE_STATE = join(AGENTS, "_engine.json");
+export const engineState = () => readJson(ENGINE_STATE, {});
+
+// ---------- who runs a tool ----------
+// A member's commands carry CF_AGENT. The engine keeps one process for several conversations, so which project it is
+// about comes from the conversation (T3CODE_THREAD_ID, see _running.json) or from the folder the command runs in.
+export function whoami() {
+  const agent = process.env.CF_AGENT || null;
+  if (!agent) return { agent, project: null, task: null };
+  const runs = Object.values(readJson(join(AGENTS, "_running.json"), {}));
+  const run = runs.find((r) => r.thread && r.thread === process.env.T3CODE_THREAD_ID);
+  if (run) return { agent, project: run.project ?? null, task: run.task ?? null };
+  const at = relative(PROJECTS, process.cwd());
+  const project = process.env.CF_PROJECT || (at && !at.startsWith("..") && !isAbsolute(at) ? at.split(sep)[0] : null);
+  return { agent, project, task: process.env.CF_TASK || (runs.find((r) => r.agent === agent && !r.project)?.task ?? null) };
+}
 
 // Bare words become positionals; "--flag value" and "--flag" become flags. A flag given more than once keeps its last
 // value; every value is in `many`.
@@ -131,7 +156,9 @@ export function usage(url) {
 // The token lives in the official Discord plugin's own file, the server's ID in workspace/.env. Both are read on every
 // call, so connecting or disconnecting in the web app applies at once. null = Discord is off, and everything stays in
 // the web app.
-export const DISCORD_ENV = join(HOME, ".claude", "channels", "discord", ".env");
+const DISCORD_DIR = LOCAL ? join(ROOT, "discord") : join(HOME, ".claude", "channels", "discord");
+export const DISCORD_ENV = join(DISCORD_DIR, ".env");
+export const DISCORD_ACCESS = join(DISCORD_DIR, "access.json"); // the accounts whose messages are orders
 export const WORKSPACE_ENV = join(WORKSPACE, ".env");
 function envValue(file, name) {
   try {
@@ -166,7 +193,7 @@ export function commandPost(entry) {
   mkdirSync(COMMAND_INBOX, { recursive: true });
   const id = `${Date.now()}-${randomUUID()}`;
   writeFileSync(join(COMMAND_INBOX, `.${id}.tmp`), JSON.stringify({ at: new Date().toISOString(), ...entry }));
-  renameSync(join(COMMAND_INBOX, `.${id}.tmp`), join(COMMAND_INBOX, `${id}.json`));
+  replaceFile(join(COMMAND_INBOX, `.${id}.tmp`), join(COMMAND_INBOX, `${id}.json`));
 }
 
 const norm = (s) => String(s).trim().toLowerCase().replace(/^#/, "").replace(/\s+/g, "-");
