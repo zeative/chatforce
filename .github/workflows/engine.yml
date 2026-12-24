@@ -1,0 +1,113 @@
+# The engine the agents run on (engine/README.md): T3 Code's server with our patch, for every system. It is only built when
+# something in engine/ changes, and nobody gets it before workspace/tools/engine.json names it.
+name: Engine
+on:
+  push:
+    branches: [main, local-first]
+    paths: ["engine/**", ".github/workflows/engine.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: engine-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.key }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { key: linux-x64, os: ubuntu-22.04, platform: linux, arch: x64, rust: x86_64-unknown-linux-gnu }
+          - { key: linux-arm64, os: ubuntu-22.04-arm, platform: linux, arch: arm64, rust: aarch64-unknown-linux-gnu }
+          - { key: darwin-arm64, os: macos-latest, platform: mac, arch: arm64, rust: aarch64-apple-darwin }
+          - { key: darwin-x64, os: macos-15-intel, platform: mac, arch: x64, rust: x86_64-apple-darwin }
+          - { key: win32-x64, os: windows-latest, platform: win, arch: x64, rust: x86_64-pc-windows-msvc }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Which T3 Code
+        id: t3
+        run: |
+          echo "commit=$(jq -r .commit engine/version.json)" >> "$GITHUB_OUTPUT"
+          echo "version=$(jq -r '.tag[1:]' engine/version.json)" >> "$GITHUB_OUTPUT"
+          echo "url=$(jq -r .upstream engine/version.json)" >> "$GITHUB_OUTPUT"
+      - name: Get it and apply the patch
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+          git init -q t3 && cd t3
+          git fetch -q --depth 1 "${{ steps.t3.outputs.url }}.git" "${{ steps.t3.outputs.commit }}"
+          git checkout -q FETCH_HEAD
+          git apply --whitespace=nowarn ../engine/t3code.patch
+          git diff --stat
+      - uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0, the one T3 Code uses
+        with:
+          node-version-file: t3/package.json
+          working-directory: t3
+          cache: false
+          run-install: false
+      - name: Install
+        working-directory: t3
+        run: vp install --filter=t3... --filter=@t3tools/scripts...
+      - name: Build the program
+        working-directory: t3
+        env:
+          APP_VERSION: ${{ steps.t3.outputs.version }}
+        run: node apps/server/scripts/cli.ts build-exe --verbose
+      - name: Build the resource monitor
+        working-directory: t3
+        run: |
+          cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml --target ${{ matrix.rust }}
+          bin=t3-resource-monitor; [ "${{ matrix.platform }}" = win ] && bin="$bin.exe"
+          key=${{ matrix.key }}
+          mkdir -p "monitor/$key"
+          cp "native/resource-monitor/target/${{ matrix.rust }}/release/$bin" "monitor/$key/$bin"
+          mkdir -p apps/server/dist/client && echo "<!doctype html>" > apps/server/dist/client/index.html
+      - if: matrix.platform == 'linux'
+        run: command -v patchelf || { sudo apt-get update -qq && sudo apt-get install -y -qq patchelf; }
+      - name: Pack
+        run: |
+          (cd t3 && node scripts/build-cli-archive.ts --platform ${{ matrix.platform }} --arch ${{ matrix.arch }} --version ${{ steps.t3.outputs.version }} --resource-monitor-dir monitor --output-dir release-cli)
+          T3_SOURCE="$PWD/t3" node engine/pack.mjs t3/release-cli out
+      - uses: oven-sh/setup-bun@v2
+      - name: It starts and answers
+        run: bun engine/smoke.mjs "$(ls out/chatforce-engine-*)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-${{ matrix.key }}
+          path: out/*
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Release
+        run: |
+          v="$(jq -r '"\(.tag[1:])-\(.build)"' engine/version.json)"
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/engine-$v"
+          jq -s --arg v "$v" --arg base "$base" '{version: $v, base: $base, files: add}' out/*-*.json > engine.json
+          cat engine.json
+          # A version is built once. What people already downloaded never changes under them.
+          if gh release view "engine-$v" > /dev/null 2>&1; then echo "::error::engine-$v is there already. Raise build in engine/version.json."; exit 1; fi
+          gh release create "engine-$v" out/chatforce-engine-* engine.json --latest=false --target "$GITHUB_SHA" --title "Engine $v" \
+            --notes "What Chatforce's agents run on: the server of [T3 Code]($(jq -r .upstream engine/version.json)) $(jq -r .tag engine/version.json) (MIT) with [our changes](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/engine/t3code.patch). Chatforce downloads it by itself. Not affiliated with T3 Tools, Inc."
