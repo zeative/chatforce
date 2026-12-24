@@ -26,7 +26,7 @@ Everything Chatforce writes is under one folder, `~/.chatforce` (`CF_HOME` moves
 | `agents/`, `projects/`, `hq-outbox/` | As in Docker |
 | `state/` | What the web app keeps: preferences, avatars |
 | `engine/` | The engine, its data and its log |
-| `runtime/<build>/` | The program the app unpacked: Bun and the code. Never edited, replaced by an update |
+| `runtime/<build>/`, `runtime/bun-<version>/` | The program and the Bun it runs on. Never edited, replaced by an update |
 | `logs/`, `local.json` | One log per program; the port, and which process holds the folder |
 
 ## The supervisor and the app
@@ -63,7 +63,13 @@ A ticket is `<time>.<nonce>.<mac>`: milliseconds since 1970, 32 random hex chara
 
 The local server listens on 127.0.0.1 only, answers only to the exact host name `127.0.0.1:<port>`, has no password page, no setup page and no pairing, and names its cookie after the port.
 
+`GET /api/local/busy` answers `{ "busy": true }` while an agent works. It needs no cookie, because the app asks it before it puts a new version in place.
+
 `GET /api/meta` says which environment this is: `{ "app": "chatforce", "id": "<random, stays>", "local": true }`.
+
+## Updates
+
+The app is a shell that rarely changes. What does change, the web app and `workspace/`, is one signed bundle of about a megabyte, the same for every system. A push to `main` that touches it runs the tests on macOS, Windows and Linux and publishes it (`.github/workflows/runtime.yml`); installed apps put it in place by themselves, at the start or while no agent works, and go back to the one before when it doesn't start. So a new feature needs no new build of the app. The engine and Bun are named in the bundle by version and checksum, and are downloaded when they change.
 
 ## What agents may do here
 
