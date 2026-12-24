@@ -18,7 +18,7 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, unlinkSync, rmSync, lstatSync, statSync, truncateSync, chmodSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
-import { HOME, ROOT, LOCAL, TOOLS, WORKSPACE, AGENTS, OUTBOX, RUNTIME, GITHUB, claude, engineState, DISCORD_ENV, DISCORD_ACCESS as ACCESS, WORKSPACE_ENV, config, team, discord, manager, readJson, writeJson, die, usage } from "./lib.mjs";
+import { HOME, ROOT, LOCAL, ACCESS as LEVELS, TOOLS, WORKSPACE, AGENTS, OUTBOX, RUNTIME, GITHUB, claude, engineState, DISCORD_ENV, DISCORD_ACCESS as ACCESS, WORKSPACE_ENV, config, team, discord, manager, readJson, writeJson, die, usage } from "./lib.mjs";
 import { Refused, writeAtomic, SECRET_NAME } from "./manage.mjs";
 import { BUN, baseEnv, host } from "./os.mjs";
 
@@ -172,6 +172,8 @@ const OPS = {
       if (value !== null && !(Number.isInteger(value) && value >= lo && value <= hi)) no(`Use a whole number from ${lo} to ${hi}.`);
     } else if (Object.hasOwn(MODELS, field ?? "")) {
       if (value !== null && !mgr.isModel(value)) no("That model isn't available. Add it to a provider first.");
+    } else if (field === "access" && LOCAL) {
+      if (value !== null && !Object.hasOwn(LEVELS, value)) no("Unknown setting.");
     } else no("Unknown setting.");
     if (value === null) delete rt[field];
     else rt[field] = value;
@@ -346,7 +348,7 @@ async function snapshot() {
     discord: await discordState(),
     ...mgr.snapshot(),
     runtime: {
-      defaults: { ...Object.fromEntries(Object.entries(LIMITS).map(([k, [key]]) => [k, base.limits[key]])), ...Object.fromEntries(Object.entries(MODELS).map(([k, key]) => [k, real(base.models[key])])) },
+      defaults: { ...Object.fromEntries(Object.entries(LIMITS).map(([k, [key]]) => [k, base.limits[key]])), ...Object.fromEntries(Object.entries(MODELS).map(([k, key]) => [k, real(base.models[key])])), ...(LOCAL ? { access: "auto" } : {}) },
       set: readJson(RUNTIME, {}),
     },
     paused: existsSync(STOP),

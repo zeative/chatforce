@@ -42,7 +42,6 @@ const AGENTS = {
   claude: { login: "claude auth login", href: "https://code.claude.com/docs/en/setup" },
   codex: { login: "codex login", href: "https://developers.openai.com/codex/cli" },
   opencode: { login: "opencode auth login", href: "https://opencode.ai/docs" },
-  grok: { login: "grok login", href: "https://docs.x.ai/build/overview" },
   antigravity: { login: "agy login", href: "https://antigravity.google/docs" },
   kiro: { login: "kiro-cli login", href: "https://kiro.dev/docs/cli" },
 };
@@ -908,7 +907,9 @@ export function settingsModule(ctx) {
       },
       {
         title: "Limits",
-        rows: may(s, "runtime.set") ? [num("maxParallel", "Runs at once", 1, 10, ""), num("runTimeoutMin", "Longest run", 10, 240, "min"), num("maxLoad", "Wait when load is over", 2, 64, ""), num("minFreeMb", "Memory to keep free", 256, 8192, "MB"), num("taskWakes", "Wake-ups per loose task", 1, 200, ""), num("projectWakes", "Wake-ups per project", 10, 1000, "")].filter(Boolean) : [],
+        rows: may(s, "runtime.set") ? [
+          typeof d.access === "string" ? { kind: "select", id: "access", label: "Permissions", value: set.access || d.access, options: [{ value: "auto", label: "Auto" }, { value: "ask", label: "Ask first" }, { value: "full", label: "Full access" }], op: "runtime.set", args: { field: "access" }, agents: true } : null,
+          num("maxParallel", "Runs at once", 1, 10, ""), num("runTimeoutMin", "Longest run", 10, 240, "min"), num("maxLoad", "Wait when load is over", 2, 64, ""), num("minFreeMb", "Memory to keep free", 256, 8192, "MB"), num("taskWakes", "Wake-ups per loose task", 1, 200, ""), num("projectWakes", "Wake-ups per project", 10, 1000, "")].filter(Boolean) : [],
       },
     ].filter((c) => c.rows.length);
   }
@@ -1206,7 +1207,7 @@ export function settingsModule(ctx) {
   // What each change is called: as it is made, and once it is done.
   const OPS = {
     "secret.set": "Save secret", "secret.delete": "Delete secret", "account.use": "Switch account", "account.order": "Reorder accounts", "account.label": "Rename account", "model.member": "Change member model",
-    "model.project": "Change project model", "runtime.set": "Change run settings", "runs.pause": "Pause runs", "runs.resume": "Resume runs", "content.pause": "Pause content", "content.resume": "Resume content", "voice.set": "Change voice",
+    "model.project": "Change project model", "runtime.set": "Change run settings", "runs.pause": "Pause runs", "runs.resume": "Resume runs", "run.answer": "Answer an agent", "content.pause": "Pause content", "content.resume": "Resume content", "voice.set": "Change voice",
     "service.restart": "Restart service", "service.stop": "Stop service", "service.start": "Start service", "manager.restart": "Restart the Manager", "servers.check": "Check servers", "provider.save": "Save provider",
     "provider.delete": "Remove provider", "provider.test": "Test provider", "tool.save": "Save tool", "tool.toggle": "Switch tool", "tool.access": "Change tool access", "tool.delete": "Remove tool", "tool.test": "Test tool",
     "skill.save": "Save skill", "skill.import": "Import skill", "skill.toggle": "Switch skill", "skill.delete": "Delete skill", "member.save": "Save member", "member.remove": "Remove member", "member.restore": "Restore member",
@@ -1594,6 +1595,13 @@ export function settingsModule(ctx) {
       "runs.pause": () => [op, {}],
       "runs.resume": () => [op, {}],
       "manager.restart": () => [op, {}],
+      // An agent waits for the owner: a yes or no, or answers to its questions ({ "<question id>": "text" or ["text", …] }).
+      "run.answer": () => {
+        if (typeof a.id !== "string" || a.id.length > 300) refuse("That was answered already.");
+        if (isObj(a.answers)) return [op, { id: a.id, answers: a.answers }];
+        if (typeof a.ok !== "boolean") refuse("Say yes or no.");
+        return [op, { id: a.id, ok: a.ok, ...(a.always === true ? { always: true } : {}), ...(typeof a.text === "string" && a.text.trim() ? { text: a.text.trim().slice(0, 2000) } : {}) }];
+      },
     };
     const make = own(DO, op);
     // One that the web app knows only by name (behind the agent server's own cards) goes through as it is. What the

@@ -53,6 +53,7 @@ const FILE_NAME = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 const COMMANDS = join(AGENTS, "_commands.json");
 const COMMAND_FILES = join(AGENTS, "_commands-files");
 const RUNNING = join(AGENTS, "_running.json");
+const ASKS = join(AGENTS, "_asks.json"); // what agents wait for the owner's yes, no or answer on
 const AVATARS = join(STATE, "avatars.json");
 const MARKS = join(STATE, "marks.json"); // the owner's reactions and pinned messages
 const SESSION_DAYS = 7;
@@ -173,6 +174,16 @@ const metaFull = () => ({ ...meta(), lead: lead() });
 function lead() {
   const k = str(obj(readJSON(CONFIG)).lead, 64) || "ceo";
   return members().some((m) => m.key === k && m.agent) ? k : null;
+}
+
+// What agents wait for: { id, agent, project, at, kind: "approval" | "question", text, reason, questions? }. The owner's
+// answer goes back as the settings change "run.answer".
+function asks() {
+  const keys = memberKeys();
+  return objects(readJSON(ASKS)).filter((a) => typeof a.id === "string" && keys.has(a.agent)).slice(0, 50).map((a) => ({
+    id: str(a.id, 300), agent: a.agent, project: str(a.project, 64) || null, at: when(a.at), kind: a.kind === "question" ? "question" : "approval", text: str(a.text, 4000), reason: str(a.reason, 1000),
+    ...(a.kind === "question" ? { questions: objects(a.questions).slice(0, 10).map((q) => ({ id: str(q.id, 200), header: str(q.header, 200), question: str(q.question, 2000), multi: q.multiSelect === true, options: objects(q.options).slice(0, 12).map((o) => ({ label: str(o.label, 200), description: str(o.description, 500) })) })) } : {}),
+  }));
 }
 
 const MEMBER = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
@@ -1067,11 +1078,11 @@ async function api(req, url, server) {
     const setup = settings.setup();
     const agent = settings.agent();
     const models = settings.modelNames();
-    const v = Bun.hash([JSON.stringify([setup, agent, models]), stamp(teamFile()), stamp(CONFIG), stamp(join(STATE, "settings.json")), stamp(join(STATE, "workspaces.json")), stamp(AVATARS), stamp(MARKS), stamp(RUNNING), stamp(PROJECTS), stamp(OUTBOX), stamp(EDGES), stamp(CHANNEL), stamp(COMMANDS), ...chats, ...logs, ...listDir(PROJECTS).map((s) => stamp(join(PROJECTS, s, "project.json")))].join("|")).toString(36);
+    const v = Bun.hash([JSON.stringify([setup, agent, models]), stamp(teamFile()), stamp(CONFIG), stamp(join(STATE, "settings.json")), stamp(join(STATE, "workspaces.json")), stamp(AVATARS), stamp(MARKS), stamp(RUNNING), stamp(ASKS), stamp(PROJECTS), stamp(OUTBOX), stamp(EDGES), stamp(CHANNEL), stamp(COMMANDS), ...chats, ...logs, ...listDir(PROJECTS).map((s) => stamp(join(PROJECTS, s, "project.json")))].join("|")).toString(36);
     return versioned(req, v, () => {
       const cmd = commands();
       const ws = settings.workspaceOf();
-      return { workspaces: settings.workspaces(), members: members(), lead: lead(), avatars: avatars(), marks: marks(), running: running(true), projects: projects().map((p) => ({ ...p, ws: ws(p.slug) })), bridge: bridgeStatus(), activity: activity(), links: links(), commands: cmd ? { manager: cmd.manager } : null, voice: settings.engines(), setup, agent, models };
+      return { workspaces: settings.workspaces(), members: members(), lead: lead(), avatars: avatars(), marks: marks(), running: running(true), projects: projects().map((p) => ({ ...p, ws: ws(p.slug) })), bridge: bridgeStatus(), activity: activity(), links: links(), commands: cmd ? { manager: cmd.manager } : null, voice: settings.engines(), setup, agent, models, asks: asks() };
     }, { build: BUILD });
   }
   if (path === "/api/feed" && req.method === "GET") {

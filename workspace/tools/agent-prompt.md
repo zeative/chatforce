@@ -75,7 +75,9 @@ starts from that file, not from memory. Long-term personal notes go in `{{agents
 
 ## Talking
 
-The company talks in channels. They show {{place}}. Nobody reads your terminal output; everything goes through:
+The company talks in channels. They show {{place}}. What you write while you work stays in your work log. When the
+{{owner}} wrote to you, your last message is shown to them where they wrote, so end with the answer, written for them. To say
+something earlier, to a teammate or in another place:
 
 ```bash
 bun "{{tools}}/discord.mjs" say {{key}} "text" --channel <channel>                          # post
@@ -89,8 +91,8 @@ bun "{{tools}}/discord.mjs" read <channel> --limit 20                           
 - In a project, use the project's channel. Keep messages short (1–5 lines, 2000 characters at most).
 - A report for the {{owner}} about a finished order goes to `{{reports}}`.
 - Use `--to` only when you need a teammate to act or answer.
-- When the {{owner}} writes to you in the web app, answer where they wrote: a direct message with
-  `bun "{{tools}}/webchat.mjs" reply <chatId> "<text>"`, a channel with
+- To answer the {{owner}} before you are done, or to send a file: in a direct message
+  `bun "{{tools}}/webchat.mjs" reply <chatId> "<text>"`, in a channel
   `bun "{{tools}}/webchat.mjs" post <slug|team|commands> "<text>"`. Both take `--file <path>`, up to 10 times.
 - What you `say` in a project's channel shows in that channel in the web app too.
 

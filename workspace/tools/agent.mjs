@@ -30,12 +30,12 @@
 //   bun tools/agent.mjs log <key> [n]          results of the last n runs
 
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, unlinkSync, rmSync, appendFileSync, statSync } from "node:fs";
-import { join } from "node:path";
-import { spawn } from "node:child_process";
+import { delimiter, join } from "node:path";
+import { spawn, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { HOME, TOOLS, WORKSPACE, AGENTS as ROOT, PROJECTS, SECRETS, GITHUB, LOCAL, ENGINE, ENGINE_STATE, engineState, readJson, writeJson, config, team, parseArgs, die, usage, manager, discord, sayOnce, forgetNotices } from "./lib.mjs";
+import { HOME, ROOT as FOLDER, OUTBOX, TOOLS, WORKSPACE, AGENTS as ROOT, PROJECTS, SECRETS, GITHUB, LOCAL, ENGINE, ENGINE_STATE, engineState, readJson, writeJson, config, team, parseArgs, die, usage, manager, discord, sayOnce, forgetNotices, channelPost, commandPost } from "./lib.mjs";
 import { NO_PROVIDER, writeAtomic } from "./manage.mjs";
-import { BUN, PATH, alive, browser, freeMb, leftBehind, load1 } from "./os.mjs";
+import { BUN, PATH, alive, browser, freeMb, leftBehind, load1, which } from "./os.mjs";
 import { createEngine } from "./engine.mjs";
 
 const QUEUE = join(ROOT, "_queue");
@@ -356,7 +356,8 @@ function putBack(run, error) {
 
 const engine = createEngine({
   dir: ENGINE,
-  env: { PATH },
+  // Where an agent that is kept to its project's folder may write besides that: the boards and the messages.
+  env: { PATH, CHATFORCE_WRITABLE: [ROOT, PROJECTS, tmpdir()].join(delimiter) },
   log: (m) => console.log(`[${new Date().toISOString()}] ${m}`),
   progress: (p) => sayEngine({ state: p < 1 ? "getting" : "starting", progress: Math.round(p * 100) }),
 });
@@ -365,7 +366,6 @@ const CODERS = {
   claudeAgent: { id: "claude", name: "Claude Code", auto: true },
   codex: { id: "codex", name: "Codex", auto: true },
   opencode: { id: "opencode", name: "OpenCode" },
-  cursor: { id: "grok", name: "Grok Build", auto: true },
   antigravity: { id: "antigravity", name: "Antigravity", auto: true },
   kiro: { id: "kiro", name: "Kiro" },
 };
@@ -388,12 +388,20 @@ const configure = () => {
   access = manager().engineTools();
   return engine.configure({ instances: { ...watched(), ...Object.fromEntries(instances) }, tools: access.tools });
 };
+// Codex keeps itself to the project with a sandbox of the system. Some Linux systems don't let it; then it either works
+// without one or not at all, and that is for the owner to say (see modeFor).
+let sandbox = null;
+function codexSandbox() {
+  if (process.platform !== "linux" || !LOCAL) return true;
+  return (sandbox ??= spawnSync(which("codex") ?? "codex", ["sandbox", "--", "true"], { stdio: "ignore", timeout: 15_000 }).status === 0);
+}
 async function look(refresh = false) {
   const list = await engine.agents({ refresh });
   const agents = list.filter((p) => CODERS[p.driver] && p.instanceId === p.driver).map((p) => ({
     ...CODERS[p.driver], driver: p.driver,
     state: !p.installed ? "missing" : p.status === "ready" ? "ready" : p.auth?.status === "unauthenticated" ? "signed_out" : p.status === "warning" ? "checking" : "missing",
     version: p.version ?? null,
+    ...(p.driver === "codex" && p.status === "ready" && !codexSandbox() ? { sandbox: false } : {}),
     models: (p.models ?? []).slice(0, 200).map((m) => ({ id: m.slug, label: m.name ?? m.slug })),
   }));
   sayEngine({ state: "ready", agents });
@@ -425,7 +433,8 @@ async function instanceFor(agent, m, route, roleFile) {
   const mgr = manager();
   const own = mgr.secretsFor(agent);
   const secret = {};
-  const plain = { CF_AGENT: agent, GIT_AUTHOR_NAME: m.name, GIT_AUTHOR_EMAIL: `${agent}@chatforce.local`, GIT_COMMITTER_NAME: m.name, GIT_COMMITTER_EMAIL: `${agent}@chatforce.local` };
+  // The board and the channels are commands an agent runs: they have to find this Chatforce, and not another one.
+  const plain = { CF_AGENT: agent, CF_HOME: FOLDER, CF_WORKSPACE: WORKSPACE, CF_OUTBOX: OUTBOX, ...(LOCAL ? { CF_LOCAL: "1" } : {}), GIT_AUTHOR_NAME: m.name, GIT_AUTHOR_EMAIL: `${agent}@chatforce.local`, GIT_COMMITTER_NAME: m.name, GIT_COMMITTER_EMAIL: `${agent}@chatforce.local` };
   const env = mgr.envFor(route, { ...own, ...(existsSync(GITHUB) && own.GITHUB_PERSONAL_ACCESS_TOKEN ? { GH_TOKEN: own.GITHUB_PERSONAL_ACCESS_TOKEN } : {}) }); // GH_TOKEN: gh and git
   for (const [k, v] of Object.entries(env)) (/^(ANTHROPIC_(DEFAULT|SMALL|BASE|MODEL)|CLAUDE_CODE_(USE|SUBAGENT|PROVIDER))/.test(k) ? plain : secret)[k] = v;
   let config = {};
@@ -454,6 +463,7 @@ async function instanceFor(agent, m, route, roleFile) {
 // itself runs freely in the container, which is the sandbox either way (see SECURITY.md), and asks on a person's own
 // computer, unless they allowed it everything there.
 function modeFor(route, cfg) {
+  if (!LOCAL && route.driver === "codex") return "full-access"; // its sandbox doesn't work inside a container
   if (cfg.permissionMode === "bypassPermissions") return "full-access";
   if (cfg.permissionMode === "default") return "approval-required";
   if (cfg.permissionMode === "acceptEdits") return "auto-accept-edits";
@@ -510,6 +520,8 @@ async function runAgent(run, retry = false) {
   if (!route.ok) return putBack(run, route.error); // it was fine a moment ago, when the run was planned
   const sk = (run.sk = sessionKeyOf(rk, route.provider));
   const before = loadState();
+  const noSandbox = LOCAL && route.driver === "codex" && cfg.permissionMode !== "bypassPermissions" && engineNow.agents?.find((a) => a.id === "codex")?.sandbox === false;
+  if (noSandbox) return putBack(run, "Codex can't keep itself to the project's folder on this computer. Set Permissions to Full access in Settings, under Runs, or pick another model.");
   const thread = retry ? null : (before.sessions[sk] ?? null);
   run.fresh = !!thread && !!before.fresh?.[sk];
 
@@ -525,6 +537,14 @@ async function runAgent(run, retry = false) {
   write(mask.line(JSON.stringify({ type: "cf_start", agent, project: project ?? null, at: new Date().toISOString(), model: route.ref, tasks: tasks.map((t) => ({ id: t.id, title: t.title })) })));
 
   const since = Date.now();
+  // Whether it told someone something by itself: a finished command that posts in a channel or a chat.
+  const speaking = new Set();
+  const heard = (l) => {
+    if (!l.includes("tool_")) return;
+    const c = JSON.parse(l).message?.content?.[0];
+    if (c?.type === "tool_use" && /webchat\.mjs["']* +(post|reply)|discord\.mjs["']* +say/.test(c.input?.command ?? "")) speaking.add(c.id);
+    else if (c?.type === "tool_result" && speaking.has(c.tool_use_id) && !c.is_error) entry.spoke = true;
+  };
   const entry = { run, agent, project, since, live: `${agent}/live/${liveName}`, file: liveFile, turn: null, ending: null };
   running.set(rk, entry);
   saveRunning();
@@ -538,7 +558,7 @@ async function runAgent(run, retry = false) {
     const text = `${first ? `${role}\n\n---\n\n` : ""}${wakeMessage(run)}`;
     entry.turn = await engine.run(
       { thread, instance, model: route.model, cwd, title: `${m.name} · ${project ?? "general"}`, mode: modeFor(route, cfg), text, off: access.off(agent), fresh: run.fresh },
-      { onLine: (l) => write(mask.line(l)), onAsk: saveAsks },
+      { onLine: (l) => (heard(l), write(mask.line(l))), onAsk: saveAsks },
     );
     saveRunning();
     timer = setTimeout(() => entry.turn.stop("time"), cfg.limits.runTimeoutMinutes * 60 * 1000);
@@ -553,7 +573,20 @@ async function runAgent(run, retry = false) {
   saveAsks();
   write([...mask.end(), JSON.stringify({ type: "cf_end", code: res.ok ? 0 : 1, at: new Date().toISOString(), ...(res.files.length ? { files: res.files.slice(0, 200) } : {}) })]);
   if (leaving) return; // the daemon is stopping, and has put the work back already
+  if (!entry.spoke) answerFor(run, res, mgr);
   finishRun(run, retry, { res, route, m, sk, since, mgr, cfg });
+}
+
+// The owner wrote in a channel, and the agent answered the way one does: with its last message. It belongs there. (A
+// direct message shows the whole run anyway.)
+function answerFor(run, res, mgr) {
+  const text = mgr.redact(res.text ?? "").trim().slice(0, 8000);
+  if (!text || res.failure) return;
+  const places = new Map((run.jobs ?? []).filter((j) => BOSS.has(j.kind) && j.hq && !j.hq.chat).map((j) => [JSON.stringify(j.hq), j.hq]));
+  for (const at of places.values()) {
+    if (at.commands) commandPost({ from: run.agent, text });
+    else channelPost({ from: run.agent, project: at.project ?? null, text });
+  }
 }
 
 function finishRun(run, retry, { res, route, m, sk, since, mgr, cfg }) {

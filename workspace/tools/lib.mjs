@@ -63,6 +63,10 @@ const DEFAULTS = {
   },
 };
 
+// What agents may do on someone's own computer, as Settings calls it: work and have risky steps reviewed, ask first, or
+// anything.
+export const ACCESS = { auto: "auto", ask: "default", full: "bypassPermissions" };
+
 // workspace/config.json, merged over the defaults one level deep. With `runtime`, what was changed in the web app's
 // Settings (~/agents/runtime.json) goes on top; it is read on every call, so a change applies to the next run without a
 // restart.
@@ -80,6 +84,7 @@ export function config({ runtime = true } = {}) {
   num("runTimeoutMin", "runTimeoutMinutes");
   num("taskWakes", "taskWakes");
   num("projectWakes", "projectWakes");
+  if (LOCAL && ACCESS[rt.access]) out.permissionMode = ACCESS[rt.access];
   if (typeof rt.defaultModel === "string") out.models.default = rt.defaultModel;
   // Quick replies are light work too.
   if (typeof rt.lightModel === "string") out.models.light = out.models.chat = rt.lightModel;

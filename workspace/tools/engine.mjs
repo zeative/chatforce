@@ -272,14 +272,15 @@ export function createEngine({ dir, env = {}, log = console.log, progress = () =
     origin = `http://127.0.0.1:${port}`;
     for (const until = Date.now() + START_MS; ; await sleep(150)) {
       if (child !== p) throw new Error(`The engine stopped while it was starting. See ${join(dir, "engine.log")}`);
-      const up = await fetch(origin, { signal: AbortSignal.timeout(2000) }).then((r) => r.status > 0, () => false);
+      const up = await fetch(origin, { signal: AbortSignal.timeout(2000) }).then((r) => r.status < 500, () => false);
       if (up) break;
       if (Date.now() > until) {
         p.kill();
         throw new Error("The engine didn't start in time.");
       }
     }
-    token = await issueToken(exe);
+    // Right after its first start the engine may still be setting its data up.
+    for (let i = 0; !token; i++) token = await issueToken(exe).catch((e) => (i < 20 ? sleep(500).then(() => null) : Promise.reject(e)));
   }
   // A key of our own to the engine, for as long as this process runs.
   async function issueToken(exe) {

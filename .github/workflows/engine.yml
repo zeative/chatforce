@@ -30,6 +30,8 @@ jobs:
       run:
         shell: bash
     steps:
+      - name: Leave line ends alone
+        run: git config --global core.autocrlf false && git config --global core.longpaths true
       - uses: actions/checkout@v4
       - name: Which T3 Code
         id: t3
@@ -39,8 +41,6 @@ jobs:
           echo "url=$(jq -r .upstream engine/version.json)" >> "$GITHUB_OUTPUT"
       - name: Get it and apply the patch
         run: |
-          git config --global core.autocrlf false
-          git config --global core.longpaths true
           git init -q t3 && cd t3
           git fetch -q --depth 1 "${{ steps.t3.outputs.url }}.git" "${{ steps.t3.outputs.commit }}"
           git checkout -q FETCH_HEAD
@@ -48,7 +48,7 @@ jobs:
           git diff --stat
       - uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0, the one T3 Code uses
         with:
-          node-version-file: t3/package.json
+          node-version-file: package.json
           working-directory: t3
           cache: false
           run-install: false

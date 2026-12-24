@@ -2,7 +2,7 @@
 import { test, expect, beforeEach, afterEach, describe, setDefaultTimeout } from "bun:test";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createHmac, randomBytes } from "node:crypto";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 
 setDefaultTimeout(40_000);
@@ -20,7 +20,7 @@ afterEach(async () => {
 const ROOT = () => join(home, ".chatforce");
 async function open(more = {}) {
   const secret = randomBytes(32).toString("hex");
-  const p = Bun.spawn([process.execPath, LOCAL], { env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home, CF_ENGINE: join(import.meta.dir, "engine.mjs"), CF_MERGE_MS: "50", CF_LOCK_WAIT_MS: "800", ...more }, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+  const p = Bun.spawn([process.execPath, LOCAL], { env: { PATH: [join(home, ".local/bin"), process.env.PATH].join(delimiter), HOME: home, USERPROFILE: home, CF_ENGINE: join(import.meta.dir, "engine.mjs"), CF_MERGE_MS: "50", CF_LOCK_WAIT_MS: "800", ...more }, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
   procs.push(p);
   p.stdin.write(`${JSON.stringify({ secret, version: "1.2.3" })}\n`);
   p.stdin.flush();
@@ -78,6 +78,9 @@ describe("on someone's own computer", () => {
     mkdirSync(ROOT(), { recursive: true });
     writeFileSync(join(ROOT(), "agents.json"), JSON.stringify({ codex: { installed: true, status: "ready", models: [{ slug: "gpt-x", name: "GPT X" }] } }));
     writeFileSync(join(ROOT(), "answer"), "All set.");
+    // Codex is asked whether its sandbox works here.
+    mkdirSync(join(home, ".local/bin"), { recursive: true });
+    writeFileSync(join(home, ".local/bin/codex"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
     const c = await open();
     const cookie = await enter(c);
     const send = await fetch(`${c.url}/api/dm/qa`, { method: "POST", headers: { cookie, origin: c.url, "content-type": "application/json" }, body: JSON.stringify({ text: "Is it ready?" }) });
@@ -91,6 +94,12 @@ describe("on someone's own computer", () => {
     const call = JSON.parse(readFileSync(join(ROOT(), "calls.jsonl"), "utf8").split("\n")[0]);
     expect(call).toMatchObject({ instance: "qa--codex", mode: "auto" });
     expect(call.input).toContain("This is a person's own computer");
+    // What it runs finds this Chatforce: a project goes in its folder, not in the person's own.
+    expect(call.env).toMatchObject({ CF_AGENT: "qa", CF_HOME: ROOT(), CF_LOCAL: "1" });
+    const made = Bun.spawnSync([process.execPath, resolve(import.meta.dir, "../tools/board.mjs"), "new", "shop", "Shop", "A shop"], { env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home, ...call.env, CF_AGENT: "ceo" } });
+    expect(made.stdout.toString()).toContain("OK: project shop created");
+    expect(existsSync(join(ROOT(), "projects/shop/project.json"))).toBe(true);
+    expect(existsSync(join(home, "projects"))).toBe(false);
   });
 
   test("the page keeps its address, and there is one Chatforce per person", async () => {
