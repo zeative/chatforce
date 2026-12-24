@@ -1012,6 +1012,8 @@ function hqStateChanged(prev, next) {
     const n = new Notification(title, { body, icon: "/apple-touch-icon.png", tag: to });
     n.onclick = () => (window.focus(), (location.hash = to), n.close());
   };
+  const known = new Set((prev.asks ?? []).map((x) => x.id));
+  for (const x of next.asks ?? []) if (!known.has(x.id)) say(tr(L.ask.from, { name: member(x.agent).name }), x.kind === "question" ? (x.questions?.[0]?.question ?? "") : x.reason || x.text.slice(0, 120), x.project ? `#/p/${x.project}` : `#/dm/${x.agent}`);
   if (PREF.nCommands !== false && b.commands && b.commands !== a.commands) say(member("manager").name, "Sent you a message.", "#/commands");
   if (PREF.nDms !== false) for (const [k, at] of Object.entries(b.dms || {})) if (at && at !== a.dms?.[k]) say(member(k).name, "Sent you a message.", `#/dm/${k}`);
   if (PREF.nChannels) for (const [p, at] of Object.entries(b.projects || {})) if (at !== a.projects?.[p] && a.projects?.[p]) say(projectName(p), "New activity.", `#/p/${p}`);

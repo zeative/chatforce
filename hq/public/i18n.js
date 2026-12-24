@@ -23,6 +23,8 @@ window.I18N = {
     },
     // the page a new order starts on, and the controls on composers
     home: { title: "What should the team do?", who: "To", project: "Project", noProject: "No project", environment: "Environment", addProvider: "Add provider", signedOut: "Not signed in", missing: "Not installed", checking: "Checking…" },
+    // what an agent waits for, above the composer
+    ask: { from: ({ name }) => `${name} needs you`, needs: "Needs you", count: ({ n }) => `1 of ${n}`, yes: "Allow", always: "Always allow", no: "Decline", answer: "Answer", else: "Something else" },
     // what stops the team from working, above the composer
     need: {
       notRunning: "The agent server isn't running.",
@@ -152,6 +154,7 @@ window.I18N = {
     noResults: ({ q }) => `No results for “${q}”`,
     messageTo: ({ name }) => `Message ${name}`,
     messageTeam: "Message the team",
+    projectGone: "There's no such project here",
     projectClosed: "This project is closed",
     mentionHeading: "Agents",
     needMention: "Mention an agent with @ so someone gets this message.",

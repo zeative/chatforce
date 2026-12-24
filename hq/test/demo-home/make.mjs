@@ -18,7 +18,7 @@ export const OPS = [
   "provider.save", "provider.delete", "provider.test", "tool.save", "tool.toggle", "tool.access", "tool.delete", "tool.test",
   "skill.save", "skill.import", "skill.toggle", "skill.delete", "member.save", "member.remove", "member.restore", "company.set",
   "discord.connect", "discord.disconnect", "github.connect", "secret.set", "secret.delete", "model.member", "model.project",
-  "runtime.set", "runs.pause", "runs.resume", "service.restart", "service.stop", "service.start", "manager.restart",
+  "runtime.set", "runs.pause", "runs.resume", "run.answer", "service.restart", "service.stop", "service.start", "manager.restart",
 ];
 export const CAN = ["provider", "tool", "skill", "member", "company", "discord", "github"];
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -169,6 +169,7 @@ export function make(home, kind = "v2") {
   // Made-up values: the web app only ever shows the names.
   put(kind === "v1" ? ".config/zlabs/secrets.env" : ".config/chatforce/secrets.env", empty ? "" : ["OPENROUTER_API_KEY=demo-openrouter", "GITHUB_PERSONAL_ACCESS_TOKEN=demo-github", "FIGMA_API_KEY=demo-figma", "ELEVENLABS_API_KEY=demo-elevenlabs", "STRIPE_TEST_KEY=demo-stripe", ...(kind === "v1" ? ["CLAUDE_OAUTH_B=demo-oauth", "COHERE_API_KEY=demo-cohere", "VERCEL_TOKEN=demo-vercel"] : [])].join("\n") + "\n");
   put("agents/_running.json", {});
+  put("agents/_asks.json", []);
   put("agents/_commands.json", { at: at(0), sync: { ok: true }, manager: { state: "idle", since: null }, messages: [] });
   put("agents/_edges.jsonl", "");
   put("agents/_channel.jsonl", "");
@@ -189,6 +190,11 @@ export function make(home, kind = "v2") {
     messages: COMMANDS.map(([m, from, via, text], i) => ({ id: String(1300000000000000000n + BigInt(i)), at: at(m), from, ...(via ? { via } : {}), text })),
   });
   for (const [k, list] of Object.entries(DMS)) put(`agents/${k}/chat/hq-owner-${k}.jsonl`, lines(list.map(([m, from, text]) => ({ from, text, at: at(m) }))));
+
+  put("agents/_asks.json", [
+    { id: "ask-1", agent: "backend", project: "kite-store", at: at(1), kind: "approval", text: "bun run db:migrate --env staging", reason: "Adds the cart_total column on staging" },
+    { id: "ask-2", agent: "designer", project: "brand-refresh", at: at(2), kind: "question", questions: [{ id: "q1", header: "Direction", question: "Which direction should I take further?", options: [{ label: "A, the folded kite" }, { label: "B, the loose line" }, { label: "Both" }] }] },
+  ]);
 
   // Work logs: what finished today, and five people at work right now, four of them on the store.
   const file = (min, project) => `${at(min).replace(/[:.]/g, "-")}__${project}.jsonl`;

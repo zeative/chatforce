@@ -159,6 +159,13 @@ const DO = {
   "runtime.set": (a) => (a.value == null ? delete snap.runtime.set[a.field] : (snap.runtime.set[a.field] = a.value), "Saved."),
   "runs.pause": () => ((snap.paused = true), "Runs are paused."),
   "runs.resume": () => ((snap.paused = false), "Runs are back on."),
+  "run.answer": ({ id, ok }) => {
+    const file = join(home, "agents", "_asks.json");
+    const all = read(file, []);
+    if (!all.some((a) => a.id === id)) throw new Error("That was answered already, or the run is over.");
+    write(file, all.filter((a) => a.id !== id));
+    return ok == null ? "Answered." : ok ? "Allowed." : "Declined.";
+  },
   "content.pause": () => ((snap.contentPaused = true), "Paused."),
   "content.resume": () => ((snap.contentPaused = false), "Resumed."),
   "service.restart": (a) => ((snap.services.find((s) => s.name === a.name).status = "online"), `${a.name} restarted.`),
@@ -222,6 +229,15 @@ async function messages() {
     unlinkSync(join(outbox, f));
     if (!m) continue;
     const at = () => new Date().toISOString();
+    // Files wait next to the message; the web app reads them from the agents' home.
+    const files = (m.files ?? []).map(({ file, name }) => {
+      const dir = join(home, "agents", m.type === "commands" ? "_commands-files" : "_hq-files");
+      mkdirSync(dir, { recursive: true });
+      const buf = readFileSync(join(outbox, "att", file));
+      writeFileSync(join(dir, file), buf);
+      return { file, name, size: buf.length, ...(/\.(png|jpe?g|gif|webp)$/.test(file) ? { type: "image" } : {}) };
+    });
+    const has = files.length ? { files } : {};
     const post = (e) => appendFileSync(join(home, "agents", "_channel.jsonl"), `${JSON.stringify({ at: at(), ...e })}\n`);
     if (m.type === "commands") {
       const C = join(home, "agents", "_commands.json");
@@ -230,17 +246,17 @@ async function messages() {
         c.messages.push({ id: String(1400000000000000000n + BigInt(Date.now()) + BigInt(sent++)), at: at(), ...e });
         write(C, { ...c, at: at(), sync: { ok: true }, manager: { state, since: at() } });
       };
-      add({ from: "owner", via: "hq", text: m.text }, "busy");
+      add({ from: "owner", via: "hq", text: m.text, ...has }, "busy");
       await wait(1500);
       add({ from: "manager", text: "On it. I'll hand this to the CEO and report back here." }, "idle");
     } else if (m.type === "channel") {
-      post({ from: "owner", project: m.project, text: m.text, ...(m.to?.length ? { to: m.to } : {}) });
+      post({ from: "owner", project: m.project, text: m.text, ...(m.to?.length ? { to: m.to } : {}), ...has });
       await wait(1200);
       post({ from: m.to?.[0] ?? "ceo", project: m.project, text: "Got it. I'll take this next." });
     } else if (m.chatId) {
       const file = join(home, "agents", m.to, "chat", `${m.chatId}.jsonl`);
       mkdirSync(join(file, ".."), { recursive: true });
-      appendFileSync(file, `${JSON.stringify({ from: "owner", text: m.text, at: at() })}\n`);
+      appendFileSync(file, `${JSON.stringify({ from: "owner", text: m.text, at: at(), ...has })}\n`);
       await wait(1200);
       appendFileSync(file, `${JSON.stringify({ from: m.to, text: "Got it. I'll take this next.", at: at() })}\n`);
     }

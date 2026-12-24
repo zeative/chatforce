@@ -451,7 +451,7 @@ function showSetup() {
   const form = el(
     "form",
     { class: "login-card", novalidate: true, "aria-labelledby": "su-title" },
-    el("p", { class: "login-mark" }, mark(), META.brand),
+    el("p", { class: "login-mark" }, mark()),
     el("h1", { id: "su-title" }, tr(T.title, { b: META.brand })),
     el("div", { class: "su-label" }, el("label", { for: "su-code" }, T.code), el("button", { class: "su-cmd", type: "button", "data-tip": T.copy, "aria-label": `${T.copy}: ${T.command}`, onclick: () => copyText(T.command) }, el("code", {}, T.command), icon("copy", "ico-14"))),
     F.code.input,
@@ -625,11 +625,11 @@ function projectRow(p) {
     href(p.slug, "chat"),
     { on, unread, cls: "proj", "data-chan": p.slug },
     el("span", { class: "ch-top" }, el("span", { class: "ch-name" }, p.name), unread && !on ? unreadDot() : last ? el("span", { class: "ch-time" }, fmtShort(last)) : null),
-    el("span", { class: "ch-sub" }, here.length ? workersLine(here) : doneLine(p), p.counts.blocked ? el("span", { class: "warn" }, tr(L.nBlocked, { n: p.counts.blocked })) : null),
+    el("span", { class: "ch-sub" }, here.length ? workersLine(here) : doneLine(p), asksHere({ project: p.slug }).length ? el("span", { class: "warn" }, L.ask.needs) : p.counts.blocked ? el("span", { class: "warn" }, tr(L.nBlocked, { n: p.counts.blocked })) : null),
   );
 }
 const personRow = (to, key, { on, unread, live, cls = "", ...data }) =>
-  sideRow(to, { on, unread, cls: `dm ${cls}`, "data-key": key, ...data }, avatar(key, 20), el("span", { class: "ch-name" }, member(key).name), live ? shimmer(L.status.working, "ch-live") : unread && !on ? unreadDot() : null);
+  sideRow(to, { on, unread, cls: `dm ${cls}`, "data-key": key, ...data }, avatar(key, 20), el("span", { class: "ch-name" }, member(key).name), asksHere({ key }).length ? el("span", { class: "warn" }, L.ask.needs) : live ? shimmer(L.status.working, "ch-live") : unread && !on ? unreadDot() : null);
 // Closing a direct message hides it until the agent writes again.
 let closedDMs = store.get("cf.closed-dms.v1", {});
 function closeDM(key) {
@@ -646,7 +646,7 @@ function dmRows() {
   const open = (k) => r.view === "dm" && r.a === k;
   const shut = (k) => closedDMs[k] && (!last[k] || closedDMs[k] >= last[k]);
   const list = dmMembers()
-    .filter((m) => (last[m.key] && !shut(m.key)) || open(m.key) || S.pending[m.key]?.length)
+    .filter((m) => (last[m.key] && !shut(m.key)) || open(m.key) || S.pending[m.key]?.length || asksHere({ key: m.key }).some((a) => !a.project))
     .sort((x, y) => String(last[y.key] || "~").localeCompare(String(last[x.key] || "~")));
   return [
     S.st.commands ? personRow(CMD_HREF, "manager", { on: r.view === "commands", unread: isUnread(CMD, act().commands), live: managerNow()?.state === "busy", cls: "mgr" }) : null,
@@ -1387,7 +1387,8 @@ function sendError() {
   S.sendError = null;
   return err;
 }
-// One thing that stops the team from working, and the one button that fixes it.
+// One thing that stops the team from working, and the one button that fixes it. `quiet` where the model control of the
+// composer already asks for a provider.
 function needNote(quiet) {
   const a = S.st?.agent;
   if (!a) return null;
@@ -1443,6 +1444,7 @@ function viewFeed(data, slug) {
   if (!S.q) rows.push(liveBlock(live), thinkingRows(think));
   S.hot = think.length > 0 || data.some((x) => x.live) || live.length > 0;
   const p = project(slug);
+  if (slug && !p) return keepScroll(() => patchView(scroller(nothing(L.projectGone))));
   const closed = p && p.status !== "active";
   const name = chanName(slug);
   const to = asked(ck);
@@ -1452,6 +1454,7 @@ function viewFeed(data, slug) {
       foot(
         needNote() ?? (pend.length ? bridgeNote(S.st?.bridge) : null),
         sendError(),
+        askCard(asksHere(slug ? { project: slug } : {})),
         composer({
           key: ck,
           mentions: true,
@@ -1580,8 +1583,9 @@ function viewCommands(d) {
       scroller(rows.length ? rows : S.q ? noResults() : nothing(L.noMessages)),
       foot(
         d.sync && !d.sync.ok && !S.st?.agent?.down ? el("p", { class: "note err" }, d.sync.stale ? L.commands.syncStale : tr(L.commands.syncError, { msg: d.sync.error ?? "" })) : null,
-        needNote() ?? [mg?.state === "down" ? el("p", { class: "note" }, L.commands.managerDown) : null, pend.length ? bridgeNote(d.bridge) : null],
+        needNote(true) ?? [mg?.state === "down" ? el("p", { class: "note" }, L.commands.managerDown) : null, pend.length ? bridgeNote(d.bridge) : null],
         sendError(),
+        askCard(asksHere({ key: "manager" })),
         composer({ key: CMD, where: name, placeholder: tr(L.messageTo, { name }), label: tr(L.messageTo, { name }), right: modelControl("manager"), onSend: sendCommands }),
       ),
     ),
@@ -1602,7 +1606,7 @@ function viewTeam() {
     [L.status.working, everyone.filter((m) => statusOf(m) === "working")],
     [L.status.idle, everyone.filter((m) => statusOf(m) !== "working")],
   ].filter(([, list]) => list.length);
-  keepScroll(() => patchView(part("page list", groups.length ? groups.map(([name, list]) => [el("h2", { class: "group" }, name, el("span", { class: "num" }, list.length)), list.map(teamRow)]) : noResults())));
+  keepScroll(() => patchView(part("page", groups.length ? groups.map(([name, list]) => [el("h2", { class: "group" }, name, el("span", { class: "num" }, list.length)), list.map(teamRow)]) : noResults())));
 }
 
 // ---------- team graph: who leads whom, who is at work, who works with whom ----------
@@ -2482,13 +2486,14 @@ function viewDM(d, key) {
   // At work on something this conversation doesn't show: its line comes last, as in a project's chat.
   if (run && !now && !S.q) out.push(liveBlock(runningOf(key), true));
   S.hot = think.length > 0 || !!run || all.some((x) => x.live);
-  const note = !d.canChat ? el("p", { class: "note" }, tr(L.noWebChat, { name: m.name })) : (needNote() ?? (pend.length ? bridgeNote(d.bridge) : null));
+  const note = !d.canChat ? el("p", { class: "note" }, tr(L.noWebChat, { name: m.name })) : (needNote(true) ?? (pend.length ? bridgeNote(d.bridge) : null));
   keepScroll(() =>
     patchView(
       scroller(out.length ? out : S.q ? noResults() : nothing(L.noMessages)),
       foot(
         note,
         sendError(),
+        askCard(asksHere({ key })),
         composer({
           key: dmKey(key),
           disabled: !d.canChat,

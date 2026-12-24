@@ -55,7 +55,7 @@ function modelOptions(row) {
   return [...row.options, ...more.filter((o) => !have.has(o.value))];
 }
 function modelControl(key) {
-  if (!S.st.agent) return null;
+  if (!S.st.agent?.known) return null;
   if (!connected()) return el("button", { class: "ctl", type: "button", "data-pick": "ctl:model", onclick: addProvider }, icon("plug"), el("span", {}, L.home.addProvider));
   const row = modelRow(key);
   if (!row) return null;
@@ -65,18 +65,15 @@ function modelControl(key) {
   const id = `model:${row.id}`;
   return pickButton(face, row.value ?? "", { id: "ctl:model", label: L.model, cls: "ctl", off: SET.busy.has(id), onPick: (v) => applySetting(row, { [row.valueKey || "value"]: v === "" ? (row.empty ?? null) : v }, id) });
 }
-// The list of providers, or Settings when there is no agent server yet to take one.
-async function addProvider() {
-  await loadSettings("once");
-  SET.data?.catalogs?.providers ? openCatalog("providers") : (location.hash = "#/settings/providers");
-}
+// Where to sign in to an agent that is there already, or to add a provider with a key.
+const addProvider = () => (location.hash = "#/settings/providers");
 // The composers' controls come from Settings, which is only asked for once someone looks at one, and again while nothing
 // can run yet.
 let asked1 = false;
 function homeReady() {
   if (!S.st.agent || !["home", "dm", "commands"].includes(S.route.view)) return;
   if (!asked1 || !connected() || localAgents().some((a) => a.state === "checking")) (asked1 = true), loadSettings("once");
-  if (HOME.queued && connected() && S.route.view === "home") (HOME.queued = false), COMP.send?.();
+  if (HOME.queued && connected() && S.route.view === "home" && !settingsOpen()) (HOME.queued = false), COMP.send?.();
 }
 
 // ---------- the page ----------
@@ -101,7 +98,7 @@ function viewHome() {
   const projects = activeProjects();
   const envs = envList();
   // Ready to type, except where that would bring up a keyboard over half the page.
-  if (S.firstPaint && matchMedia("(pointer: fine)").matches && !settingsOpen()) S.focusComposer = true;
+  if (S.firstPaint && !matchMedia("(pointer: coarse)").matches && !settingsOpen()) S.focusComposer = true;
   keepScroll(() =>
     patchView(
       part("home", [
@@ -111,7 +108,8 @@ function viewHome() {
         composer({
           key: "home",
           mentions: !!slug,
-          where: member(key).name,
+          disabled: !key,
+          where: key && member(key).name,
           placeholder: L.giveOrder,
           label: L.giveOrder,
           left: whoControl(key, pick("who"), [...manager, ...people()]),

@@ -230,6 +230,62 @@ async function pollRuns() {
   if (news) paintChannel(), renderPanel();
 }
 
+// ---------- what an agent waits for ----------
+// A yes or no on something it wants to do, or questions. It stands right above the composer of its project's chat and of
+// the direct message with it, one at a time, and the element stays the same until it is answered: what was typed or
+// picked is in it.
+const asksHere = ({ project: slug, key } = {}) => (S.st.asks ?? []).filter((a) => (!slug && !key) || (slug && a.project === slug) || (key && a.agent === key));
+const ASK_CARDS = new Map();
+function askCard(asks) {
+  const a = asks[0];
+  if (!a) return ASK_CARDS.clear(), null;
+  let n = ASK_CARDS.get(a.id);
+  if (!n) ASK_CARDS.set(a.id, (n = el("section", { class: "ask", "aria-label": tr(L.ask.from, { name: member(a.agent).name }) }, el("header", {}, avatar(a.agent, 20), el("b", {}, member(a.agent).name), el("span", { class: "ask-why" }, a.kind === "question" ? null : a.reason), el("span", { class: "ask-n num" })), a.kind === "question" ? questions(a) : approval(a))));
+  n.querySelector(".ask-n").textContent = asks.length > 1 ? tr(L.ask.count, { n: asks.length }) : "";
+  return n;
+}
+// Once sent, the card waits for its end; if the answer didn't get through it can be given again.
+async function answer(a, from, args) {
+  const box = from.closest(".ask");
+  const off = (yes) => box.querySelectorAll("button, input").forEach((x) => (x.disabled = yes));
+  off(true);
+  if (await applySetting({ op: "run.answer", args: { id: a.id } }, args, `ask:${a.id}`)) setTimeout(() => box.isConnected && off(false), 10_000);
+  else off(false);
+}
+function approval(a) {
+  const b = (cls, text, args) => el("button", { type: "button", class: cls, onclick: (e) => answer(a, e.currentTarget, args) }, text);
+  return [el("pre", {}, a.text), el("footer", {}, b("btn-plain", L.ask.no, { ok: false }), b("set-btn grey", L.ask.always, { ok: true, always: true }), b("set-btn", L.ask.yes, { ok: true }))];
+}
+function questions(a) {
+  const qs = a.questions ?? [];
+  const got = new Map(qs.map((q) => [q.id, new Set()]));
+  // One question with one choice is answered by the click; anything else by the button.
+  const quick = qs.length === 1 && !qs[0].multi && qs[0].options.length > 0;
+  const go = el("button", { type: "submit", class: "set-btn", disabled: true }, L.ask.answer);
+  const form = el("form", { onsubmit: (e) => (e.preventDefault(), answer(a, form, { answers: Object.fromEntries(qs.map((q) => [q.id, value(q)])) })) });
+  const own = (q) => form.querySelector(`[data-q="${CSS.escape(q.id)}"]`).value.trim();
+  const value = (q) => (q.multi ? [...got.get(q.id), ...(own(q) ? [own(q)] : [])] : own(q) || [...got.get(q.id)][0]);
+  const ready = () => (go.disabled = !qs.every((q) => value(q)?.length));
+  const option = (q, o) => {
+    const b = el("button", { type: "button", class: "ask-opt", "aria-pressed": "false", "data-tip": o.description || null }, o.label);
+    b.addEventListener("click", () => {
+      if (quick) return answer(a, b, { answers: { [q.id]: o.label } });
+      const mine = got.get(q.id);
+      const on = !mine.has(o.label);
+      if (!q.multi) mine.clear();
+      on ? mine.add(o.label) : mine.delete(o.label);
+      for (const x of b.parentNode.children) x.setAttribute("aria-pressed", String(mine.has(x.textContent)));
+      ready();
+    });
+    return b;
+  };
+  form.append(
+    ...qs.map((q) => el("div", { class: "ask-q" }, el("p", {}, q.question), q.options.length ? el("div", { class: "ask-opts" }, q.options.map((o) => option(q, o))) : null, el("input", { type: "text", "data-q": q.id, "aria-label": q.question, placeholder: q.options.length ? L.ask.else : L.ask.answer, autocomplete: "off", maxlength: 2000, oninput: ready }))),
+    el("footer", {}, go),
+  );
+  return form;
+}
+
 // ---------- rounds ----------
 // A round is an order and everything it set off, up to the next order or a long silence. Once it is over, what lies
 // between the order and the last word on it folds into one line. `msgs` are { at, from, id } (at in milliseconds), oldest
@@ -297,7 +353,7 @@ function logList(runs, withProject) {
   return out.length ? out : [S.q ? noResults() : nothing(L.noLogs)];
 }
 // Everyone's work, on the Team page.
-const viewWork = (runs) => keepScroll(() => patchView(part("page list", logList(runs, true))));
+const viewWork = (runs) => keepScroll(() => patchView(part("page", logList(runs, true))));
 // A run outside the projects, on a page of its own.
 function viewRun(d) {
   const c = (RUNS.get(`${d.agent}/${d.file}`) ?? {});

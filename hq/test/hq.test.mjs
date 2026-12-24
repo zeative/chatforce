@@ -1111,4 +1111,4 @@ describe("forms", () => {
     expect(() => splitCommand(`npx "open`)).toThrow();
   });
 });
-test("the demo knows every change in the contract", () => expect(OPS.length).toBe(30));
+test("the demo knows every change in the contract", () => expect(OPS.length).toBe(31));
