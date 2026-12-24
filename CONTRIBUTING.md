@@ -11,10 +11,16 @@ Thanks for helping. Bug reports, fixes, docs and new ideas are all welcome.
 ## Project layout
 
 ```
-docker-compose.yml         the full stack: agents + web app
+docs/local.md              how it runs on someone's own computer; docs/pieces.md: designs, documents, 3D models
+engine/                    the engine the agents run on: T3 Code's server and our patch (engine/README.md)
+docker-compose.yml         the full stack for a server: agents + web app
 Dockerfile, docker/        the agent container (Claude Code, Bun, Node.js, uv, git, gh, Chromium, tmux)
-workspace/                 seeded into the agent container's home
-  tools/agent.mjs          the daemon: queue, scheduler, one `claude -p` per run
+workspace/                 the agents' side; seeded into ~/.chatforce or the agent container's home
+  tools/local.mjs          starts everything on someone's own computer
+  tools/agent.mjs          the daemon: queue, scheduler, one conversation per member and project
+  tools/engine.mjs         starts the engine and talks to it; engine.json names the version
+  tools/os.mjs             what differs between Linux, macOS and Windows
+  tools/piece.mjs          things the team makes to be looked at
   tools/manage.mjs         providers, tools, skills, members, secrets; which key goes where
   tools/settings.mjs       applies what Settings sends, writes the snapshot the web app shows
   tools/webchat.mjs        messages between the owner and the team; commands.mjs is #commands
@@ -36,7 +42,8 @@ The web app and the agents share nothing but files. The web app writes messages 
 The tools and the web app run on [Bun](https://bun.sh) with nothing to install.
 
 ```bash
-cd workspace && bun test            # the agent side, with a stand-in for Claude Code
+cd workspace && bun test            # the agent side, with stand-ins for the engine and Claude Code
+bun workspace/test/e2e/local.mjs    # all of it on this computer: the real engine and Claude Code, a stand-in model
 cd hq && bun test test              # the web app
 hq/test/demo.sh up                  # the web app with a made-up company, no agents needed
 workspace/test/e2e/run.sh           # builds and drives the whole stack on port 4020, then removes it
@@ -56,7 +63,8 @@ Everything there is to add is one entry in [`hq/catalog.mjs`](hq/catalog.mjs) wi
 
 - Plain JavaScript modules, no build step, no framework, no dependencies in `hq/` and `workspace/`. Keep files readable top to bottom.
 - Comments explain why, not what. Every tool starts with a usage block; keep it in step with the code.
-- `workspace/tools/manage.mjs` stays self-contained: it takes every path it uses and imports nothing from the other tools.
+- `workspace/tools/manage.mjs` stays self-contained: it takes every path it uses and imports nothing from the other tools but `os.mjs`.
+- Everything in `hq/` and `workspace/tools/` also runs on macOS and Windows. No shell, no `/proc`, no fixed paths outside `os.mjs`.
 - Anything that comes from the web app, a model or the internet is checked where it enters. A key never appears in a log, a snapshot, an error or a command line.
 - Files are written whole and renamed into place (`writeAtomic`, `writeJson`): several processes read and write them at once.
 - Text on the web, the desktop and the phone: titles only, in plain English, no helper lines under labels. Errors say what went wrong. Use the real logo of anything that has one.

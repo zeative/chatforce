@@ -15,7 +15,7 @@ beforeEach(() => {
 afterEach(async () => {
   for (const p of procs) p.stdin.end();
   await Promise.all(procs.map((p) => Promise.race([p.exited, Bun.sleep(12_000).then(() => p.kill("SIGKILL"))])));
-  rmSync(home, { recursive: true, force: true });
+  rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 }); // Windows lets go of files a moment later
 });
 const ROOT = () => join(home, ".chatforce");
 async function open(more = {}) {

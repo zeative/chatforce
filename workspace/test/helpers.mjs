@@ -22,7 +22,7 @@ export function tempHome() {
     home, put,
     read: (file) => readFileSync(join(home, file), "utf8"),
     json: (file) => JSON.parse(readFileSync(join(home, file), "utf8")),
-    end: () => rmSync(home, { recursive: true, force: true }),
+    end: () => rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 }),
   };
 }
 export const manager = (h, more = {}) => createManager({ home: h.home, claudeLogin: () => null, ...more });
