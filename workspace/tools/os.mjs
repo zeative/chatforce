@@ -31,7 +31,7 @@ export const BUN = process.execPath;
 export function launch(name) {
   const path = which(name);
   if (!path || !/\.(cmd|bat)$/i.test(path)) return [path ?? name];
-  const target = read(path).match(/"%(?:~dp0|dp0%)\\?((?!node\.exe")[^"]+\.(?:exe|c?js|mjs))"/i)?.[1];
+  const target = read(path).match(/"%(?:~dp0|dp0%)(?!\\?node\.exe")\\?([^"]+\.(?:exe|c?js|mjs))"/i)?.[1];
   const file = target && resolve(dirname(path), target);
   if (!file || !existsSync(file)) return [process.env.ComSpec ?? "cmd.exe", "/d", "/c", path];
   return /\.exe$/i.test(file) ? [file] : [which("node") ?? BUN, file];
