@@ -40,6 +40,7 @@ img, svg { max-width: 100%; height: auto; border-radius: 6px; }
   main { padding: 30px 22px 56px; border-radius: 0; }
   h1 { font-size: 28px; }
 }
+@media (min-width: 560px) and (max-width: 760px) { main { padding: 48px 52px 72px; } h1 { font-size: 31px; } }
 @page { size: A4; margin: 20mm 21mm; }
 @media print {
   html { background: #fff; }

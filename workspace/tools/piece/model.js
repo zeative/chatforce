@@ -11,10 +11,11 @@
   set("shadow-intensity", q.get("shadow") ?? "0.9");
   for (const [k, x] of Object.entries({ "shadow-softness": "0.8", "tone-mapping": "neutral", "interaction-prompt": "none", "min-field-of-view": "8deg", "max-camera-orbit": "auto 175deg auto", "interpolation-decay": "90", "camera-controls": "", autoplay: "", "touch-action": "none" })) set(k, x);
   v.addEventListener("error", () => document.body.append(Object.assign(document.createElement("p"), { textContent: "This model can't be shown." })));
+  v.append(Object.assign(document.createElement("i"), { slot: "progress-bar" })); // no line across the top while it loads
   document.body.append(v);
 
   const vec = (p) => ({ x: p.x, y: p.y, z: p.z });
-  const spots = new Map(); // pin → its hotspot, an empty element model-viewer keeps in place
+  const spots = new Map(); // pin → where its hotspot is, an empty element that model-viewer keeps in place
   let to = null; // where the camera goes while the app turns it
   window.pieceHooks?.({
     at(x, y) {
@@ -25,17 +26,24 @@
     find(pin) {
       if (!pin.at3) return { x: (pin.px ?? 0.5) * innerWidth, y: (pin.py ?? 0.5) * innerHeight, found: false };
       const s = (p) => `${p.x} ${p.y} ${p.z}`;
+      const name = `hotspot-${pin.id}`, position = s(pin.at3), normal = s(pin.n3 ?? { x: 0, y: 1, z: 0 });
       if (!spots.has(pin.id)) {
         const h = document.createElement("i");
-        h.slot = `hotspot-${pin.id}`;
-        h.dataset.position = s(pin.at3);
-        h.dataset.normal = s(pin.n3 ?? { x: 0, y: 1, z: 0 });
+        h.slot = name;
+        Object.assign(h.dataset, { position, normal });
         v.append(h);
-        spots.set(pin.id, h);
+      } else if (spots.get(pin.id) !== position) v.updateHotspot({ name, position, normal });
+      spots.set(pin.id, position);
+      const now = v.queryHotspot(name);
+      if (!now?.canvasPosition) {
+        requestAnimationFrame(() => window.pieceMoved?.()); // it is there with the next picture
+        return { x: (pin.px ?? 0.5) * innerWidth, y: (pin.py ?? 0.5) * innerHeight, found: true };
       }
-      const now = v.queryHotspot(`hotspot-${pin.id}`);
-      if (!now?.canvasPosition) return { x: -99, y: -99, found: true, hidden: true };
       return { x: now.canvasPosition.x, y: now.canvasPosition.y, found: true, hidden: !now.facingCamera };
+    },
+    where() {
+      const o = v.loaded ? v.getCameraOrbit() : null;
+      return o ? { orbit: `${o.theta.toFixed(3)}rad ${o.phi.toFixed(3)}rad ${o.radius.toFixed(4)}m` } : {};
     },
     move(x, y, dx, dy, wheel) {
       const o = to ?? v.getCameraOrbit();
@@ -50,6 +58,7 @@
     if (e.detail.source === "user-interaction") to = null;
     window.pieceMoved?.();
   });
+  addEventListener("resize", () => setTimeout(() => window.pieceMoved?.(), 250)); // the picture follows a moment later
   v.addEventListener("load", () => {
     document.documentElement.dataset.loaded = "1";
     window.pieceMoved?.();

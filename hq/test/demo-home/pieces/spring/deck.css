@@ -1,0 +1,9 @@
+@import "fonts.css";
+:root { --sky: #a6d1ec; --ink: #12243d; --red: #e8412b; --sun: #ffd13b; --paper: #f6f9fb; --soft: #4d6078; }
+section { padding: 72px 80px; background: var(--paper); color: var(--ink); font: 400 28px/1.4 "Familjen Grotesk", sans-serif; }
+h1, h2, p, ol, ul { margin: 0; padding: 0; }
+h1 { font-size: 118px; line-height: .94; letter-spacing: -.045em; }
+h2 { max-width: 19em; font-size: 52px; line-height: 1.06; letter-spacing: -.035em; text-wrap: balance; }
+.sky { background: var(--sky); }
+.ink { background: var(--ink); color: #fff; }
+.foot { position: absolute; left: 80px; right: 80px; bottom: 52px; font-size: 22px; color: var(--soft); }

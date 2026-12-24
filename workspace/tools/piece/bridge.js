@@ -5,7 +5,7 @@
 //                { piece: 1, q, op: "find", pins }         where pins are now: [{ id, x, y, found, hidden }]
 //                { piece: 1, op: "move", x, y, dx, dy }    scroll (or turn a 3D model) while the app holds the pointer
 //   page → app   { piece: 1, a, ... }                     an answer
-//                { piece: 1, ev: "ready", w, h } · "moved" · { ev: "key", key }
+//                { piece: 1, ev: "ready", w, h } · { ev: "moved", x, y } (how far it is scrolled) · { ev: "key", key }
 (() => {
   if (window === parent) return;
   const say = (m) => parent.postMessage({ piece: 1, ...m }, "*");
@@ -89,6 +89,7 @@
       scrollBy({ left: dx, top: dy, behavior: "instant" });
     },
   };
+  hooks.where = () => ({ x: Math.round(page().x), y: Math.round(page().y) });
   // The 3D viewer has its own idea of a spot (model.js).
   window.pieceHooks = (h) => (hooks = { ...hooks, ...h });
 
@@ -108,7 +109,7 @@
   const moved = () => {
     if (due) return;
     due = true;
-    requestAnimationFrame(() => ((due = false), say({ ev: "moved" })));
+    requestAnimationFrame(() => ((due = false), say({ ev: "moved", ...hooks.where() })));
   };
   window.pieceMoved = moved;
   addEventListener("scroll", moved, { capture: true, passive: true });

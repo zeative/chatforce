@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kite Store</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="delta" viewBox="0 0 400 230"><path fill="var(--a)" d="M200 0 0 170l120-14z"/><path fill="var(--b)" d="M200 0l200 170-120-14z"/><path fill="var(--c)" d="M200 0 120 156l80 34z"/><path fill="var(--d)" d="M200 0v190l80-34z"/><path fill="var(--b)" d="m200 60-26 96 26 60z"/></symbol>
+  <symbol id="diamond" viewBox="0 0 220 280"><path fill="var(--a)" d="M110 0 0 98h110z"/><path fill="var(--b)" d="M110 0v98h110z"/><path fill="var(--c)" d="M0 98h110v182z"/><path fill="var(--d)" d="M110 98h110L110 280z"/></symbol>
+  <symbol id="box" viewBox="0 0 230 252"><path fill="var(--b)" opacity=".55" d="M94 0l130 24v62L94 62z"/><path fill="var(--d)" opacity=".7" d="M94 130l130 24v62L94 192z"/><path fill="var(--a)" d="M4 26 94 0v62L4 88z"/><path fill="var(--c)" d="M4 156l90-26v62L4 218z"/><path fill="var(--a)" d="m4 26 130 26v62L4 88z"/><path fill="var(--b)" d="m134 52 90-28v62l-90 28z"/><path fill="var(--c)" d="m4 156 130 26v62L4 218z"/><path fill="var(--d)" d="m134 182 90-28v62l-90 28z"/><path fill="none" stroke="var(--ink)" stroke-width="3" d="M4 20v204M134 46v204M224 18v204"/></symbol>
+  <symbol id="foil" viewBox="0 0 380 170"><path fill="var(--a)" d="M0 96C40 20 120 0 190 0v74C120 74 60 90 34 132z"/><path fill="var(--b)" d="M190 0c70 0 150 20 190 96l-34 36C320 90 260 74 190 74z"/><path fill="none" stroke="var(--ink)" stroke-opacity=".28" stroke-width="2" d="M60 42 84 92M124 12l12 66M190 0v74M256 12l-12 66M320 42l-24 50"/><path fill="none" stroke="var(--ink)" stroke-width="1.5" d="M34 132 190 168 346 132M136 78l54 90 54-90"/></symbol>
+</svg>
+
+<header class="top">
+  <a class="name" href="#">Kite Store</a>
+  <nav><a href="#kites">Kites</a><a href="#parts">Spare parts</a><a href="#wind">Wind map</a></nav>
+  <a class="cart" href="#">Cart <b>1</b></a>
+</header>
+
+<main>
+  <section class="hero">
+    <svg class="big" style="--a:var(--red);--b:var(--sun);--c:#fff;--d:var(--ink)" aria-hidden="true"><use href="#delta"/></svg>
+    <svg class="line" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M100 0C82 46 40 84 0 100" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>
+    <div class="say">
+      <h1>Kites for the wind you actually have</h1>
+      <p>Pick the wind at your spot. We show the kites that stay up in it, and leave out the rest.</p>
+      <div class="wind" id="wind" role="radiogroup" aria-label="Wind">
+        <label><input type="radio" name="w"><span><b>1</b>Barely</span></label>
+        <label><input type="radio" name="w"><span><b>2</b>Light</span></label>
+        <label><input type="radio" name="w" checked><span><b>3</b>Gentle</span></label>
+        <label><input type="radio" name="w"><span><b>4</b>Steady</span></label>
+        <label><input type="radio" name="w"><span><b>5</b>Strong</span></label>
+      </div>
+      <a class="buy" href="#kites">See 14 kites</a>
+    </div>
+  </section>
+
+  <section class="kites" id="kites">
+    <h2>Flying today in a gentle breeze</h2>
+    <ul>
+      <li><div class="sky"><svg style="--a:var(--red);--b:var(--red-2);--c:var(--sun);--d:#ffe58a" width="220" height="126"><use href="#delta"/></svg></div>
+        <h3>Heron delta</h3><p class="price">€64</p><p class="range" style="--from:1;--to:3">Wind 1 to 3</p></li>
+      <li><div class="sky"><svg style="--a:var(--sun);--b:#ffe58a;--c:var(--ink);--d:#2c4263" width="126" height="160"><use href="#diamond"/></svg></div>
+        <h3>First diamond</h3><p class="price">€29</p><p class="range" style="--from:2;--to:4">Wind 2 to 4</p></li>
+      <li><div class="sky"><svg style="--a:#fff;--b:#e6edf2;--c:var(--red);--d:var(--red-2)" width="150" height="164"><use href="#box"/></svg></div>
+        <h3>Lighthouse box</h3><p class="price">€88</p><p class="range" style="--from:3;--to:5">Wind 3 to 5</p></li>
+      <li><div class="sky"><svg style="--a:var(--ink);--b:#2c4263" width="230" height="103"><use href="#foil"/></svg></div>
+        <h3>Pocket foil</h3><p class="price">€47</p><p class="range" style="--from:2;--to:5">Wind 2 to 5</p></li>
+    </ul>
+  </section>
+
+  <section class="parts" id="parts">
+    <div>
+      <h2>A broken spar isn’t the end of a kite</h2>
+      <p>Every part of every kite we sell can be ordered on its own, cut to length, for as long as we exist. Most repairs take ten minutes and no tools.</p>
+      <a class="quiet" href="#">Find a part</a>
+    </div>
+    <table>
+      <tr><td>Carbon spar, 5 mm</td><td>€6</td></tr>
+      <tr><td>Ripstop patch, 12 colors</td><td>€3</td></tr>
+      <tr><td>Dyneema line, 50 m</td><td>€14</td></tr>
+      <tr><td>Tail, 4 m</td><td>€8</td></tr>
+      <tr><td>Hand winder</td><td>€9</td></tr>
+    </table>
+  </section>
+</main>
+
+<footer>
+  <p>Orders before 15:00 fly the same day.</p>
+  <p>Kite Labs, Harbour 4</p>
+</footer>
+</body>
+</html>

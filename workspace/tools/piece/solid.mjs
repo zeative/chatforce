@@ -132,7 +132,7 @@ export function toStl(parts) {
 }
 
 // `main` gives one solid or a list. colorize() sets a color; name, metalness, roughness, emissive and clearcoat can be
-// set on a solid as plain properties.
+// set on a solid as plain properties; print: false keeps it out of the STL.
 export function solids(result) {
   const notes = [];
   const n01 = (v, other) => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : other);
@@ -147,7 +147,7 @@ export function solids(result) {
       return [];
     }
     smooth(tris);
-    return [{ name: String(g.name || `Part ${i + 1}`).slice(0, 60), tris, look: { color: Array.isArray(g.color) ? g.color : [0.78, 0.79, 0.82, 1], metalness: n01(g.metalness, 0), roughness: n01(g.roughness, 0.55), emissive: Array.isArray(g.emissive) ? g.emissive : null, clearcoat: n01(g.clearcoat, 0) } }];
+    return [{ name: String(g.name || `Part ${i + 1}`).slice(0, 60), tris, print: g.print !== false, look: { color: Array.isArray(g.color) ? g.color : [0.78, 0.79, 0.82, 1], metalness: n01(g.metalness, 0), roughness: n01(g.roughness, 0.55), emissive: Array.isArray(g.emissive) ? g.emissive : null, clearcoat: n01(g.clearcoat, 0) } }];
   });
   return { parts, notes };
 }
@@ -161,14 +161,14 @@ if (import.meta.main) {
     const { parts, notes } = solids(await main({}));
     if (!parts.length) throw new Error(["main() gave no solid.", ...notes].join(" "));
     writeFileSync(join(out, "model.glb"), toGlb(parts));
-    writeFileSync(join(out, "model.stl"), toStl(parts));
+    writeFileSync(join(out, "model.stl"), toStl(parts.filter((p) => p.print)));
     const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
     let count = 0;
     for (const p of parts) for (const t of p.tris) {
       count++;
       for (const v of t.p) for (let i = 0; i < 3; i++) (min[i] = Math.min(min[i], v[i])), (max[i] = Math.max(max[i], v[i]));
     }
-    console.log(JSON.stringify({ size: max.map((x, i) => Math.round((x - min[i]) * 10) / 10), parts: parts.map((p) => p.name), triangles: count, notes }));
+    console.log(JSON.stringify({ size: max.map((x, i) => Math.round((x - min[i]) * 10) / 10), parts: [...new Set(parts.map((p) => p.name))], triangles: count, notes }));
   } catch (e) {
     const at = e?.stack?.match(/([^\s/\\]+\.js):(\d+)/);
     console.error(`${e?.message ?? e}${at && !/solid|jscad/.test(at[1]) ? ` (${at[1]}:${Math.max(1, Number(at[2]) - 2)})` : ""}`);

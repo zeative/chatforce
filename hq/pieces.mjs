@@ -116,6 +116,9 @@ const versionsOf = (project, id) => once(at(project, id, "versions.jsonl"), (f) 
 const doneIn = (project, id) => join(ctx.DATA, "projects", project, "pieces", id, "comments.jsonl");
 const doneOf = (project, id) => once(doneIn(project, id), (f) => new Map(parseLines(readText(f) ?? "").filter((x) => PIN.test(str(x.done))).map((x) => [x.done, { by: SLUG.test(str(x.by)) ? x.by : "", at: when(x.at) }])));
 
+const runningFile = () => join(ctx.DATA, "agents", "_running.json");
+const busy = (project, key) => Object.entries(obj(readJson(runningFile()))).some(([k, r]) => (k.startsWith(`${key}@`) || r?.agent === key) && (k.split("@")[1] === project || r?.project === project));
+
 // A file by its hash. What is read must be what the name says.
 function content(project, id, hash) {
   const path = at(project, id, "files", hash);
@@ -129,7 +132,7 @@ function idsOf(project) {
 }
 
 // ---------- pins ----------
-// The owner's comments, each on a spot: { id, file, v, note, at, px, py, sel, text, fx, fy, at3, n3, closed }. They live in the
+// The owner's comments, each on a spot: { id, file, view, v, note, at, px, py, sel, text, fx, fy, at3, n3, closed }. They live in the
 // web app's own state; the team gets each one as a message in the project's channel.
 const pinFile = () => join(ctx.STATE, "pieces.json");
 const pinsAll = () => obj(readJson(pinFile()));
@@ -158,11 +161,13 @@ function spotOf(b) {
   const spot = { px: part(b.px), py: part(b.py), fx: part(b.fx), fy: part(b.fy), sel: oneLine(b.sel, 300).replace(/[^\w\s.#>:()\[\]="'~^$*|\\-]/gu, ""), text: words(b.text, 120), at3: vec(b.at3), n3: vec(b.n3) };
   return spot.px === undefined || spot.py === undefined ? null : Object.fromEntries(Object.entries(spot).filter(([, v]) => v !== undefined && v !== ""));
 }
+// A page can be on several boards, each with its own width.
+const keyOf = (view) => (view.w ? `${view.file}@${view.w}` : view.file);
 const round = (n, d = 1) => String(Math.round(n * 10 ** d) / 10 ** d);
-export function messageFor({ id, title, v, pin, code }) {
+export function messageFor({ id, title, v, pin, code, board }) {
   // JSCAD counts in millimetres with Z up, a GLB file in metres with Y up; the agent reads the numbers of its own file.
   const p = pin.at3;
-  const where = p ? (code ? `x ${round(p.x * 1000)}, y ${round(-p.z * 1000)}, z ${round(p.y * 1000)} mm` : `x ${round(p.x, 3)}, y ${round(p.y, 3)}, z ${round(p.z, 3)} m`) : `${round(pin.px * 100)}%, ${round(pin.py * 100)}%`;
+  const where = p ? (code ? `x ${round(p.x * 1000)}, y ${round(-p.z * 1000)}, z ${round(p.y * 1000)} mm` : `x ${round(p.x, 3)}, y ${round(p.y, 3)}, z ${round(p.z, 3)} m`) : `${round(pin.px * 100)}%, ${round(pin.py * 100)}%${board ? ` of ${board.title}, ${board.w} wide` : ""}`;
   const what = [p ? "" : pin.sel && cut(pin.sel, 200), pin.text && `${p ? "part " : ""}"${pin.text}"`].filter(Boolean).join(" ");
   return `> ${title} v${v} · pieces/${id}/${pin.file} · comment ${pin.id}\n> at ${where}${what ? `: ${what}` : ""}\n\n${pin.note}`;
 }
@@ -266,11 +271,11 @@ async function answer(req, url) {
     const x = of ? pick(of) : last;
     if (!x) return json({ error: MSG.version }, 404);
     const base = `/p/${tokenFor(project, id, x.v)}/`;
-    const v = createHash("sha256").update([base, stamp(at(project, id, "versions.jsonl")), stamp(doneIn(project, id)), stamp(pinFile())].join("|")).digest("base64url").slice(0, 16);
+    const v = createHash("sha256").update([base, stamp(at(project, id, "versions.jsonl")), stamp(doneIn(project, id)), stamp(pinFile()), busy(project, last.by)].join("|")).digest("base64url").slice(0, 16);
     return versionedJson(url, v, () => {
       const pins = objects(pinsAll()[key]), done = doneOf(project, id);
       return {
-        ...brief(project, id, last, pins, done), shown: { v: x.v, at: x.at, by: x.by, note: x.note, title: x.title, base, views: x.views },
+        ...brief(project, id, last, pins, done), busy: busy(project, last.by), shown: { v: x.v, at: x.at, by: x.by, note: x.note, title: x.title, base, views: x.views },
         versions: versions.map((y) => ({ v: y.v, at: y.at, by: y.by, note: y.note, thumb: !!y.thumb })).reverse(),
         downloads: [...x.downloads.map(({ file, ...d }) => d), ...(x.source.size > 1 || !x.downloads.length ? [{ id: "zip", name: "ZIP" }] : [])],
         pins: pins.map((p) => ({ ...p, done: done.get(p.id) ?? null })),
@@ -319,14 +324,14 @@ async function answer(req, url) {
       return json({ ok: true }, 202);
     }
     const spot = spotOf(body);
-    const view = x.views.find((w) => w.file === body.file);
+    const view = x.views.find((w) => keyOf(w) === body.view);
     const note = plainText(str(body.note, 4000)).trim();
     if (!spot || !view) return json({ error: MSG.spot }, 400);
     if (!note || note.length > 1200) return json({ error: MSG.note }, 400);
     const pins = objects(pinsAll()[key]);
-    const pin = { id: [...randomBytes(6)].map((b) => "abcdefghjkmnpqrstuvwxyz23456789"[b % 31]).join(""), file: view.source, view: view.file, v: x.v, note, at: new Date().toISOString(), ...spot };
+    const pin = { id: [...randomBytes(6)].map((b) => "abcdefghjkmnpqrstuvwxyz23456789"[b % 31]).join(""), file: view.source, view: keyOf(view), v: x.v, note, at: new Date().toISOString(), ...spot };
     if (!savePins(key, [...pins, pin])) return json({ error: MSG.store }, 503);
-    if (!send(messageFor({ id, title: x.title, v: x.v, pin, code: /\.js$/i.test(view.source) }))) {
+    if (!send(messageFor({ id, title: x.title, v: x.v, pin, code: /\.js$/i.test(view.source), board: x.kind === "design" && x.views.length > 1 ? view : null }))) {
       savePins(key, pins);
       return json({ error: MSG.outbox }, 503);
     }

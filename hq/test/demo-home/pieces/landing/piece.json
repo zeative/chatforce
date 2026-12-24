@@ -1,0 +1,9 @@
+{
+  "kind": "design",
+  "title": "Landing page",
+  "boards": [
+    { "file": "index.html", "title": "Desktop", "w": 1440 },
+    { "file": "index.html", "title": "Tablet", "w": 834 },
+    { "file": "index.html", "title": "Phone", "w": 390 }
+  ]
+}

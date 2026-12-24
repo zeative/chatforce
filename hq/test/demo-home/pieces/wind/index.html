@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wind map</title>
+<style>
+@import "fonts.css";
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { display: grid; grid-template-columns: 380px 1fr; margin: 0; background: #f6f9fb; color: #12243d; font: 400 17px/1.45 "Familjen Grotesk", sans-serif; }
+aside { display: flex; flex-direction: column; min-height: 0; padding: 34px 0 0; }
+h1 { margin: 0 32px 6px; font-size: 38px; line-height: 1; letter-spacing: -.035em; }
+.when { margin: 0 32px 22px; color: #4d6078; }
+ul { flex: 1; overflow-y: auto; margin: 0; padding: 0; list-style: none; border-top: 1px solid #d5e0e8; }
+li button { display: grid; grid-template-columns: 1fr auto; width: 100%; padding: 15px 32px; border: 0; border-bottom: 1px solid #d5e0e8; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+li b { font-size: 19px; font-weight: 600; letter-spacing: -.015em; }
+li span { color: #4d6078; font-size: 15px; }
+li i { grid-row: 1 / 3; grid-column: 2; align-self: center; font: 700 34px/1 "Familjen Grotesk"; letter-spacing: -.04em; }
+li [aria-pressed=true] { background: #12243d; color: #fff; }
+li [aria-pressed=true] span { color: #c3cedc; }
+li :focus-visible { outline: 3px solid #e8412b; outline-offset: -3px; }
+.map { position: relative; min-width: 0; background: #a6d1ec; overflow: hidden; }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+@media (max-width: 760px) { body { grid-template-columns: 1fr; grid-template-rows: 46% 1fr; } .map { order: -1; } aside { padding-top: 22px; } h1 { font-size: 30px; margin-inline: 20px; } .when { margin: 0 20px 14px; } li button { padding: 13px 20px; } }
+</style>
+</head>
+<body>
+<aside><h1>Wind today</h1><p class="when" id="when"></p><ul id="spots"></ul></aside>
+<div class="map"><canvas id="c"></canvas></div>
+<script>
+const SPOTS = [["Harbour dune", 3, "Gentle, from the south-west", .32, .58, 35], ["Lighthouse field", 5, "Strong until four o’clock", .62, .3, 20], ["Kite Labs roof", 2, "Light, gusts from the street", .48, .74, 60], ["North pier", 4, "Steady, clean off the sea", .78, .62, 10], ["School meadow", 1, "Barely a breath", .22, .26, 80]];
+let on = 0;
+const list = document.getElementById("spots"), c = document.getElementById("c"), g = c.getContext("2d");
+document.getElementById("when").textContent = "Tap a spot to see how it blows there";
+SPOTS.forEach(([name, n, say], i) => {
+  const li = document.createElement("li"), b = document.createElement("button");
+  b.append(Object.assign(document.createElement("b"), { textContent: name }), Object.assign(document.createElement("i"), { textContent: n }), Object.assign(document.createElement("span"), { textContent: say }));
+  b.onclick = () => { on = i; mark(); };
+  li.append(b); list.append(li);
+});
+const mark = () => [...list.querySelectorAll("button")].forEach((b, i) => b.setAttribute("aria-pressed", i === on));
+mark();
+const P = Array.from({ length: 240 }, () => ({ x: Math.random(), y: Math.random(), l: Math.random() }));
+function draw() {
+  const w = c.clientWidth, h = c.clientHeight, d = Math.min(2, devicePixelRatio);
+  if (c.width !== w * d) c.width = w * d;
+  if (c.height !== h * d) c.height = h * d;
+  g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h);
+  g.fillStyle = "#dcebf4"; g.beginPath(); g.moveTo(0, h * .42); g.bezierCurveTo(w * .3, h * .2, w * .42, h * .62, w * .66, h * .5); g.bezierCurveTo(w * .84, h * .42, w * .8, h * .82, w, h * .8); g.lineTo(w, h); g.lineTo(0, h); g.fill();
+  const [, n, , , , deg] = SPOTS[on], a = -deg * Math.PI / 180, v = n * .0011;
+  g.strokeStyle = "#12243d"; g.lineWidth = 1.4; g.lineCap = "round";
+  for (const p of P) { p.x += Math.cos(a) * v; p.y += Math.sin(a) * v; if (p.x > 1.05) p.x = -.05; if (p.y < -.05) p.y = 1.05; g.globalAlpha = .16 + p.l * .34; g.beginPath(); g.moveTo(p.x * w, p.y * h); g.lineTo(p.x * w - Math.cos(a) * n * 9, p.y * h - Math.sin(a) * n * 9); g.stroke(); }
+  g.globalAlpha = 1;
+  SPOTS.forEach(([, n, , x, y], i) => { g.fillStyle = i === on ? "#e8412b" : "#12243d"; g.save(); g.translate(x * w, y * h); g.rotate(Math.PI / 4); const s = i === on ? 21 : 13; g.fillRect(-s, -s, s * 2, s * 2); g.restore(); g.fillStyle = "#fff"; g.font = `700 ${i === on ? 24 : 15}px "Familjen Grotesk"`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(n, x * w, y * h + 1); });
+  requestAnimationFrame(draw);
+}
+draw();
+</script>
+</body>
+</html>
