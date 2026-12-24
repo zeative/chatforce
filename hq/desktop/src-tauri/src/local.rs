@@ -26,12 +26,15 @@ use tokio::{
     time::{sleep, sleep_until, timeout},
 };
 
-use crate::{address, environments::random, runtime, user_env};
+use crate::{address, environments::random, program, user_env};
 
 #[cfg(windows)]
 pub const NO_WINDOW: u32 = windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 /// It promises to be done in ten seconds.
 const PATIENCE: Duration = Duration::from_secs(14);
+/// For a program to be ready. One that takes longer doesn't work, and the one before it gets its turn.
+const START: Duration = Duration::from_secs(60);
+const SILENT: &str = "Chatforce doesn't start on this computer.";
 const NEWER_MACOS: &str = "This computer needs macOS 13 or newer to run Chatforce.";
 
 #[derive(Clone)]
@@ -45,6 +48,7 @@ pub enum State {
 /// The page of this computer, while it runs.
 pub struct Run {
     pub home: Url,
+    pub build: u64,
     secret: String,
     entered: Mutex<Vec<Instant>>,
 }
@@ -54,16 +58,25 @@ impl Run {
         hex(hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, self.secret.as_bytes()), text.as_bytes()).as_ref())
     }
 
+    async fn ask(&self, path: &str, query: Option<&str>) -> Option<String> {
+        let mut at = self.home.clone();
+        at.set_path(path);
+        at.set_query(query);
+        let client = address::client().no_proxy().timeout(Duration::from_secs(5)).build().ok()?;
+        client.get(at).send().await.ok()?.text().await.ok()
+    }
+
     /// Whether the program that answers there is the one the app started, and not another one that took over the port.
     pub async fn is_ours(&self) -> bool {
         let nonce = random(16);
         let proof = self.sign(&format!("proof.{nonce}"));
-        let mut at = self.home.clone();
-        at.set_path("/api/local/proof");
-        at.set_query(Some(&format!("c={nonce}")));
-        let Ok(client) = address::client().no_proxy().timeout(Duration::from_secs(5)).build() else { return false };
-        let Ok(answer) = client.get(at).send().await else { return false };
-        answer.text().await.is_ok_and(|text| text.contains(&proof))
+        self.ask("/api/local/proof", Some(&format!("c={nonce}"))).await.is_some_and(|text| text.contains(&proof))
+    }
+
+    /// Whether no agent is at work. When it doesn't say, one may be.
+    pub async fn is_idle(&self) -> bool {
+        let answer = self.ask("/api/local/busy", None).await.and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
+        answer.is_some_and(|answer| answer["busy"] == false)
     }
 
     /// The address that signs the window in. Good for one time and one minute.
@@ -184,23 +197,41 @@ enum Said {
 enum End {
     /// Because the app wanted it to.
     Stopped,
-    /// It can't run here, for this reason.
+    /// Nothing can run here now, for this reason.
     Refused(String),
-    /// By itself. Another try may go better.
+    /// This build didn't get ready. Another one may.
+    Unready(u64, String),
+    /// By itself, after it was ready. Another try may go better.
     Fell(String),
 }
 
-/// Runs it until the app stops it, and starts it again when it falls over.
+/// Runs it until the app stops it, and starts it again when it falls over. The newest program goes first; when that
+/// doesn't get ready, the one before it does.
 async fn keep(app: AppHandle, mut stop: watch::Receiver<bool>) {
     let local = app.state::<Local>();
-    let mut falls = 0;
+    let (mut falls, mut bad, mut first) = (0, Vec::new(), None);
     loop {
         let began = Instant::now();
-        match once(&app, &local, &mut stop).await {
+        match once(&app, &local, &mut stop, &bad).await {
             End::Stopped => return note("stopped"),
             End::Refused(why) => {
                 note(&format!("can't run: {why}"));
                 return local.set(&app, State::Failed(why));
+            }
+            End::Unready(build, why) => {
+                note(&format!("build {build} didn't get ready: {why}"));
+                let why = first.get_or_insert(why).clone();
+                bad.push(build);
+                local.set(&app, State::Starting);
+                if program::others(&app, &bad) {
+                    continue;
+                }
+                // Not one of them works, so it isn't them.
+                bad.clear();
+                falls += 1;
+                if falls >= 3 {
+                    return local.set(&app, State::Failed(why));
+                }
             }
             End::Fell(how) => {
                 note(&format!("ended by itself: {how}"));
@@ -209,33 +240,34 @@ async fn keep(app: AppHandle, mut stop: watch::Receiver<bool>) {
                     return local.set(&app, State::Failed("Chatforce keeps stopping on this computer.".into()));
                 }
                 local.set(&app, State::Starting);
-                tokio::select! {
-                    () = sleep(Duration::from_secs(1 << falls)) => {}
-                    _ = stop.wait_for(|stop| *stop) => return,
-                }
             }
+        }
+        tokio::select! {
+            () = sleep(Duration::from_secs(1 << falls)) => {}
+            _ = stop.wait_for(|stop| *stop) => return,
         }
     }
 }
 
-async fn once(app: &AppHandle, local: &Local, stop: &mut watch::Receiver<bool>) -> End {
+async fn once(app: &AppHandle, local: &Local, stop: &mut watch::Receiver<bool>, bad: &[u64]) -> End {
     if old_macos().await {
         return End::Refused(NEWER_MACOS.into());
     }
-    let root = match runtime::own(app).and_then(|root| runtime::private(&root.join("logs")).map(|()| root)) {
+    let root = match program::own(app).and_then(|root| program::private(&root.join("logs")).map(|()| root)) {
         Ok(root) => root,
-        Err(e) => return End::Refused(format!("Chatforce can't write to {}: {e}", runtime::root(app).display())),
+        Err(e) => return End::Refused(format!("Chatforce can't write to {}: {e}", program::root(app).display())),
     };
-    let unpacking = {
-        let app = app.clone();
-        tauri::async_runtime::spawn_blocking(move || runtime::ready(&app))
+    let choosing = {
+        let (app, bad) = (app.clone(), bad.to_vec());
+        tauri::async_runtime::spawn_blocking(move || program::choose(&app, &bad))
     };
-    let (program, user) = tokio::join!(unpacking, user_env::find(app));
+    let (program, user) = tokio::join!(choosing, user_env::find(app));
     let program = match program {
         Ok(Ok(program)) => program,
         Ok(Err(why)) => return End::Refused(why),
         Err(e) => return End::Refused(e.to_string()),
     };
+    let build = program.build;
     if *stop.borrow() {
         return End::Stopped;
     }
@@ -255,11 +287,12 @@ async fn once(app: &AppHandle, local: &Local, stop: &mut watch::Receiver<bool>) 
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(e) => {
-            runtime::forget(app);
-            return End::Fell(format!("{}: {e}", program.bun.display()));
+            note(&format!("{}: {e}", program.bun.display()));
+            program::forget(app, build);
+            return End::Unready(build, SILENT.into());
         }
     };
-    note(&format!("started {} with PATH {}", program.bun.display(), user.path.to_string_lossy()));
+    note(&format!("started build {build} with {} and PATH {}", program.bun.display(), user.path.to_string_lossy()));
     let family = Family::of(&child);
     let mut input = child.stdin.take();
     let mut lines = BufReader::new(child.stdout.take().expect("a pipe")).lines();
@@ -271,66 +304,65 @@ async fn once(app: &AppHandle, local: &Local, stop: &mut watch::Receiver<bool>) 
         let _ = input.flush().await;
     }
 
-    let mut heard = 0;
-    let mut why = None;
-    let mut hear = |line: String| match serde_json::from_str::<Said>(&line) {
-        Ok(Said::Starting) => heard += 1,
-        Ok(Said::Failed { error }) => {
-            heard += 1;
-            why = Some(error);
-        }
+    let mut said = Vec::new();
+    let mut ready = false;
+    let mut hear = |line: String, ready: &mut bool| match serde_json::from_str::<Said>(&line) {
         Ok(Said::Ready { url }) if url.scheme() == "http" && url.host_str() == Some("127.0.0.1") => {
-            heard += 1;
-            note(&format!("ready at {url}"));
-            local.set(app, State::Ready(Arc::new(Run { home: url.clone(), secret: secret.clone(), entered: Mutex::default() })));
+            *ready = true;
+            note(&format!("build {build} is ready at {url}"));
+            local.set(app, State::Ready(Arc::new(Run { home: url.clone(), build, secret: secret.clone(), entered: Mutex::default() })));
             crate::local_moved(app, &url);
-            let app = app.clone();
-            tauri::async_runtime::spawn_blocking(move || runtime::tidy(&app));
+            let (app, bad) = (app.clone(), bad.to_vec());
+            tauri::async_runtime::spawn_blocking(move || program::works(&app, build, &bad));
         }
-        _ => note(&line),
+        Ok(what) => said.push(what),
+        Err(_) => note(&line),
     };
 
     let mut talking = true;
-    let mut until = None;
+    let mut stopping = false;
+    let mut until = tokio::time::Instant::now() + START;
     let status = loop {
         tokio::select! {
             line = lines.next_line(), if talking => match line {
-                Ok(Some(line)) => hear(line),
+                Ok(Some(line)) => hear(line, &mut ready),
                 _ => talking = false,
             },
             status = child.wait() => break status,
-            _ = stop.wait_for(|stop| *stop), if until.is_none() => {
+            _ = stop.wait_for(|stop| *stop), if !stopping => {
                 drop(input.take());
-                until = Some(tokio::time::Instant::now() + PATIENCE);
+                stopping = true;
+                until = tokio::time::Instant::now() + PATIENCE;
             }
-            () = sleep_until(until.unwrap_or_else(tokio::time::Instant::now)), if until.is_some() => {
-                note("it doesn't stop, so it is ended");
+            () = sleep_until(until), if stopping || !ready => {
+                note(if stopping { "it doesn't stop, so it is ended" } else { "it isn't ready after a minute, so it is ended" });
                 family.end();
                 let _ = child.start_kill();
-                until = Some(tokio::time::Instant::now() + PATIENCE);
+                until = tokio::time::Instant::now() + PATIENCE;
             }
         }
     };
     // The last thing it said can still be on its way.
     while let Ok(Ok(Some(line))) = timeout(Duration::from_millis(300), lines.next_line()).await {
-        hear(line);
+        hear(line, &mut ready);
     }
     family.end();
-    if until.is_some() {
+    if stopping {
         return End::Stopped;
     }
-    let code = status.as_ref().ok().and_then(|s| s.code());
-    match (code, why) {
-        (Some(75), _) => End::Refused("Chatforce is already running on this computer.".into()),
-        (_, Some(why)) => End::Refused(why),
-        _ => {
-            // Not a word: maybe its files are damaged. The next try has new ones.
-            if heard == 0 {
-                runtime::forget(app);
-            }
-            End::Fell(status.map_or_else(|e| e.to_string(), |s| s.to_string()))
-        }
+    let how = status.as_ref().map_or_else(ToString::to_string, ToString::to_string);
+    if status.is_ok_and(|s| s.code() == Some(75)) {
+        return End::Refused("Chatforce is already running on this computer.".into());
     }
+    if ready {
+        return End::Fell(how);
+    }
+    note(&how);
+    if said.is_empty() {
+        program::forget(app, build); // not a word: maybe its files are damaged, and there are good ones in the app
+    }
+    let why = said.into_iter().rev().find_map(|what| if let Said::Failed { error } = what { Some(error) } else { None });
+    End::Unready(build, why.unwrap_or_else(|| SILENT.into()))
 }
 
 /// Bun needs macOS 13. The app itself runs on 12, for whoever only opens other computers with it.
@@ -480,7 +512,7 @@ mod tests {
     /// The same as `createHmac("sha256", secret).update(text).digest("hex")` on the other side.
     #[test]
     fn tickets_are_signed_the_way_the_server_reads_them() {
-        let run = Run { home: "http://127.0.0.1:43117".parse().unwrap(), secret: "ab".repeat(32), entered: Mutex::default() };
+        let run = Run { home: "http://127.0.0.1:43117".parse().unwrap(), build: 1, secret: "ab".repeat(32), entered: Mutex::default() };
         assert_eq!(run.sign("proof.00"), "3b9f347eb64d0387eb8ee4f70944e869691eb64af7a8cb102277392ae08ea88d");
     }
 }

@@ -10,7 +10,7 @@
   Object.defineProperty(window, "chatforceDesktop", {
     value: Object.freeze({
       os, // "macos", "windows" or "linux"
-      about: () => call("about"), // { version, hq, autostart, update }
+      about: () => call("about"), // { version, build, hq, autostart, update }
       autostart: (on) => call("autostart", { on }),
       badge: (count) => call("badge", { count }),
       changeHq: () => call("change_hq"), // the app's own list of environments; pages from before `environments` use it

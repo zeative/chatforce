@@ -1,5 +1,6 @@
 name: Desktop app
-# A change to the app on main becomes a release by itself, and installed apps update to it. The version is 1.0.<run>.
+# A change to the app on main becomes a release by itself, and installed apps update to it. The version is 1.0.<run>. What
+# runs inside it (hq/, workspace/) reaches people without a new app: runtime.yml.
 on:
   push:
     # local-first builds and tests, and publishes nothing: only main does.
@@ -40,6 +41,8 @@ jobs:
         working-directory: hq/desktop
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the program in the app is numbered by its commits
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -123,13 +126,14 @@ jobs:
         if: ${{ !cancelled() && steps.build.outputs.updates == 'true' }}
         run: |
           mv "$BUNDLE" "$RUNNER_TEMP/now"
-          npm run build -- --bundles ${{ matrix.update }} --config '{"version":"0.9.0","plugins":{"updater":{"endpoints":["http://127.0.0.1:4040/latest.json"],"dangerousInsecureTransportProtocol":true}}}'
+          npm run build -- --bundles ${{ matrix.update }} --config '{"version":"0.9.0","plugins":{"runtime":{"endpoint":"http://127.0.0.1:4040/runtime.json"},"updater":{"endpoints":["http://127.0.0.1:4040/latest.json"],"dangerousInsecureTransportProtocol":true}}}'
           mv "$BUNDLE" "$RUNNER_TEMP/earlier"
+          node scripts/runtime.mjs test "$RUNNER_TEMP/programs"
       - name: It updates itself
         if: ${{ !cancelled() && steps.earlier.outcome == 'success' }}
         timeout-minutes: 12
         run: |
-          test="bun scripts/update-test.mjs build $RUNNER_TEMP/earlier $RUNNER_TEMP/now $VERSION pictures"
+          test="bun scripts/update-test.mjs build $RUNNER_TEMP/earlier $RUNNER_TEMP/now $VERSION $RUNNER_TEMP/programs pictures"
           if [ "$RUNNER_OS" = Linux ]; then
             xvfb-run -s "-screen 0 1440x900x24" dbus-run-session -- sh -c "openbox & sleep 1; $test"
           else

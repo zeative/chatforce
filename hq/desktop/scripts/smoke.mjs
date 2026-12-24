@@ -11,7 +11,7 @@
 //    was started on this computer.
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, networkInterfaces, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { make } from "../../test/demo-home/make.mjs";
 import { DESKTOP, IN, clear, pagesShown, quit, start, within } from "./desktop.mjs";
 
@@ -41,8 +41,8 @@ async function openHere(name) {
   check(`${name}: this computer's page opens (${((Date.now() - began) / 1000).toFixed(1)} s)`, ok, log().slice(-3000));
   return { app, url: url && new URL(url).origin };
 }
-/** Everything that runs from the app's folder. */
-const left = () => IN.processes().filter((p) => p.command.includes(home) && p.pid !== process.pid);
+/** Everything that runs from the app's folder. By the folder's own name: Windows writes the way to it in two ways. */
+const left = () => IN.processes().filter((p) => p.command.includes(basename(work)) && p.pid !== process.pid);
 
 // ---------- 1. a fresh install ----------
 clear();
@@ -65,7 +65,8 @@ if (first.url) {
   if (away) check("other computers can't reach it", (await get(`http://${away}:${port}/healthz`)) === 0);
 }
 if (os === "darwin") check("the PATH of the terminal is known", log().includes(join(work, "only-in-zshrc")), log().slice(-1500));
-check("the program runs from its own folder", left().length >= 5, JSON.stringify(left(), null, 1));
+// The supervisor, the web server and the three services. What is seen here has to be gone further down.
+check("the program runs from its own folder", await within(10, () => left().length >= 5), JSON.stringify(left(), null, 1));
 DESKTOP.front();
 await Bun.sleep(500);
 DESKTOP.settings();

@@ -1,3 +1,3 @@
-# scripts/bundle.mjs fills this folder. It has to exist for the app to build at all.
+# scripts/runtime.mjs fills this folder. It has to exist for the app to build at all.
 *
 !.gitignore

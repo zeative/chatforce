@@ -14,7 +14,7 @@ name = "chatforce_lib"
 crate-type = ["rlib"]
 
 [build-dependencies]
-tauri-build = "2"
+tauri-build = { version = "2", features = [] }
 
 [dependencies]
 # linux-ksni: a tray icon without a system library that may be missing.
@@ -27,14 +27,18 @@ tauri-plugin-window-state = "2"
 # The same HTTP and TLS as the updater, so nothing is built twice.
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
+base64 = "0.23"
+flate2 = "1"
+minisign-verify = "0.3"
 ring = "0.17"
+semver = { version = "1", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tar = { version = "0.4", default-features = false }
 time = { version = "0.3", features = ["formatting"] }
 tokio = { version = "1", features = ["io-util", "macros", "process", "sync", "time"] }
 url = "2"
-zstd = { version = "0.13", default-features = false }
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 
 # Notifications: src/notify.rs.
 [target.'cfg(not(target_os = "macos"))'.dependencies]

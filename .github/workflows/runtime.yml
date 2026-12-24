@@ -1,0 +1,90 @@
+name: Program
+# What runs on people's own computers, in the desktop app: hq/ and workspace/. A change on main reaches installed apps
+# from here within the hour, without a new app (hq/desktop/scripts/runtime.mjs packs it, hq/desktop/src-tauri/src/program.rs
+# takes it in). It is the same on every system, so it is tested on every system.
+on:
+  push:
+    # local-first tests, and publishes nothing: only main does.
+    branches: [main, local-first]
+    paths: [hq/*.mjs, hq/public/**, hq/test/**, workspace/**, hq/desktop/program.json, hq/desktop/scripts/runtime.mjs, .github/workflows/runtime.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: runtime-${{ github.ref }}
+  # One that is being published is finished; only what waits behind it is replaced by something newer.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macOS, os: macos-latest }
+          - { name: Windows, os: windows-latest }
+          - { name: Linux, os: ubuntu-latest }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: The Bun it runs on
+        id: bun
+        run: echo "version=$(node -p "require('./hq/desktop/program.json').bun.version")" >> "$GITHUB_OUTPUT"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ steps.bun.outputs.version }}
+      # The tools start each other with a fixed PATH; in the image Bun is in /usr/local/bin.
+      - if: runner.os == 'Linux'
+        run: sudo ln -s "$(command -v bun)" /usr/local/bin/bun
+      - name: Agent tools
+        # The other tests are about the container.
+        run: cd workspace && bun test $([ "$RUNNER_OS" = Linux ] || echo test/{local,manage,route,mask}.test.mjs)
+      - name: Web app
+        if: ${{ !cancelled() }}
+        run: cd hq && bun test test
+
+  publish:
+    name: Publish
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: hq/desktop
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # it is numbered by its commits
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: hq/desktop/package-lock.json
+      - run: npm ci
+      - name: Pack and sign
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: node scripts/runtime.mjs release out
+      - name: Publish
+        # The newest desktop release stays the "latest" one, because that is where installed apps look for a new app. The
+        # program goes up before the file that points to it.
+        run: |
+          gh release view runtime > /dev/null 2>&1 || gh release create runtime --latest=false --target "$GITHUB_SHA" --title "What the desktop app runs" --notes "Installed apps take the newest one from here by themselves. For the app itself, see the [newest release](https://github.com/$GITHUB_REPOSITORY/releases/latest)."
+          build=$(jq .build out/runtime.json)
+          newest=$(gh release download runtime --pattern runtime.json --output - 2> /dev/null | jq .build || true)
+          if [ "$build" -le "${newest:-0}" ]; then echo "Build $newest is out already."; exit 0; fi
+          gh release upload runtime "out/chatforce-runtime-$build.tar.gz" --clobber
+          gh release upload runtime out/runtime.json --clobber
+          # The last twenty stay.
+          gh release view runtime --json assets -q '.assets[].name | select(startswith("chatforce-runtime-"))' | sort -t- -k3 -n | head -n -20 | while read -r old; do gh release delete-asset runtime "$old" --yes; done

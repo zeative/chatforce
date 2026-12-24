@@ -86,8 +86,10 @@ function desktopBadge() {
 if (DESK) {
   document.documentElement.dataset.desktop = DESK.os;
   window.addEventListener("chatforce:window", (e) => document.documentElement.toggleAttribute("data-fullscreen", !!e.detail.fullscreen));
+  // What is ready to take over, or null when it just did.
   window.addEventListener("chatforce:update", (e) => {
     FRESH.app = e.detail;
+    if (!e.detail) aboutDesktop();
     paintUpdate();
     if (settingsOpen()) paintSettings();
   });
@@ -103,7 +105,9 @@ if (DESK) {
 }
 
 // At the foot of the Settings sidebar: the version you have, and a press that looks for a newer one.
-const updateFacts = () => (FRESH.got !== null ? `${Math.round(FRESH.got * 100)}%` : FRESH.app || FRESH.about?.version || "");
+// The app's version, and the build of the program it runs on this computer.
+const versionNow = () => [FRESH.about?.version, FRESH.about?.build].filter(Boolean).join(" · ");
+const updateFacts = () => (FRESH.got !== null ? `${Math.round(FRESH.got * 100)}%` : FRESH.app || versionNow());
 function updateButton() {
   if (!DESK) return null;
   const ready = FRESH.app || FRESH.hq;
@@ -120,7 +124,7 @@ async function checkDesktop() {
   paintSettings();
   try {
     FRESH.app = await DESK.checkUpdate();
-    if (!FRESH.app) toast(tr(L.desktop.latest, { v: FRESH.about?.version }));
+    if (!FRESH.app) toast(tr(L.desktop.latest, { v: versionNow() }));
   } catch {
     toast(L.desktop.failed, "x");
   }

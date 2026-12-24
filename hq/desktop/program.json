@@ -1,0 +1,13 @@
+{
+  "app": "1.0.13",
+  "bun": {
+    "version": "1.4.5",
+    "license": "362fe32c954ec829240bd7429c53d705eef08c6bfa45ffc2d02005f857cba4dd",
+    "targets": {
+      "aarch64-apple-darwin": { "file": "bun-darwin-aarch64.zip", "sha256": "b5d6bc2e13caf14e57c89661e89efd073ff16165b41bfe43882616410609cd10" },
+      "x86_64-apple-darwin": { "file": "bun-darwin-x64-baseline.zip", "sha256": "fb0121739a7e80e7511b6bfe4d2116422b48ba18a013acadef0c425348e95891" },
+      "x86_64-pc-windows-msvc": { "file": "bun-windows-x64-baseline.zip", "sha256": "3c081c73865e7a3453a9d514cc2ba3d699880621bcf67bb17241ff5194cb1d4b" },
+      "x86_64-unknown-linux-gnu": { "file": "bun-linux-x64-baseline.zip", "sha256": "dcb23a18a1c2fff12d57bcef696dbbb42eb67fde29f43816ecb595459a24c463" }
+    }
+  }
+}

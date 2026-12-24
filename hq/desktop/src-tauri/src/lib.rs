@@ -13,7 +13,7 @@ mod appimage;
 mod environments;
 mod local;
 mod notify;
-mod runtime;
+mod program;
 mod update;
 mod user_env;
 
@@ -43,7 +43,7 @@ use update::Updates;
 
 const BACKGROUND: Color = Color(0x0f, 0x0f, 0x11, 0xff);
 const SETUP_GUIDE: &str = "https://github.com/zeative/chatforce#quick-start";
-const START: &str = "index.html";
+pub(crate) const START: &str = "index.html";
 const LIST: &str = "environments.html";
 const DIALOG: &str = "dialog";
 
@@ -92,7 +92,7 @@ fn shows(app: &AppHandle, id: &str, home: Option<&Url>) {
 }
 
 /// One of the app's own pages in the window. The start page opens the current environment by itself.
-fn go(app: &AppHandle, page: &str) {
+pub(crate) fn go(app: &AppHandle, page: &str) {
     let start = app.state::<Start>().0.lock().unwrap().clone();
     if let (Some(w), Some(mut at)) = (app.get_webview_window("main"), start) {
         app.state::<Turn>().next();
@@ -335,6 +335,8 @@ fn open_link(app: AppHandle) {
 #[derive(Serialize)]
 struct About {
     version: String,
+    /// The program that runs on this computer.
+    build: Option<u64>,
     /// The name of the open environment, under the name the pages of older servers look for.
     hq: Option<String>,
     autostart: bool,
@@ -342,12 +344,13 @@ struct About {
 }
 
 #[tauri::command]
-fn about(app: AppHandle, environments: State<'_, Environments>, updates: State<'_, Updates>) -> About {
+fn about(app: AppHandle, environments: State<'_, Environments>) -> About {
     About {
         version: app.package_info().version.to_string(),
+        build: if let LocalState::Ready(run) = app.state::<Local>().now() { Some(run.build) } else { None },
         hq: environments.current().map(|e| e.label()),
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
-        update: updates.version(),
+        update: update::ready(&app),
     }
 }
 
@@ -371,7 +374,7 @@ fn change_hq(app: AppHandle) {
 /// The version that is ready to run, or nothing when this is the newest.
 #[tauri::command]
 async fn check_update(app: AppHandle) -> Result<Option<String>, String> {
-    update::fetch(&app, update::progress(&app)).await
+    update::look(&app, update::progress(&app)).await
 }
 
 #[tauri::command]
@@ -717,7 +720,7 @@ fn on_menu(app: &AppHandle, event: MenuEvent) {
             show(app);
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
-                match update::fetch(&app, |_| {}).await {
+                match update::look(&app, |_| {}).await {
                     Ok(Some(version)) => tell(&app, "chatforce:update", json!(version)),
                     Ok(None) => tell(&app, "chatforce:latest", json!(app.package_info().version.to_string())),
                     Err(e) => tell(&app, "chatforce:latest", json!({ "error": e })),
@@ -768,7 +771,7 @@ fn asked(app: &AppHandle, words: &[String]) {
     } else if words.iter().any(|w| w == "--update") {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
-            let went = match update::fetch(&app, |_| {}).await {
+            let went = match update::look(&app, |_| {}).await {
                 Ok(_) => update::apply(&app).await,
                 Err(e) => Err(e),
             };
