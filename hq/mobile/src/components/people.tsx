@@ -4,7 +4,7 @@ import { Checkbox, Rule, S, st } from '@/components/settings';
 import { Avatar, Icon, Press, T, tap } from '@/components/ui';
 import { android } from '@/platform';
 import { useWorld } from '@/store';
-import { Z } from '@/theme';
+import { C, Z } from '@/theme';
 
 export type Who = 'all' | string[];
 
@@ -33,16 +33,16 @@ export function PeopleList({ value, onChange }: { value: Who; onChange: (v: Who)
     <View style={st.group}>
       <Press onPress={() => set(all ? [] : 'all')} accessibilityRole="checkbox" accessibilityState={{ checked: all }} style={st.row} down={S.press}>
         <View style={{ width: face, alignItems: 'center' }}>
-          <Icon name="users" size={android ? 24 : 20} color="#fff" />
+          <Icon name="users" size={android ? 24 : 20} color={C.text} />
         </View>
-        <T w="medium" size={Z.name.size} lh={Z.name.lh} color="#fff" style={{ flex: 1 }}>Everyone</T>
+        <T w="medium" size={Z.name.size} lh={Z.name.lh} color={C.text} style={{ flex: 1 }}>Everyone</T>
         <Checkbox on={all} />
       </Press>
       {team.map((a) => (
         <Press key={a} onPress={() => flip(a)} accessibilityRole="checkbox" accessibilityState={{ checked: all || value.includes(a) }} style={st.row} down={S.press}>
           <Rule left={58} />
           <Avatar id={a} size={face} />
-          <T w="medium" size={Z.name.size} lh={Z.name.lh} color="#fff" style={{ flex: 1 }}>{people[a]?.name ?? a}</T>
+          <T w="medium" size={Z.name.size} lh={Z.name.lh} color={C.text} style={{ flex: 1 }}>{people[a]?.name ?? a}</T>
           <Checkbox on={all || value.includes(a)} />
         </Press>
       ))}

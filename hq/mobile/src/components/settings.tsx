@@ -110,7 +110,7 @@ function Floor({ fab, small, toast }: { fab?: PageProps['fab']; small: boolean; 
         <Animated.View layout={LinearTransition.duration(200)} style={{ alignSelf: 'flex-end', marginBottom: 4 }}>
           <Press onPress={fab.onPress} accessibilityRole="button" accessibilityLabel={fab.label} onAccent style={[st.fab, small && { paddingRight: 16 }]}>
             <Icon name={fab.icon} size={24} color={C.ink} />
-            {small ? null : <T w="bold" size={16} lh={24} color={C.ink}>{fab.label}</T>}
+            {small ? null : <T w="semibold" size={16} lh={24} color={C.ink}>{fab.label}</T>}
           </Press>
         </Animated.View>
       ) : null}
@@ -160,7 +160,7 @@ export function Cards({ cards, sid, q }: { cards: Card[]; sid: string; q?: strin
               <View style={st.head}>
                 <Heading>
                   {title || ''}
-                  {c.count ? <T size={14} lh={19} color={S.dim}>{`  ${c.count}`}</T> : null}
+                  {c.count ? <T size={14} lh={19} color={S.muted}>{`  ${c.count}`}</T> : null}
                 </Heading>
                 {button ? <TextButton a={button} id={`${sid}:${c.title}:btn`} speak={speak} /> : null}
               </View>
@@ -205,11 +205,11 @@ export function Header({ title, back, badge, right }: { title: string; back?: bo
         <Icon name={back ? 'back' : 'close'} size={back ? 20 : 17} color={S.head} weight="medium" />
         {badge ? (
           <View style={st.unread}>
-            <T w="bold" size={11} lh={16} color="#fff">{badge > 99 ? '99' : String(badge)}</T>
+            <T w="semibold" size={11} lh={16} color={C.text}>{badge > 99 ? '99' : String(badge)}</T>
           </View>
         ) : null}
       </Press>
-      <T w="bold" size={17} lh={23} color="#fff" numberOfLines={1} style={{ flex: 1 }} accessibilityRole="header">
+      <T w="semibold" size={17} lh={23} color={C.text} numberOfLines={1} style={{ flex: 1 }} accessibilityRole="header">
         {title}
       </T>
       {right}
@@ -221,22 +221,22 @@ export function Header({ title, back, badge, right }: { title: string; back?: bo
 export function Done({ label, on, busy, color = S.accent, onPress }: { label: string; on: boolean; busy?: boolean; color?: string; onPress: () => void }) {
   if (android)
     return (
-      <Press disabled={!on || busy} onPress={onPress} accessibilityRole="button" accessibilityState={{ disabled: !on, busy }} onAccent={on} style={[st.fill, !on && { backgroundColor: 'rgba(255,255,255,0.08)' }]}>
+      <Press disabled={!on || busy} onPress={onPress} accessibilityRole="button" accessibilityState={{ disabled: !on, busy }} onAccent={on} style={[st.fill, !on && { backgroundColor: C.line }]}>
         {busy ? <ActivityIndicator size="small" color={on ? C.ink : S.muted} /> : null}
-        <T w="bold" size={14} lh={20} color={on ? C.ink : C.muted}>{label}</T>
+        <T w="semibold" size={14} lh={20} color={on ? C.ink : C.muted}>{label}</T>
       </Press>
     );
   if (busy) return <ActivityIndicator size="small" color={S.head} style={{ marginRight: 12 }} />;
   return (
     <Press hitSlop={12} disabled={!on} onPress={() => (tap(), onPress())} accessibilityRole="button" accessibilityState={{ disabled: !on }} style={{ paddingHorizontal: 6 }} down={0.6}>
-      <T w="bold" size={16} lh={22} color={on ? color : S.dim}>{label}</T>
+      <T w="semibold" size={16} lh={22} color={on ? color : S.muted}>{label}</T>
     </Press>
   );
 }
 
 export function Search({ value, onChange, placeholder = 'Search', style, inBar, autoFocus, onSubmit }: { value: string; onChange: (v: string) => void; placeholder?: string; style?: StyleProp<ViewStyle>; inBar?: boolean; autoFocus?: boolean; onSubmit?: () => void }) {
   return (
-    <View style={[st.search, inBar && { height: 48, marginHorizontal: 0, marginRight: 12, marginBottom: 0, borderRadius: 24 }, style]}>
+    <View style={[st.search, inBar && { height: 48, marginHorizontal: 0, marginRight: 12, marginBottom: 0 }, style]}>
       {inBar ? null : <Icon name="search" size={android ? 24 : 16} color={android ? C.sub : S.head} />}
       <TextInput
         value={value}
@@ -256,7 +256,7 @@ export function Search({ value, onChange, placeholder = 'Search', style, inBar, 
       />
       {value ? (
         <Press round hitSlop={12} onPress={() => onChange('')} accessibilityRole="button" accessibilityLabel="Clear search">
-          <Icon name={android ? 'close' : 'clear'} size={android ? 24 : 16} color={android ? C.sub : S.dim} />
+          <Icon name={android ? 'close' : 'clear'} size={android ? 24 : 16} color={android ? C.sub : S.muted} />
         </Press>
       ) : null}
     </View>
@@ -265,14 +265,14 @@ export function Search({ value, onChange, placeholder = 'Search', style, inBar, 
 
 export function Note({ text, warn, action }: { text: string; warn?: boolean; action?: Action | null }) {
   return (
-    <View style={[st.note, warn && { backgroundColor: 'rgba(240,178,50,0.1)' }]}>
+    <View style={[st.note, warn && { backgroundColor: C.amberWash }]}>
       {warn ? <Icon name="warn" size={15} color={TONE.warn} style={{ marginTop: 2 }} /> : null}
       <T size={14} lh={19} color={warn ? TONE.warn : S.muted} style={{ flex: 1 }}>
         {text}
       </T>
       {action ? (
         <Press hitSlop={10} onPress={() => (tap(), runAction(action, 'note', 'device'))} accessibilityRole="button" down={0.6}>
-          <T w="bold" size={14} lh={19} color={warn ? TONE.warn : S.accent}>{action.label || action.button}</T>
+          <T w="semibold" size={14} lh={19} color={warn ? TONE.warn : S.accent}>{action.label || action.button}</T>
         </Press>
       ) : null}
     </View>
@@ -281,9 +281,9 @@ export function Note({ text, warn, action }: { text: string; warn?: boolean; act
 // What went wrong, over a form or in place of a page.
 export function Problem({ text }: { text: string }) {
   return (
-    <View style={[st.note, { backgroundColor: 'rgba(229,57,61,0.14)' }]} accessibilityLiveRegion="assertive" accessibilityRole="alert">
-      <Icon name="bad" size={16} color={C.redText} style={{ marginTop: 2 }} />
-      <T size={14} lh={19} color={C.redText} style={{ flex: 1 }}>{text}</T>
+    <View style={[st.note, { backgroundColor: C.redWash }]} accessibilityLiveRegion="assertive" accessibilityRole="alert">
+      <Icon name="bad" size={16} color={C.red} style={{ marginTop: 2 }} />
+      <T size={14} lh={19} color={C.red} style={{ flex: 1 }}>{text}</T>
     </View>
   );
 }
@@ -312,7 +312,7 @@ function Toast() {
     );
   return (
     <Animated.View key={notice.id} entering={FadeInDown.duration(220)} exiting={FadeOutDown.duration(160)} style={st.toast} pointerEvents="none">
-      <Icon name={good ? 'ok' : 'bad'} size={16} color={good ? TONE.ok : C.redText} />
+      <Icon name={good ? 'ok' : 'bad'} size={16} color={good ? TONE.ok : C.red} />
       <T w="semibold" size={14} lh={19} color={C.text} style={{ flexShrink: 1 }}>
         {notice.text}
       </T>
@@ -326,7 +326,7 @@ function TextButton({ a, id, speak }: { a: Action; id: string; speak: string }) 
   return (
     <Press hitSlop={8} disabled={on || a.off} onPress={() => (tap(), runAction(a, id, speak))} accessibilityRole="button" style={st.tbtn} down={0.6}>
       {on ? <ActivityIndicator size="small" color={S.muted} /> : null}
-      <T w={android ? 'bold' : 'semibold'} size={android ? 14 : 15} lh={20} color={a.off ? S.dim : a.danger ? C.redText : S.accent}>
+      <T w="semibold" size={android ? 14 : 15} lh={20} color={a.off ? S.muted : a.danger ? C.red : S.accent}>
         {a.label || a.button}
       </T>
     </Press>
@@ -339,7 +339,7 @@ export function LinkButton({ label, href }: { label: string; href: string }) {
     return (
       <Press onPress={() => Linking.openURL(href)} accessibilityRole="link" style={st.link}>
         <Icon name="outside" size={18} color={C.accent} />
-        <T w="bold" size={14} lh={20} color={C.accent}>{label}</T>
+        <T w="semibold" size={14} lh={20} color={C.accent}>{label}</T>
       </Press>
     );
   return (
@@ -356,7 +356,7 @@ export function LinkButton({ label, href }: { label: string; href: string }) {
 // `leave` lets go of the form it sits in, once the question is answered.
 export function ActionRow({ a, id, speak, about, leave }: { a: Action; id: string; speak: string; about?: string; leave?: () => void }) {
   const on = useSettings().busy.has(id);
-  const color = a.off ? S.dim : a.danger ? C.redText : S.accent;
+  const color = a.off ? S.muted : a.danger ? C.red : S.accent;
   return (
     <Press disabled={on || a.off} onPress={() => (tap(), runAction(a, id, speak, { about, leave, pop: leave ? 2 : 1 }))} accessibilityRole="button" style={st.row} down={S.press}>
       {android && leave ? <Icon name={actionIcon(a)} size={24} color={color} /> : null}
@@ -380,7 +380,7 @@ function Lead({ r }: { r: SRow }) {
   if (r.icon)
     return (
       <View style={st.lead}>
-        <Icon name={iconOf(r.icon)} size={android ? 24 : 20} color={r.status && !android ? TONE[r.status] : '#fff'} />
+        <Icon name={iconOf(r.icon)} size={android ? 24 : 20} color={r.status && !android ? TONE[r.status] : C.text} />
       </View>
     );
   if (r.kind === 'item' && !android) return <View style={[st.dot, { backgroundColor: TONE[r.status || 'off'] }]} />;
@@ -393,16 +393,16 @@ const loud = (b?: string | null) => b === 'In use' || b === 'This device';
 
 function Texts({ r, detail }: { r: SRow; detail?: string | null }) {
   // On Android the fact under the name carries the colour of how it stands, since there is no coloured icon.
-  const tint = android && r.kind === 'item' && (r.status === 'bad' || r.status === 'warn') ? (r.status === 'bad' ? C.redText : C.amber) : S.muted;
+  const tint = android && r.kind === 'item' && (r.status === 'bad' || r.status === 'warn') ? (r.status === 'bad' ? C.red : C.amber) : S.muted;
   return (
     <View style={{ flex: 1, minWidth: 0, gap: android ? 0 : 2 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
-        <T w="medium" size={Z.name.size} lh={Z.name.lh} color="#fff" style={r.mono ? { fontFamily: F.mono, fontSize: 14 } : undefined}>
+        <T w="medium" size={Z.name.size} lh={Z.name.lh} color={C.text} style={r.mono ? { fontFamily: F.mono, fontSize: 14 } : undefined}>
           {r.label}
         </T>
         {r.badge && (!android || (r.kind === 'item' && r.value != null && r.value !== '')) ? (
           <View style={[st.badge, loud(r.badge) && { backgroundColor: C.accent }]}>
-            <T w="bold" size={10.5} lh={16} color={loud(r.badge) ? C.ink : S.muted}>
+            <T w="semibold" size={10.5} lh={16} color={loud(r.badge) ? C.ink : S.muted}>
               {r.badge}
             </T>
           </View>
@@ -429,7 +429,7 @@ function Bar({ m, text, strong }: { m: Meter; text?: string; strong?: boolean })
   return (
     <View style={strong ? { gap: 8 } : { marginTop: 6, gap: 4 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <T w={strong ? 'medium' : 'regular'} size={strong ? Z.name.size : 13} lh={strong ? Z.name.lh : 17} color={strong ? '#fff' : S.muted}>{m.label}</T>
+        <T w={strong ? 'medium' : 'regular'} size={strong ? Z.name.size : 13} lh={strong ? Z.name.lh : 17} color={strong ? C.text : S.muted}>{m.label}</T>
         <T size={13} lh={17} color={C.sub} style={{ fontVariant: ['tabular-nums'], flexShrink: 1, textAlign: 'right' }}>
           {`${v}%`}
           {text ? ` · ${text}` : m.resets ? ` · resets ${resetText(m.resets)}` : ''}
@@ -477,7 +477,7 @@ export function Pill({ a, busy, onPress }: { a: Action; busy: boolean; onPress: 
   return (
     <Press hitSlop={8} disabled={busy || a.off} onPress={() => (tap(), onPress())} accessibilityRole="button" style={[st.pill, a.off && { opacity: 0.5 }]} down={0.6}>
       {busy ? <ActivityIndicator size="small" color={S.head} /> : null}
-      <T w={android ? 'bold' : 'semibold'} size={14} lh={19} color={a.danger ? C.redText : '#fff'}>
+      <T w="semibold" size={14} lh={19} color={a.danger ? C.red : C.text}>
         {label}
       </T>
     </Press>
@@ -509,9 +509,9 @@ export function Options({ options, value, onPick }: { options: Opt[]; value: str
             {g.items.map((o, i) => (
               <Press key={o.value} onPress={() => onPick(o)} accessibilityRole="radio" accessibilityState={{ checked: o.value === value, disabled: o.off }} style={st.row} down={S.press}>
                 {i ? <Rule left={marks ? 54 : 16} /> : null}
-                {marks ? <View style={[st.lead, !!o.avatar && { width: 28, height: 28 }]}>{o.avatar ? <Avatar id={o.avatar} size={28} /> : hasLogo(o.logo) ? <Logo name={o.logo} size={android ? 24 : 22} faint={o.off} /> : o.icon ? <Icon name={o.value === 'device' ? 'phone' : iconOf(o.icon)} size={android ? 24 : 20} color="#fff" /> : null}</View> : null}
+                {marks ? <View style={[st.lead, !!o.avatar && { width: 28, height: 28 }]}>{o.avatar ? <Avatar id={o.avatar} size={28} /> : hasLogo(o.logo) ? <Logo name={o.logo} size={android ? 24 : 22} faint={o.off} /> : o.icon ? <Icon name={o.value === 'device' ? 'phone' : iconOf(o.icon)} size={android ? 24 : 20} color={C.text} /> : null}</View> : null}
                 <View style={{ flex: 1, gap: 2 }}>
-                  <T w="medium" size={Z.name.size} lh={Z.name.lh} color={o.off ? S.dim : '#fff'}>{o.label}</T>
+                  <T w="medium" size={Z.name.size} lh={Z.name.lh} color={o.off ? S.muted : C.text}>{o.label}</T>
                   {o.off && o.hint ? <T size={Z.sub.size} lh={Z.sub.lh} color={TONE.warn}>{o.hint}</T> : null}
                 </View>
                 <Radio on={o.value === value} />
@@ -530,9 +530,9 @@ export function PickRow({ item, first, onPress }: { item: CatalogItem; first: bo
     <Press onPress={() => (tap(), onPress())} accessibilityRole="button" style={st.row} down={S.press}>
       {first ? null : <Rule left={54} />}
       <View style={st.lead}>
-        {hasLogo(item.logo) ? <Logo name={item.logo} size={24} /> : item.emoji ? <T size={20} lh={26} allowFontScaling={false}>{item.emoji}</T> : <Icon name={item.icon ? iconOf(item.icon) : 'plug'} size={android ? 24 : 20} color="#fff" />}
+        {hasLogo(item.logo) ? <Logo name={item.logo} size={24} /> : item.emoji ? <T size={20} lh={26} allowFontScaling={false}>{item.emoji}</T> : <Icon name={item.icon ? iconOf(item.icon) : 'plug'} size={android ? 24 : 20} color={C.text} />}
       </View>
-      <T w="medium" size={Z.name.size} lh={Z.name.lh} color="#fff" numberOfLines={1} style={{ flex: 1 }}>{item.label}</T>
+      <T w="medium" size={Z.name.size} lh={Z.name.lh} color={C.text} numberOfLines={1} style={{ flex: 1 }}>{item.label}</T>
       {item.added ? <T size={Z.value.size} lh={Z.value.lh} color={S.muted}>Added</T> : null}
       <Chevron />
     </Press>
@@ -577,7 +577,7 @@ function Dots({ label, onPress }: { label: string; onPress: (from: Anchor) => vo
   return (
     <View ref={box} collapsable={false} style={{ marginRight: -14, marginLeft: -8 }}>
       <Press round onPress={() => box.current?.measureInWindow((x, y, w, h) => onPress({ x, y, w, h }))} accessibilityRole="button" accessibilityLabel={`More for ${label}`} style={st.dots}>
-        <Icon name="more" size={24} color="#fff" />
+        <Icon name="more" size={24} color={C.text} />
       </Press>
     </View>
   );
@@ -715,11 +715,11 @@ export const st = StyleSheet.create({
   headBtn: { width: 44, height: 52, alignItems: 'center', justifyContent: 'center' },
   unread: { position: 'absolute', left: 23, top: 31, minWidth: 16, height: 16, paddingHorizontal: 4, borderRadius: 8, backgroundColor: C.red, alignItems: 'center', justifyContent: 'center' },
   search: android
-    ? { flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 56, marginHorizontal: 16, marginBottom: 4, paddingHorizontal: 16, borderRadius: 28, backgroundColor: C.raised }
+    ? { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 48, marginHorizontal: 16, marginBottom: 4, paddingHorizontal: 16, borderRadius: 12, borderWidth: 1, borderColor: C.edge, backgroundColor: C.surface }
     : { flexDirection: 'row', alignItems: 'center', gap: 10, height: 42, marginHorizontal: 16, marginBottom: 24, paddingHorizontal: 13, borderRadius: 11, borderCurve: 'continuous', borderWidth: 1, borderColor: S.edge, backgroundColor: S.field },
-  searchInput: { flex: 1, height: android ? 48 : 40, padding: 0, color: '#fff', fontFamily: F.regular, fontSize: android ? 16 : 15 },
+  searchInput: { flex: 1, height: android ? 48 : 40, padding: 0, color: C.text, fontFamily: F.regular, fontSize: android ? 16 : 15 },
   head: android ? { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 20, marginTop: 20, marginBottom: 8, paddingHorizontal: 16 } : { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingBottom: 10 },
-  group: { marginHorizontal: 16, borderRadius: 14, borderCurve: 'continuous', backgroundColor: S.card, overflow: 'hidden', ...TILES.group },
+  group: { marginHorizontal: 16, ...TILES.group },
   foot: { paddingHorizontal: 16, paddingTop: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 56, paddingHorizontal: 16, paddingVertical: android ? 6 : 11, ...TILES.row },
   rule: { position: 'absolute', top: 0, right: 0, height: 1, backgroundColor: S.edge },
@@ -734,11 +734,11 @@ export const st = StyleSheet.create({
   link: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 8, minHeight: 40, marginLeft: 14, paddingHorizontal: 12, borderRadius: 20 },
   value: { flexDirection: 'row', alignItems: 'center', gap: android ? 8 : 7, flexShrink: 1, maxWidth: '55%' },
   pill: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 32, paddingHorizontal: android ? 16 : 14, borderRadius: 16, backgroundColor: S.lift },
-  radio: { width: android ? 20 : 22, height: android ? 20 : 22, borderRadius: 11, borderWidth: 2, borderColor: android ? S.muted : S.dim, alignItems: 'center', justifyContent: 'center' },
+  radio: { width: android ? 20 : 22, height: android ? 20 : 22, borderRadius: 11, borderWidth: 2, borderColor: android ? S.muted : S.muted, alignItems: 'center', justifyContent: 'center' },
   radioDot: { width: android ? 10 : 12, height: android ? 10 : 12, borderRadius: 6, backgroundColor: C.accent },
   check: android
     ? { width: 20, height: 20, borderRadius: 4, borderWidth: 2, borderColor: S.muted, alignItems: 'center', justifyContent: 'center' }
-    : { width: 22, height: 22, borderRadius: 7, borderCurve: 'continuous', borderWidth: 2, borderColor: S.dim, alignItems: 'center', justifyContent: 'center' },
+    : { width: 22, height: 22, borderRadius: 7, borderCurve: 'continuous', borderWidth: 2, borderColor: S.muted, alignItems: 'center', justifyContent: 'center' },
   fill: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, marginLeft: 8, marginRight: 12, paddingHorizontal: 20, borderRadius: 20, backgroundColor: C.accent },
   floor: { position: 'absolute', left: 16, right: 16 },
   fab: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingLeft: 16, paddingRight: 20, borderRadius: 16, backgroundColor: C.accent, elevation: 3 },

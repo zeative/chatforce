@@ -46,14 +46,14 @@ function Dialog({ o }: { o: Dlg }) {
       <Pressable style={st.scrim} onPress={() => end(false)} accessible={false}>
         <Animated.View entering={reduce ? undefined : ZoomIn.duration(200).easing(Easing.bezier(...EM.in).factory()).withInitialValues({ transform: [{ scale: 0.9 }] })} style={{ width: '100%', maxWidth: 560 }}>
           <Pressable style={st.dialog} accessible={false} accessibilityViewIsModal>
-            <T size={22} lh={28} w="bold" color="#fff" style={{ letterSpacing: -0.2 }} accessibilityRole="header">{q.title}</T>
+            <T size={17} lh={24} w="semibold" color={C.text} accessibilityRole="header">{q.title}</T>
             {q.text ? (
               <ScrollView style={{ maxHeight: 320, marginTop: 12 }}>
                 <T size={15} lh={22} color={C.sub}>{q.text}</T>
               </ScrollView>
             ) : null}
             <View style={st.buttons}>
-              {only ? null : <Button label={q.cancel ?? 'Cancel'} onPress={() => end(false)} />}
+              {only ? null : <Button label={q.cancel ?? 'Cancel'} quiet onPress={() => end(false)} />}
               <Button label={only ? 'Close' : q.ok} danger={q.danger} onPress={() => end(true)} />
             </View>
           </Pressable>
@@ -63,10 +63,10 @@ function Dialog({ o }: { o: Dlg }) {
   );
 }
 
-function Button({ label, danger, onPress }: { label: string; danger?: boolean; onPress: () => void }) {
+function Button({ label, danger, quiet, onPress }: { label: string; danger?: boolean; quiet?: boolean; onPress: () => void }) {
   return (
     <Press onPress={onPress} accessibilityRole="button" hitSlop={4} style={st.button} down={0.6}>
-      <T w="bold" size={14} lh={20} color={danger ? C.redText : C.accent}>{label}</T>
+      <T w="semibold" size={14} lh={20} color={danger ? C.red : quiet ? C.sub : C.accent}>{label}</T>
     </Press>
   );
 }
@@ -93,8 +93,8 @@ function Menu({ o }: { o: List }) {
           accessibilityRole="menu">
           {o.items.map((it, i) => (
             <Press key={it.label} onPress={() => end(i)} accessibilityRole="menuitem" style={st.item} down="rgba(255,255,255,0.06)">
-              {it.icon ? <Icon name={it.icon} size={24} color={it.danger ? C.redText : '#b3b5bc'} /> : null}
-              <T w="medium" size={16} lh={24} color={it.danger ? C.redText : C.text} style={{ flexShrink: 1 }}>{it.label}</T>
+              {it.icon ? <Icon name={it.icon} size={24} color={it.danger ? C.red : C.muted} /> : null}
+              <T w="medium" size={16} lh={24} color={it.danger ? C.red : C.text} style={{ flexShrink: 1 }}>{it.label}</T>
             </Press>
           ))}
         </Animated.View>
@@ -133,10 +133,10 @@ function Actions({ o }: { o: List }) {
 
 const st = StyleSheet.create({
   scrim: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center', padding: 48 },
-  dialog: { minWidth: 280, borderRadius: 28, backgroundColor: C.raised, padding: 24, cursor: 'auto', elevation: 6 },
+  dialog: { minWidth: 280, borderRadius: 16, borderWidth: 1, borderColor: C.line, backgroundColor: C.pop, padding: 24, cursor: 'auto', elevation: 6 },
   buttons: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, marginTop: 20, marginRight: -8, marginBottom: -4 },
   button: { minHeight: 40, minWidth: 48, paddingHorizontal: 12, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
   snack: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, paddingVertical: 10, paddingHorizontal: 16, borderRadius: 8, backgroundColor: '#e6e6e9', elevation: 6 },
-  menu: { position: 'absolute', minWidth: 184, paddingVertical: 8, borderRadius: 16, backgroundColor: C.sel, elevation: 6, overflow: 'hidden' },
+  menu: { position: 'absolute', minWidth: 184, paddingVertical: 8, borderRadius: 12, borderWidth: 1, borderColor: C.line, backgroundColor: C.pop, elevation: 6, overflow: 'hidden' },
   item: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: ROW, paddingHorizontal: 16 },
 });

@@ -2,10 +2,10 @@ import { NativeTabs } from 'expo-router/native-tabs';
 
 import { C } from '@/theme';
 
-// Discord on iPhone has three tabs. So does Chatforce: the native iOS 26 glass bar. Android's is in tabs.android.tsx.
+// Three tabs in the native iOS 26 glass bar. Android's is in tabs.android.tsx.
 export function AppTabs({ unread }: { unread: number }) {
   return (
-    <NativeTabs tintColor="#ffffff" labelStyle={{ color: C.muted, fontWeight: '600' }}>
+    <NativeTabs badgeBackgroundColor={C.accent} tintColor={C.text} labelStyle={{ color: C.muted, fontWeight: '600' }}>
       <NativeTabs.Trigger name="index">
         <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon src={require('@/assets/images/tab-mark.png')} renderingMode="template" />

@@ -1,9 +1,10 @@
-// Talking to a Chatforce server: the same JSON API the web uses, nothing added to the server.
+// Talking to an environment: the same JSON API the web uses, nothing added to the server.
 //
 // The web signs in with a password and keeps an HttpOnly session cookie. The app does the same, or trades a one-time code
-// for that cookie, and keeps it in the phone's keystore (never the password). Writes need an Origin header that names the
-// server, which the web's browser adds by itself; here it is added by hand. On the web build (used only to check
-// layouts) the browser does both.
+// for that cookie, and keeps it in the phone's keystore (never the password), one entry per environment. One of them is
+// open at a time; what is asked without saying where goes there. Writes need an Origin header that names the server, which
+// the web's browser adds by itself; here it is added by hand. On the web build (used only to check layouts) the browser
+// does both.
 import Constants from 'expo-constants';
 import * as Device from 'expo-device';
 import { File } from 'expo-file-system';
@@ -14,14 +15,22 @@ import { candidates, hostOf, looksLikeCode, tidyCode } from '@/hq/address';
 
 export { hostOf } from '@/hq/address';
 export type Session = { base: string; cookie: string | null };
+// The open environment's session. Answers are kept with it, so nothing of one ever shows under another.
+type Open = Session & { id: string; versions: Map<string, { v: string; data: unknown }> };
 
-const KEY = 'hq.session.v1';
+// Before there could be several, the one session was under this name.
+const FIRST = 'hq.session.v1';
+const keyOf = (id: string) => `chatforce.env.${id}`;
 const native = Platform.OS !== 'web';
-let session: Session | null = null;
+const sessions = new Map<string, Open>();
+let session: Open | null = null;
 
 export class SignedOut extends Error {
-  constructor() {
+  // Which environment said so; it may not be the open one any more.
+  id?: string;
+  constructor(id?: string) {
     super('Signed out');
+    this.id = id;
   }
 }
 // A server that answers but has no password yet. `base` is where to open it and finish setting it up.
@@ -37,6 +46,7 @@ export class NeedsSetup extends Error {
 export class BadAddress extends Error {}
 
 export const current = () => session;
+export const sessionOf = (id: string): Session | undefined => sessions.get(id);
 
 // What the server lists this phone as. iOS names the app in its own User-Agent; Android's network library only names
 // itself, so the app and the phone are added to that.
@@ -44,50 +54,85 @@ const plain = (s: string | null | undefined) => (s ?? '').replace(/[^\x20-\x7e]/
 const AGENT: Record<string, string> = Platform.OS === 'android' ? { 'User-Agent': `okhttp/4 Chatforce/${Constants.expoConfig?.version ?? '1'} (Android ${plain(Device.osVersion)}; ${plain(Device.modelName) || 'phone'})` } : {};
 export const deviceName = () => Device.deviceName || Device.modelName || (Platform.OS === 'android' ? 'Android phone' : 'iPhone');
 
-export async function restore() {
+const read = async (key: string): Promise<Session | null> => {
   try {
-    const raw = native ? await SecureStore.getItemAsync(KEY) : globalThis.localStorage?.getItem(KEY);
-    session = raw ? (JSON.parse(raw) as Session) : null;
+    const raw = native ? await SecureStore.getItemAsync(key) : globalThis.localStorage?.getItem(key);
+    return raw ? (JSON.parse(raw) as Session) : null;
   } catch {
-    session = null;
+    return null;
   }
-  return session;
+};
+async function write(key: string, s: Session | null) {
+  const raw = s ? JSON.stringify({ base: s.base, cookie: s.cookie }) : null;
+  if (!native) return raw ? globalThis.localStorage?.setItem(key, raw) : globalThis.localStorage?.removeItem(key);
+  return raw ? SecureStore.setItemAsync(key, raw) : SecureStore.deleteItemAsync(key);
 }
 
-async function keep(s: Session | null) {
-  session = s;
-  versions.clear();
-  const raw = s ? JSON.stringify(s) : null;
-  if (native) {
-    if (raw) await SecureStore.setItemAsync(KEY, raw);
-    else await SecureStore.deleteItemAsync(KEY);
-  } else if (raw) globalThis.localStorage?.setItem(KEY, raw);
-  else globalThis.localStorage?.removeItem(KEY);
+// The session of an app that knew one server only.
+export const firstSession = () => read(FIRST);
+export async function restore(ids: string[]) {
+  for (const id of ids) {
+    const s = await read(keyOf(id));
+    if (s) sessions.set(id, { ...s, id, versions: new Map() });
+  }
+}
+export async function keep(id: string, s: Session) {
+  sessions.set(id, { ...s, id, versions: new Map() });
+  if (session?.id === id) session = sessions.get(id)!;
+  await write(keyOf(id), s);
+}
+// From here on, everything asked goes to this environment.
+export const use = (id: string | null) => void (session = (id && sessions.get(id)) || null);
+
+// Lets go of a session. `tell` lets the server know; there's no need when the server was the one that ended it.
+export async function drop(id: string, tell: boolean) {
+  const s = sessions.get(id);
+  sessions.delete(id);
+  if (session?.id === id) session = null;
+  if (s && tell) leave(s, true);
+  await write(keyOf(id), null).catch(() => {});
+  if ((await firstSession())?.base === s?.base) await write(FIRST, null).catch(() => {});
+}
+// Tells a server that this phone is done with a session, and with `jar` the system's own cookies too.
+export function leave(s: Session, jar?: boolean) {
+  fetch(`${s.base}/api/logout`, { method: 'POST', headers: headers(s), credentials: jar ? 'include' : creds(s) }).catch(() => {});
 }
 
-function headers(extra?: Record<string, string>) {
+function headers(s: Session, extra?: Record<string, string>) {
   const h: Record<string, string> = { Accept: 'application/json', ...AGENT, ...extra };
-  if (native && session) {
-    h.Origin = session.base;
-    if (session.cookie) h.Cookie = session.cookie;
+  if (native) {
+    h.Origin = s.base;
+    if (s.cookie) h.Cookie = s.cookie;
   }
   return h;
 }
 // With the cookie in hand the request carries it itself; otherwise the system cookie jar does (and the web always).
-const creds = (): RequestCredentials => (native && session?.cookie ? 'omit' : 'include');
+const creds = (s: Session): RequestCredentials => (native && s.cookie ? 'omit' : 'include');
 
-async function call<T>(path: string, init?: RequestInit & { headers?: Record<string, string> }): Promise<T> {
-  if (!session) throw new SignedOut();
+async function call<T>(path: string, init?: RequestInit & { headers?: Record<string, string> }, s: Open | null = session): Promise<T> {
+  if (!s) throw new SignedOut();
   let r: Response;
   try {
-    r = await fetch(`${session.base}${path}`, { ...init, headers: headers(init?.headers), credentials: creds() });
+    r = await fetch(`${s.base}${path}`, { ...init, headers: headers(s, init?.headers), credentials: creds(s) });
   } catch {
-    throw new Error(`Can't reach ${hostOf(session.base)}.`);
+    throw new Error(`Can't reach ${hostOf(s.base)}.`);
   }
-  if (r.status === 401) throw new SignedOut();
+  if (r.status === 401) throw new SignedOut(s.id);
   const j = (await r.json().catch(() => ({}))) as T & { error?: string };
-  if (!r.ok) throw new Error(j.error || `${hostOf(session.base)} answered ${r.status}.`);
+  if (!r.ok) throw new Error(j.error || `${hostOf(s.base)} answered ${r.status}.`);
   return j;
+}
+
+// Whether an environment answers, and still knows this phone. Asked with the lightest thing that needs a session.
+export async function look(id: string): Promise<'online' | 'offline' | 'out'> {
+  const s = sessions.get(id);
+  if (!s) return 'out';
+  try {
+    const r = await ask(`${s.base}/api/runs?project=none`, { headers: headers(s), credentials: creds(s) });
+    return r.status === 401 ? 'out' : r.status < 500 ? 'online' : 'offline';
+  } catch {
+    return 'offline';
+  }
 }
 
 // ---------- signing in ----------
@@ -96,7 +141,7 @@ async function ask(url: string, init: RequestInit & { headers?: Record<string, s
   const stop = new AbortController();
   const t = setTimeout(() => stop.abort(), WAIT);
   try {
-    return await fetch(url, { ...init, headers: { Accept: 'application/json', ...AGENT, ...init.headers }, credentials: 'include', signal: stop.signal });
+    return await fetch(url, { credentials: 'include', ...init, headers: { Accept: 'application/json', ...AGENT, ...init.headers }, signal: stop.signal });
   } finally {
     clearTimeout(t);
   }
@@ -117,7 +162,7 @@ function reason(e: unknown, base: string) {
 
 type Found = { base: string; setup: boolean; company?: string };
 // Is there a server behind this address, and is it ready? Follows a redirect to where the server really lives.
-async function look(base: string): Promise<Found | null> {
+async function probe(base: string): Promise<Found | null> {
   const read = async (r: Response) => ((r.headers.get('content-type') ?? '').includes('json') ? ((await r.json().catch(() => null)) as Record<string, unknown> | null) : null);
   const at = (r: Response) => /^https?:\/\/[^/]+/.exec(r.url || '')?.[0] ?? base;
   const s = await ask(`${base}/api/setup`);
@@ -137,9 +182,9 @@ export async function find(input: string): Promise<Found> {
   }
   const all = await Promise.all(
     tries.map((base) =>
-      look(base).then(
+      probe(base).then(
         (f) => {
-          if (!f) return `There's no Chatforce server at ${hostOf(base)}.`;
+          if (!f) return `There's no Chatforce at ${hostOf(base)}.`;
           // Never let a redirect turn a safe address into one that isn't.
           return base.startsWith('https:') && !f.base.startsWith('https:') ? `${hostOf(base)} has to be opened with https.` : f;
         },
@@ -152,8 +197,7 @@ export async function find(input: string): Promise<Found> {
   throw new BadAddress(all[0] as string);
 }
 
-async function enter(base: string, path: string, body: unknown) {
-  const old = session;
+async function enter(base: string, path: string, body: unknown): Promise<Session> {
   let r: Response;
   try {
     r = await ask(`${base}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(native ? { Origin: base } : {}) }, body: JSON.stringify(body) });
@@ -164,13 +208,11 @@ async function enter(base: string, path: string, body: unknown) {
   if (!r.ok) throw new Error(j.error || (r.status === 404 ? `${hostOf(base)} needs an update before it can take a code.` : `${hostOf(base)} answered ${r.status}.`));
   // The app reads the session out of Set-Cookie; when the system keeps it to itself, its own cookie jar has it.
   const m = /hq_session=([^;,\s]+)/.exec(r.headers.get('set-cookie') ?? '');
-  await keep({ base, cookie: m ? `hq_session=${m[1]}` : null });
-  // One server at a time: the one this phone was signed in to hears that it left.
-  if (old?.cookie) fetch(`${old.base}/api/logout`, { method: 'POST', headers: { Accept: 'application/json', ...AGENT, ...(native ? { Origin: old.base, Cookie: old.cookie } : {}) }, credentials: native ? 'omit' : 'include' }).catch(() => {});
+  return { base, cookie: m ? `hq_session=${m[1]}` : null };
 }
 // What was typed next to the address: the password, or the code from the server's Connect a phone page. Something that
 // looks like a code is tried as one first; when it isn't, it's the password.
-export async function signIn(server: string, secret: string) {
+export async function signIn(server: string, secret: string): Promise<Session> {
   const f = await find(server);
   if (f.setup) throw new NeedsSetup(f.base);
   if (looksLikeCode(secret)) {
@@ -180,33 +222,36 @@ export async function signIn(server: string, secret: string) {
       if (e instanceof BadAddress) throw e;
     }
   }
-  await enter(f.base, '/api/login', { password: secret });
+  return enter(f.base, '/api/login', { password: secret });
 }
 // A code from the server's Connect a phone page, once, within five minutes.
-export async function claim(server: string, code: string) {
+export async function claim(server: string, code: string): Promise<Session> {
   const f = await find(server);
   if (f.setup) throw new NeedsSetup(f.base);
-  await enter(f.base, '/api/pair/claim', { code, name: deviceName() });
+  return enter(f.base, '/api/pair/claim', { code, name: deviceName() });
 }
 
-export async function signOut() {
-  if (session) {
-    await fetch(`${session.base}/api/logout`, { method: 'POST', headers: headers(), credentials: 'include' }).catch(() => {});
+// Which one it is and what its company is called. Both only make the list nicer, so an answer isn't needed.
+export async function who(s: Session): Promise<{ id?: string; company?: string }> {
+  try {
+    const j = (await (await ask(`${s.base}/api/meta`, { headers: headers(s), credentials: creds(s) })).json()) as Record<string, unknown>;
+    return { ...(typeof j.id === 'string' ? { id: j.id } : {}), ...(typeof j.company === 'string' ? { company: j.company } : {}) };
+  } catch {
+    return {};
   }
-  await keep(null);
 }
 
 // Most answers are versioned: the client sends back the last version and gets {same:true} when nothing changed.
-const versions = new Map<string, { v: string; data: unknown }>();
 export async function getV<T>(path: string): Promise<{ data: T; changed: boolean }> {
-  const c = versions.get(path);
+  const s = session;
+  const c = s?.versions.get(path);
   const sep = path.includes('?') ? '&' : '?';
-  const j = await call<{ v: string; data?: T; same?: boolean }>(c ? `${path}${sep}v=${encodeURIComponent(c.v)}` : path);
+  const j = await call<{ v: string; data?: T; same?: boolean }>(c ? `${path}${sep}v=${encodeURIComponent(c.v)}` : path, undefined, s);
   if (j.same && c) return { data: c.data as T, changed: false };
-  versions.set(path, { v: j.v, data: j.data });
+  s!.versions.set(path, { v: j.v, data: j.data });
   return { data: j.data as T, changed: true };
 }
-export const forget = (path: string) => versions.delete(path);
+export const forget = (path: string) => session?.versions.delete(path);
 
 export const get = <T>(path: string) => call<T>(path);
 
@@ -220,10 +265,11 @@ async function part(f: Upload): Promise<Blob> {
 // Without photos a message is one small JSON request; with them it is a form, as on the web.
 export async function post<T = { ok: boolean }>(path: string, body: unknown, files: Upload[] = []) {
   if (!files.length) return call<T>(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const s = session;
   const fd = new FormData();
   fd.append('json', JSON.stringify(body));
   for (const f of files) fd.append('file', await part(f), f.name);
-  return call<T>(path, { method: 'POST', body: fd });
+  return call<T>(path, { method: 'POST', body: fd }, s);
 }
 // To an address that isn't the server (reports, for whoever published the app): no session goes along.
 export async function outside(url: string, body: unknown) {
@@ -238,9 +284,11 @@ export async function outside(url: string, body: unknown) {
 export const put = <T>(path: string, body: unknown) => call<T>(path, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 export const del = <T>(path: string) => call<T>(path, { method: 'DELETE' });
 
-// An attachment, with the session so the image loader can fetch it.
-export function fileSource(file: string, name?: string) {
+// A picture on the server, with the session so the image loader can fetch it.
+const source = (path: string) => {
   if (!session) return { uri: '' };
-  const uri = `${session.base}/api/file/${encodeURIComponent(file)}${name ? `?name=${encodeURIComponent(name)}` : ''}`;
+  const uri = `${session.base}${path}`;
   return native && session.cookie ? { uri, headers: { Cookie: session.cookie } } : { uri };
-}
+};
+export const fileSource = (file: string) => source(`/api/file/${encodeURIComponent(file)}`);
+export const thumbSource = (project: string, id: string, version: number) => source(`/api/pieces/${encodeURIComponent(project)}/${encodeURIComponent(id)}/thumb/${version}`);

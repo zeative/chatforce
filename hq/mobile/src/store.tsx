@@ -1,8 +1,11 @@
-// The app's state: the demo company, or a real server the owner signed in to.
+// The app's state: the environment that is open, the demo company, or nothing yet.
 //
 // One store outside React, read with selectors, so a poll that changes one agent's step redraws that agent and not
 // every screen. Live data comes the way the web gets it: /api/state for the team, and the open conversation asked
 // about every few seconds (faster while a reply streams in). Nothing is polled while the app is in the background.
+//
+// Several environments can be known, one is open. What was loaded of the others stays in memory, so going back to one
+// shows it at once.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { AppState } from 'react-native';
@@ -10,6 +13,7 @@ import { AppState } from 'react-native';
 import { tell } from '@/ask';
 import { cannedReplies, demo, notifications as demoNotifs, seedMessages, seedPins, type Msg, type Notif, type Person, type PersonId, type World } from '@/data';
 import * as hq from '@/hq/client';
+import * as env from '@/hq/environments';
 import {
   activityOf,
   buildNotifs,
@@ -30,12 +34,15 @@ import {
   type FeedItem,
 } from '@/hq/map';
 import { hueOf, peep, type Look } from '@/hq/peeps';
-import { land } from '@/land';
 
 export type Pin = { id: string; author: PersonId; when: string; text: string };
 type Settings = { replies: boolean; blocked: boolean; finished: boolean; anyMessage: boolean; liveActivity: boolean };
-type Mode = 'loading' | 'demo' | 'live' | 'out';
+// 'none' is the app with nothing to show: no environment yet, or one that signed this phone out.
+type Mode = 'loading' | 'demo' | 'live' | 'none';
 type Raw = FeedItem[] | CmdData | DmData;
+// A row on the Environments page.
+export type EnvRow = { id: string; name: string; host: string; state: 'online' | 'offline' | 'out' | null; here: boolean };
+export type Draft = { text: string; photos: string[] };
 
 type State = {
   mode: Mode;
@@ -44,6 +51,8 @@ type State = {
   st: ApiState | null;
   messages: Record<string, Msg[]>;
   replyTo: Record<string, string | undefined>;
+  // What is typed and not sent, per thread.
+  drafts: Record<string, Draft>;
   pins: Record<string, Pin[]>;
   read: Set<string>;
   seenAt: number;
@@ -51,48 +60,31 @@ type State = {
   settings: Settings;
   hair: number;
   offline: boolean;
-  // Why the sign-in screen is showing, when it wasn't the owner's choice.
-  notice: string | null;
+  envs: EnvRow[];
   // What the server's answer about a conversation says beyond its messages.
   extra: Record<string, { canChat?: boolean; working?: boolean; manager?: CmdData['manager']; sync?: CmdData['sync']; bridge?: World['bridge'] }>;
 };
 
 const PREFS = 'chatforce.prefs.v1';
-type Prefs = { mode?: 'demo' | 'live'; seen?: Record<string, number>; read?: string[]; seenAt?: number; settings?: Settings; server?: string; ws?: string };
+type Prefs = env.Shelf & { mode?: 'demo' | 'live'; settings?: Settings; server?: string };
 
-const initial: State = {
-  mode: 'loading',
-  world: demo,
-  meta: null,
-  st: null,
-  messages: seedMessages,
-  replyTo: {},
-  pins: seedPins,
-  read: new Set(demoNotifs.filter((n) => n.earlier).map((n) => n.id)),
-  seenAt: 0,
-  unreadThreads: new Set(['commands', 'billing-api', 'dm:qa', 'dm:manager']),
-  settings: { replies: true, blocked: true, finished: true, anyMessage: false, liveActivity: true },
-  hair: -1,
-  offline: false,
-  notice: null,
-  extra: {},
-};
-
-// A real server before its first answer: nobody, nothing, never the demo's made-up company.
-function blank(): World {
-  const server = hq.hostOf(hq.current()?.base ?? '');
+// Nobody and nothing: what shows until the open environment has answered, and all there is without one. Never the demo's
+// made-up company.
+function blank(name = 'Chatforce', server = ''): World {
   return {
     live: true,
-    company: server,
+    company: name,
     server,
-    people: { owner: { id: 'owner', name: 'You', handle: 'owner', role: 'Owner', about: '', color: '#4e5058', avatar: '', owner: true } },
+    people: { owner: { id: 'owner', name: 'You', handle: 'owner', role: 'Owner', about: '', color: '#5b7cf0', avatar: peep('owner', null), owner: true } },
     agents: [],
-    channels: { 'team-activity': { id: 'team-activity', name: 'team-activity', kind: 'activity' } },
-    workspaces: [{ id: 'main', name: server, color: '#ff7a2b' }],
+    channels: { 'team-activity': { id: 'team-activity', name: 'Activity', kind: 'activity' } },
+    workspaces: [{ id: 'main', name, color: '#ff7a2b' }],
     workspace: 'main',
     projects: [],
     everyProject: [],
     dmOrder: [],
+    running: [],
+    asks: [],
     notifications: [],
     lead: null,
     links: [],
@@ -100,6 +92,32 @@ function blank(): World {
     voice: { speak: 'device', dictation: 'device' },
   };
 }
+
+const initial: State = {
+  mode: 'loading',
+  world: blank(),
+  meta: null,
+  st: null,
+  messages: {},
+  replyTo: {},
+  drafts: {},
+  pins: {},
+  read: new Set(),
+  seenAt: 0,
+  unreadThreads: new Set(),
+  settings: { replies: true, blocked: true, finished: true, anyMessage: false, liveActivity: true },
+  hair: -1,
+  offline: false,
+  envs: [],
+  extra: {},
+};
+const demoState = (): Partial<State> => ({
+  world: demo,
+  messages: seedMessages,
+  pins: seedPins,
+  read: new Set(demoNotifs.filter((n) => n.earlier).map((n) => n.id)),
+  unreadThreads: new Set(['commands', 'billing-api', 'dm:qa']),
+});
 
 // The same world, seen from one workspace. A workspace that was deleted elsewhere falls back to the first one.
 function seenFrom(world: World, id: string | undefined): World {
@@ -121,26 +139,37 @@ const subscribe = (f: () => void) => {
   };
 };
 
-// Live bookkeeping that never draws anything by itself.
-const raw = new Map<string, Raw>();
-const pending = new Map<string, Msg[]>(); // the owner's messages on their way, per thread
-const sentAt = new Map<string, number>(); // when the owner last wrote in a thread, for "Thinking…"
+// Bookkeeping that never draws anything by itself, one per environment: an answer that comes in after you've gone to
+// another one still lands where it belongs.
+type Room = {
+  raw: Map<string, Raw>;
+  pending: Map<string, Msg[]>; // the owner's messages on their way, per thread
+  sentAt: Map<string, number>; // when the owner last wrote in a thread, for "Thinking…"
+  // For the New line: what was already read when a thread was opened, and the last thing that was there then. What lands
+  // while you watch, or after you write, is read already.
+  fresh: Map<string, { from: number; until?: number }>;
+  cmd: CmdData | null;
+  feed: FeedItem[] | null;
+  tick: number;
+  // What was on screen when another environment was opened.
+  shown?: Partial<State>;
+};
+const room = (): Room => ({ raw: new Map(), pending: new Map(), sentAt: new Map(), fresh: new Map(), cmd: null, feed: null, tick: 0 });
+const rooms = new Map<string, Room>();
+let here = room();
 const watching = new Map<string, number>();
-const newSince = new Map<string, number>(); // what was already read when a thread was opened, for the NEW line
 let prefs: Prefs = {};
-let cmdForNotifs: CmdData | null = null;
-let feedForNotifs: FeedItem[] | null = null;
 let turn = 0;
 let pendingN = 0;
 
-const savePrefs = (() => {
-  let t: ReturnType<typeof setTimeout> | null = null;
-  return (patch: Partial<Prefs>) => {
-    prefs = { ...prefs, ...patch };
-    if (t) clearTimeout(t);
-    t = setTimeout(() => AsyncStorage.setItem(PREFS, JSON.stringify(prefs)).catch(() => {}), 400);
-  };
-})();
+let saving: ReturnType<typeof setTimeout> | null = null;
+function savePrefs(patch: Partial<Prefs>, now?: boolean) {
+  prefs = { ...prefs, ...patch };
+  if (saving) clearTimeout(saving);
+  const write = () => AsyncStorage.setItem(PREFS, JSON.stringify(prefs)).catch(() => {});
+  if (now) write();
+  else saving = setTimeout(write, 400);
+}
 
 // The demo company changes when its settings do (hq/demo.ts).
 export function changeDemo(edit: (w: World) => World) {
@@ -153,13 +182,13 @@ export const pathOf = (thread: string) =>
 
 // Equal enough to keep the old object, so a row that didn't change isn't drawn again.
 const sig = (m: Msg) =>
-  [m.text, m.time, m.day, m.isNew, m.live, m.pending, m.thinking, m.replyTo, m.quote?.text, m.name, m.via, m.where, m.wake?.join(), m.tool?.summary, m.tool?.steps, m.photos?.length, m.files?.length, JSON.stringify(m.reactions ?? null)].join('\u0001');
+  [m.text, m.time, m.day, m.isNew, m.live, m.pending, m.thinking, m.replyTo, m.quote?.text, m.name, m.via, m.where, m.wake?.join(), m.tool?.summary, m.tool?.steps, m.tool?.ms, m.tool?.list?.at(-1)?.out?.length, m.photos?.length, m.files?.length, JSON.stringify([m.reactions ?? null, m.piece ?? null])].join('\u0001');
 
 function derive(thread: string) {
   if (S.mode !== 'live') return;
-  const data = raw.get(pathOf(thread));
+  const data = here.raw.get(pathOf(thread));
   const people = S.world.people;
-  const c = { people, react: S.st?.marks.react ?? {} };
+  const c = { people, react: S.st?.marks.react ?? {}, lead: S.world.lead };
   let list: Msg[] = [];
   if (data) {
     if (thread === 'commands') list = commandMsgs((data as CmdData).messages, c);
@@ -168,16 +197,16 @@ function derive(thread: string) {
   }
 
   // The owner's own messages stay until the server has them.
-  const mine = pending.get(thread) ?? [];
+  const mine = here.pending.get(thread) ?? [];
   if (mine.length) {
     const arrived = (p: Msg) => list.some((m) => m.author === 'owner' && m.text.trim() === p.text.trim() && ms(m.at) >= ms(p.at) - 120_000);
     const still = mine.filter((p) => !arrived(p));
-    if (still.length !== mine.length) pending.set(thread, still);
+    if (still.length !== mine.length) here.pending.set(thread, still);
     list = [...list, ...still];
   }
 
   // Whoever the owner just wrote to "thinks" until they answer or start working, for up to 90 seconds, as on the web.
-  const t = sentAt.get(thread);
+  const t = here.sentAt.get(thread);
   if (t && Date.now() - t < 90_000) {
     for (const k of recipients(thread, data)) {
       const answered = list.some((m) => m.author === k && ms(m.at) > t);
@@ -185,10 +214,10 @@ function derive(thread: string) {
     }
   }
 
-  // A red NEW line above the first message that arrived since the thread was last read.
-  const since = newSince.get(thread);
-  if (since) {
-    const i = list.findIndex((m) => m.author !== 'owner' && !m.thinking && ms(m.at) > since);
+  // A New line above the first message that arrived since the thread was last read.
+  const since = here.fresh.get(thread);
+  if (since?.from) {
+    const i = list.findIndex((m) => m.author !== 'owner' && !m.thinking && ms(m.at) > since.from && ms(m.at) <= (since.until ?? Infinity));
     if (i >= 0) list[i] = { ...list[i], isNew: true };
   }
 
@@ -213,36 +242,44 @@ function recipients(thread: string, data: Raw | undefined): PersonId[] {
 
 const hot = (thread: string) => {
   const list = S.messages[thread] ?? [];
-  const t = sentAt.get(thread);
+  const t = here.sentAt.get(thread);
   return list.some((m) => m.live || m.thinking) || (!!t && Date.now() - t < 90_000) || Object.values(S.world.people).some((p) => p.live?.channel === thread);
 };
 
 async function pull(thread: string) {
   const path = pathOf(thread);
+  const at = here;
   const { data, changed } = await hq.getV<Raw>(path);
-  if (changed || !raw.has(path)) {
-    raw.set(path, data);
+  if (changed || !at.raw.has(path)) {
+    at.raw.set(path, data);
+    if (thread === 'commands') at.cmd = data as CmdData;
+    else if (thread === 'team-activity') at.feed = data as FeedItem[];
+    if (at !== here) return;
     if (thread === 'commands') {
       const d = data as CmdData;
-      cmdForNotifs = d;
       set((s) => ({ extra: { ...s.extra, commands: { manager: d.manager, sync: d.sync, bridge: d.bridge } } }));
     } else if (thread.startsWith('dm:')) {
       const d = data as DmData;
       set((s) => ({ extra: { ...s.extra, [thread]: { canChat: d.canChat, working: d.working, bridge: d.bridge } } }));
-    } else if (thread === 'team-activity') feedForNotifs = data as FeedItem[];
+    }
   }
+  if (at !== here) return;
+  const since = here.fresh.get(thread);
+  if (since && !since.until) since.until = Date.now();
   derive(thread);
   if (watching.get(thread)) markSeen(thread);
 }
 
-const loops = new Map<string, ReturnType<typeof setTimeout> | null>();
+const loops = new Map<string, { timer?: ReturnType<typeof setTimeout> }>();
 // Asks about an open conversation again and again. A screen can be open before the server is (a cold start from a
 // link), so this also runs for every open one once the app is signed in.
 function follow(thread: string) {
   if (S.mode !== 'live' || !watching.get(thread) || loops.has(thread)) return;
-  loops.set(thread, null);
-  newSince.set(thread, seenOf(thread));
+  const me: { timer?: ReturnType<typeof setTimeout> } = {};
+  loops.set(thread, me);
+  here.fresh.set(thread, { from: seenOf(thread) });
   const loop = async () => {
+    if (loops.get(thread) !== me) return;
     if (!watching.get(thread) || S.mode !== 'live') return void loops.delete(thread);
     if (AppState.currentState === 'active') {
       try {
@@ -251,7 +288,8 @@ function follow(thread: string) {
         failed(e);
       }
     }
-    if (watching.get(thread) && S.mode === 'live') loops.set(thread, setTimeout(loop, hot(thread) ? 900 : 2500));
+    if (loops.get(thread) !== me) return;
+    if (watching.get(thread) && S.mode === 'live') me.timer = setTimeout(loop, hot(thread) ? 900 : 2500);
     else loops.delete(thread);
   };
   loop();
@@ -266,8 +304,8 @@ function unwatch(thread: string) {
   if (n > 0) watching.set(thread, n);
   else {
     watching.delete(thread);
-    newSince.delete(thread);
-    const t = loops.get(thread);
+    here.fresh.delete(thread);
+    const t = loops.get(thread)?.timer;
     if (t) clearTimeout(t);
     loops.delete(thread);
   }
@@ -296,11 +334,14 @@ function unreadFrom(st: ApiState, w: World) {
 
 // ---------- the team ----------
 let stateTimer: ReturnType<typeof setTimeout> | null = null;
-let tick = 0;
 async function pullState() {
+  const at = here;
   const { data: st, changed } = await hq.getV<ApiState>('/api/state');
+  if (at !== here) return;
   const meta = S.meta ?? (await hq.get<ApiMeta>('/api/meta'));
+  if (at !== here) return;
   const server = hq.hostOf(hq.current()?.base ?? '');
+  if (!S.meta) known(meta);
   // A first visit counts everything before it as read; the last few hours stay new so the badge means something.
   if (!prefs.seen) {
     const seen: Record<string, number> = {};
@@ -308,26 +349,29 @@ async function pullState() {
     savePrefs({ seen, seenAt: Date.now() - 3 * 3_600_000 });
   }
   // The conversations the notifications come from, fetched when they've moved.
-  const due = tick++ % 4 === 0;
-  if (st.commands && (due || !cmdForNotifs || ms(st.activity.commands) > ms(cmdForNotifs.messages.at(-1)?.at))) {
+  const due = at.tick++ % 4 === 0;
+  if (st.commands && (due || !at.cmd || ms(st.activity.commands) > ms(at.cmd.messages.at(-1)?.at))) {
     const { data } = await hq.getV<CmdData>('/api/commands');
-    cmdForNotifs = data;
-    raw.set('/api/commands', data);
+    at.cmd = data;
+    at.raw.set('/api/commands', data);
+    if (at !== here) return;
   }
-  if (due || !feedForNotifs || ms(st.activity.all) > ms(feedForNotifs.at(-1)?.at)) {
+  if (due || !at.feed || ms(st.activity.all) > ms(at.feed.at(-1)?.at)) {
     const { data } = await hq.getV<FeedItem[]>('/api/feed');
-    feedForNotifs = data;
-    raw.set('/api/feed', data);
+    at.feed = data;
+    at.raw.set('/api/feed', data);
+    if (at !== here) return;
   }
-  if (!changed && S.st && S.meta && !due) return;
+  if (!changed && S.st && S.meta && !due) return reached(true);
   const world = seenFrom(buildWorld(meta, st, server, S.mode === 'live' ? S.world : null), prefs.ws);
-  world.notifications = buildNotifs(st, cmdForNotifs?.messages ?? null, feedForNotifs, world.people);
+  world.notifications = buildNotifs(st, at.cmd?.messages ?? null, at.feed, world);
   const pins: Record<string, Pin[]> = {};
   for (const p of [...st.marks.pins].reverse()) {
     const t = threadOfConv(p.conv);
     (pins[t] ??= []).push({ id: p.sid, author: p.from === 'founder' ? 'owner' : p.from, when: `${dayOf(p.at)} at ${hhmm(p.at)}`, text: p.text });
   }
-  set({ meta, st, world, pins, unreadThreads: unreadFrom(st, world), offline: false, read: new Set(prefs.read ?? []), seenAt: prefs.seenAt ?? 0 });
+  set({ meta, st, world, pins, unreadThreads: unreadFrom(st, world), read: new Set(prefs.read ?? []), seenAt: prefs.seenAt ?? 0 });
+  reached(true);
   for (const t of watching.keys()) derive(t);
 }
 async function stateLoop() {
@@ -345,44 +389,92 @@ async function stateLoop() {
 }
 
 export function failed(e: unknown) {
-  if (e instanceof hq.SignedOut) {
-    if (S.mode === 'live') goOut('Your session ended. Sign in again.');
-    return;
-  }
-  if (!S.offline) set({ offline: true });
+  if (e instanceof hq.SignedOut) return void (e.id && signedOut(e.id, false));
+  reached(false);
+}
+function reached(yes: boolean) {
+  if (S.offline !== yes || S.mode !== 'live') return;
+  set({ offline: !yes });
+  listEnvs();
 }
 
-// Nothing of one server stays behind for the next.
-function forget() {
-  if (stateTimer) clearTimeout(stateTimer);
-  raw.clear();
-  pending.clear();
-  sentAt.clear();
-  newSince.clear();
-  cmdForNotifs = null;
-  feedForNotifs = null;
+// ---------- environments ----------
+const health = new Map<string, 'online' | 'offline'>();
+// The list as the pages show it, from what is kept and what was last seen of each.
+function listEnvs() {
+  const envs = env.envsOf(prefs).map((e): EnvRow => {
+    const on = e.id === prefs.open && S.mode === 'live';
+    return { id: e.id, name: env.nameOf(e), host: hq.hostOf(e.base), here: e.id === prefs.open, state: !hq.sessionOf(e.id) ? 'out' : on ? (S.offline ? 'offline' : S.st ? 'online' : null) : (health.get(e.id) ?? null) };
+  });
+  if (JSON.stringify(envs) !== JSON.stringify(S.envs)) set({ envs });
 }
-// Signed in: a clean start with this server.
-async function arrive() {
-  forget();
-  const base = hq.current()!.base;
-  savePrefs({ mode: 'live', server: base, ...(S.mode === 'live' || prefs.server !== base ? { seen: undefined, read: undefined, seenAt: undefined, ws: undefined } : {}) });
-  set({ ...initial, mode: 'live', world: blank(), messages: {}, pins: {}, read: new Set(), unreadThreads: new Set(), settings: S.settings });
-  await pullState();
+// What the open one says about itself, for its row and for finding it again at another address.
+function known(meta: ApiMeta) {
+  const e = env.envOf(prefs, prefs.open);
+  if (!e || (e.company === meta.company && e.server === meta.id)) return;
+  savePrefs(env.edit(prefs, e.id, { company: meta.company, server: meta.id }));
+  listEnvs();
+}
+
+// Shows an environment, or nothing. What was on screen of the last one waits in its room.
+function show(id: string | null) {
+  const from = prefs.open;
+  if (from && S.mode === 'live' && rooms.get(from) === here) {
+    const { world, meta, st, messages, replyTo, drafts, pins, extra } = S;
+    here.shown = { world, meta, st, messages, replyTo, drafts, pins, extra };
+  }
+  if (stateTimer) clearTimeout(stateTimer);
+  const next = env.open(prefs, id);
+  const e = env.envOf(next, id);
+  savePrefs({ ...next, mode: e ? 'live' : undefined, ...(e ? { server: e.base } : {}) }, true);
+  hq.use(e?.id ?? null);
+  here = (e && rooms.get(e.id)) || room();
+  if (e) rooms.set(e.id, here);
+  const on = !!hq.current();
+  set({
+    ...initial,
+    mode: on ? 'live' : 'none',
+    world: blank(e && env.nameOf(e), e && hq.hostOf(e.base)),
+    settings: S.settings,
+    read: new Set(prefs.read ?? []),
+    seenAt: prefs.seenAt ?? 0,
+    drafts: typed(),
+    ...(on ? here.shown : {}),
+  });
+  listEnvs();
+}
+const typed = () => Object.fromEntries(Object.entries(prefs.drafts ?? {}).map(([k, text]): [string, Draft] => [k, { text, photos: [] }]));
+
+// Signed in: this environment is in the list now, and open.
+async function arrive(s: hq.Session) {
+  const { id: server, company } = await hq.who(s);
+  const { shelf, id } = env.add(prefs, { base: s.base, server, company }, newId());
+  const old = hq.sessionOf(id);
+  savePrefs(shelf);
+  await hq.keep(id, s);
+  // The one it had there before hears that it's done with.
+  if (old?.cookie) hq.leave(old);
+  if (prefs.open !== id || S.mode !== 'live') show(id);
+  await pullState().catch(failed);
   stateLoop();
 }
+// Where to go when the open one is gone.
+const first = () => (env.envsOf(prefs).find((e) => hq.sessionOf(e.id)) ?? env.envsOf(prefs)[0])?.id ?? null;
+const newId = () => Math.random().toString(36).slice(2, 10);
 
-function goOut(notice: string | null) {
-  forget();
-  hq.signOut();
-  savePrefs({ mode: undefined, seen: undefined, read: undefined, seenAt: undefined });
-  set({ ...initial, mode: 'out', notice, settings: S.settings });
-  land('/signin');
+// A session is over: the server ended it, or you did. Its row stays, and so do its marks, for when you come back.
+function signedOut(id: string, tell: boolean) {
+  if (!hq.sessionOf(id)) return;
+  hq.drop(id, tell);
+  rooms.delete(id);
+  health.delete(id);
+  if (id === prefs.open) show(id);
+  else listEnvs();
 }
 
 // ---------- actions ----------
 const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-function deliverText(thread: string, text: string, reply: Msg | undefined) {
+function deliverText(thread: string, text: string, reply: Msg | undefined, ask?: PersonId) {
   const people = S.world.people;
   // "@Backend Dev" as typed becomes "@backend", the way the agents and the web name each other.
   let t = text;
@@ -391,18 +483,23 @@ function deliverText(thread: string, text: string, reply: Msg | undefined) {
     .sort((a, b) => b.name.length - a.name.length);
   for (const p of named) t = t.replace(new RegExp(`@${escRe(p.name)}(?![\\w-])`, 'gi'), `@${p.id}`);
   const mentioned = [...t.matchAll(/(?:^|[^\w/])@([a-z][a-z0-9-]{0,40})\b/g)].map((m) => m[1]).filter((k) => S.world.agents.includes(k));
-  const to = [...new Set([...(reply && reply.author !== 'owner' && people[reply.author] ? [reply.author] : []), ...mentioned])].slice(0, 5);
+  // A reply goes to whoever wrote what it answers, otherwise to whoever was picked on the composer; an @mention adds to
+  // both. Nobody at all means the lead.
+  const answered = reply && reply.author !== 'owner' && people[reply.author] ? reply.author : null;
+  const to = [...new Set([...(answered ? [answered] : ask ? [ask] : []), ...mentioned])].slice(0, 5);
   const quoted = reply && thread !== 'commands' && people[reply.author] ? `> @${reply.author}: ${snippet(reply.text)}\n${t}` : t;
   return { body: quoted, plain: t, to };
 }
 
-async function sendLive(thread: string, text: string, photos: string[], re?: string) {
+async function sendLive(thread: string, text: string, photos: string[], re?: string, ask?: PersonId) {
+  const at = here;
   const reply = re ? (S.messages[thread] ?? []).find((m) => m.id === re) : undefined;
-  const { body, plain, to } = deliverText(thread, text, reply);
-  const at = new Date().toISOString();
-  const p: Msg = { id: `pend:${++pendingN}`, author: 'owner', at, time: hhmm(at), text: thread === 'commands' ? text : plain, pending: true, photos: photos.length ? photos : undefined, ...(reply ? { replyTo: reply.id } : {}) };
-  pending.set(thread, [...(pending.get(thread) ?? []), p]);
-  sentAt.set(thread, Date.now());
+  const { body, plain, to } = deliverText(thread, text, reply, ask);
+  const now = new Date().toISOString();
+  const p: Msg = { id: `pend:${++pendingN}`, author: 'owner', at: now, time: hhmm(now), text: thread === 'commands' ? text : plain, pending: true, photos: photos.length ? photos : undefined, ...(reply ? { replyTo: reply.id } : {}), ...(to.some((k) => k !== S.world.lead && k !== reply?.author) ? { wake: to } : {}) };
+  at.pending.set(thread, [...(at.pending.get(thread) ?? []), p]);
+  at.sentAt.set(thread, Date.now());
+  at.fresh.delete(thread);
   set((s) => ({ replyTo: { ...s.replyTo, [thread]: undefined } }));
   derive(thread);
   const files = photos.map((uri, i) => ({ uri, name: `photo-${i + 1}.${/\.png$/i.test(uri) ? 'png' : 'jpg'}`, type: /\.png$/i.test(uri) ? 'image/png' : 'image/jpeg' }));
@@ -410,19 +507,25 @@ async function sendLive(thread: string, text: string, photos: string[], re?: str
     if (thread === 'commands') await hq.post('/api/commands', { text, reply: reply?.cid ?? null }, files);
     else if (thread.startsWith('dm:')) await hq.post(`/api/dm/${encodeURIComponent(thread.slice(3))}`, { text: body }, files);
     else await hq.post('/api/channel', { project: thread === 'team-activity' ? null : thread, text: body, to }, files);
+    if (at !== here) return;
     hq.forget(pathOf(thread));
     pull(thread).catch(failed);
   } catch (e) {
-    pending.set(thread, (pending.get(thread) ?? []).filter((x) => x !== p));
-    sentAt.delete(thread);
-    derive(thread);
+    at.pending.set(thread, (at.pending.get(thread) ?? []).filter((x) => x !== p));
+    at.sentAt.delete(thread);
+    // What was typed goes back to where it was typed, unless something new is there by now.
+    const back = (drafts: Record<string, Draft> = {}) => (drafts[thread]?.text ? drafts : { ...drafts, [thread]: { text, photos } });
+    if (at === here) {
+      set((s) => ({ drafts: back(s.drafts), replyTo: { ...s.replyTo, [thread]: reply?.id } }));
+      derive(thread);
+    } else if (at.shown) at.shown.drafts = back(at.shown.drafts);
     if (e instanceof hq.SignedOut) return failed(e);
     tell('Not sent', e instanceof Error ? e.message : String(e));
   }
 }
 
-function sendDemo(thread: string, text: string, o?: { replier?: PersonId; photos?: string[]; replyTo?: string }) {
-  const { replier, photos, replyTo: re } = o ?? {};
+function sendDemo(thread: string, text: string, o?: { to?: PersonId; photos?: string[]; replyTo?: string }) {
+  const { to: replier, photos, replyTo: re } = o ?? {};
   const id = `u${Date.now()}`;
   set((s) => ({
     messages: { ...s.messages, [thread]: [...(s.messages[thread] ?? []), { id, author: 'owner', time: hhmm(Date.now()), text, photos: photos?.length ? photos : undefined, replyTo: re }] },
@@ -449,9 +552,23 @@ async function markLive(body: Record<string, unknown>) {
 }
 
 const actions = {
-  send(thread: string, text: string, o?: { replier?: PersonId; photos?: string[]; replyTo?: string }) {
-    if (S.mode === 'live') sendLive(thread, text, o?.photos ?? [], o?.replyTo);
-    else sendDemo(thread, text, o);
+  // `to` is whoever was picked on the composer; in the demo they are the one who answers.
+  send(thread: string, text: string, o?: { to?: PersonId; photos?: string[]; replyTo?: string }) {
+    if (S.mode === 'live') sendLive(thread, text, o?.photos ?? [], o?.replyTo, o?.to);
+    else if (S.mode === 'demo') sendDemo(thread, text, o);
+  },
+  setDraft(thread: string, d: Draft) {
+    set((s) => ({ drafts: { ...s.drafts, [thread]: d } }));
+    if (S.mode !== 'live') return;
+    const { [thread]: _, ...rest } = prefs.drafts ?? {};
+    savePrefs({ drafts: d.text ? { ...rest, [thread]: d.text } : rest });
+  },
+  // What an agent waits for: a yes, a no, or an answer. Throws with the server's reason when it doesn't take it.
+  async answer(id: string, a: { ok: boolean; always?: boolean } | { answers: Record<string, string | string[]> }) {
+    if (S.mode === 'demo') return changeDemo((w) => ({ ...w, asks: w.asks.filter((x) => x.id !== id) }));
+    await hq.post('/api/settings', { op: 'run.answer', args: { id, ...a } });
+    hq.forget('/api/state');
+    await pullState().catch(failed);
   },
   setReply: (thread: string, id?: string) => set((s) => ({ replyTo: { ...s.replyTo, [thread]: id } })),
   markUnread(thread: string) {
@@ -576,27 +693,54 @@ const actions = {
       tell('Not saved', e instanceof Error ? e.message : String(e));
     }
   },
-  // With the password, or a code from the server's Connect a phone page in its place.
-  async signIn(server: string, secret: string) {
-    await hq.signIn(server, secret);
-    await arrive();
-  },
-  // With the link behind the server's QR code.
-  async pair(base: string, code: string) {
-    await hq.claim(base, code);
-    await arrive();
-  },
+  // With the password, or a code from the environment's Connect a phone page in its place.
+  signIn: async (server: string, secret: string) => arrive(await hq.signIn(server, secret)),
+  // With the link behind the QR code.
+  pair: async (base: string, code: string) => arrive(await hq.claim(base, code)),
   tryDemo() {
-    savePrefs({ mode: 'demo' });
-    set({ ...initial, mode: 'demo', settings: S.settings });
+    show(null);
+    savePrefs({ mode: 'demo' }, true);
+    set({ ...initial, mode: 'demo', settings: S.settings, envs: S.envs, ...demoState() });
   },
-  signOut() {
-    if (S.mode === 'live') goOut(null);
-    else {
-      savePrefs({ mode: undefined });
-      set({ mode: 'out', notice: null });
-      land('/signin');
-    }
+  openEnvironment(id: string) {
+    if (id === prefs.open && S.mode === 'live') return;
+    show(id);
+    stateLoop();
+  },
+  nameEnvironment(id: string, name: string) {
+    const e = env.envOf(prefs, id);
+    if (!e) return;
+    // Its company's own name isn't one you gave it, so it goes on following that.
+    savePrefs(env.edit(prefs, id, { name: name && name !== e.company ? name : undefined }), true);
+    listEnvs();
+  },
+  // The session ends and nothing of it stays on this phone. The next one in the list takes its place.
+  removeEnvironment(id: string) {
+    const open = id === prefs.open;
+    hq.drop(id, true);
+    rooms.delete(id);
+    health.delete(id);
+    savePrefs(env.remove(prefs, id), true);
+    if (!open) return listEnvs();
+    show(first());
+    stateLoop();
+  },
+  signOut: (id: string) => signedOut(id, true),
+  leaveDemo() {
+    show(first());
+    stateLoop();
+  },
+  // How the others are doing, for whoever is looking at the list.
+  async checkEnvironments() {
+    await Promise.all(
+      env.envsOf(prefs).map(async (e) => {
+        if ((e.id === prefs.open && S.mode === 'live') || !hq.sessionOf(e.id)) return;
+        const now = await hq.look(e.id);
+        if (now === 'out') return signedOut(e.id, false);
+        health.set(e.id, now);
+      }),
+    );
+    listEnvs();
   },
   lastServer: () => prefs.server ?? null,
 };
@@ -609,28 +753,34 @@ async function boot() {
   } catch {
     prefs = {};
   }
-  const settings = prefs.settings ?? initial.settings;
-  const session = await hq.restore();
-  if (session && prefs.mode === 'live') {
-    // Still 'loading' (the opening stays up) until the server answers, so the demo never shows through.
-    set({ world: blank(), settings, messages: {}, pins: {}, read: new Set(prefs.read ?? []), unreadThreads: new Set() });
-    try {
-      // A server that never answers counts as one that can't be reached: Android's network library waits forever.
-      await Promise.race([pullState(), new Promise((_, no) => setTimeout(() => no(new Error('No answer')), 12_000))]);
-      set({ mode: 'live' });
-    } catch (e) {
-      if (e instanceof hq.SignedOut) {
-        await hq.signOut();
-        set({ mode: 'out', settings, notice: 'Your session ended. Sign in again.' });
-        return;
-      }
-      // Offline at launch: keep the session and keep trying.
-      set({ mode: 'live', offline: true });
-    }
-    stateLoop();
-    return;
+  set({ settings: prefs.settings ?? initial.settings });
+  // An app that knew one server: it becomes the first environment, open and signed in as it was.
+  if (!prefs.environments) {
+    const s = prefs.mode === 'live' ? await hq.firstSession() : null;
+    savePrefs(env.adopt(prefs, s?.base ?? null, newId()), true);
+    if (s && prefs.open) await hq.keep(prefs.open, s).catch(() => {});
   }
-  set({ mode: prefs.mode === 'demo' ? 'demo' : 'out', settings });
+  await hq.restore(env.envsOf(prefs).map((e) => e.id));
+  if (prefs.mode === 'demo') return set({ mode: 'demo', ...demoState() });
+  const id = prefs.open ?? null;
+  if (!id || !hq.sessionOf(id)) return show(id);
+  // Still 'loading' (the opening stays up) until the server answers.
+  hq.use(id);
+  rooms.set(id, here);
+  const e = env.envOf(prefs, id)!;
+  set({ world: blank(env.nameOf(e), hq.hostOf(e.base)), read: new Set(prefs.read ?? []), drafts: typed() });
+  let offline = false;
+  try {
+    // One that never answers counts as one that can't be reached: Android's network library waits forever.
+    await Promise.race([pullState(), new Promise((_, no) => setTimeout(() => no(new Error('No answer')), 12_000))]);
+  } catch (x) {
+    if (x instanceof hq.SignedOut) return signedOut(id, false);
+    // Keep the session and keep trying.
+    offline = true;
+  }
+  set({ mode: 'live', offline });
+  listEnvs();
+  stateLoop();
 }
 
 // Called once by the root layout, before anything draws.
@@ -643,7 +793,7 @@ export function useBoot() {
     }
     // Back from the background: catch up at once instead of waiting out the timer.
     const sub = AppState.addEventListener('change', (s) => {
-      if (s === 'active' && S.mode === 'live') stateLoop();
+      if (s === 'active') stateLoop();
     });
     return () => sub.remove();
   }, []);
@@ -658,6 +808,7 @@ export function useStore() {
   return useMemo(() => ({ ...s, ...actions }), [s]);
 }
 export const useActions = () => actions;
+export const storeActions = actions;
 const worldOf = () => S.world;
 export const useWorld = () => useSyncExternalStore(subscribe, worldOf, worldOf);
 const modeOf = () => S.mode;
@@ -675,7 +826,7 @@ export function personOf(id: PersonId, world: World = S.world): Person {
   const p = world.people[id];
   if (p) return p;
   let x = strangers.get(id);
-  if (!x) strangers.set(id, (x = { id, name: id, handle: id, role: '', about: '', color: '#4e5058', avatar: '' }));
+  if (!x) strangers.set(id, (x = { id, name: id, handle: id, role: '', about: '', color: '#212125', avatar: '' }));
   return x;
 }
 export function usePerson(id: PersonId) {
@@ -691,8 +842,8 @@ export function useThread(thread: string) {
   return useSyncExternalStore(subscribe, get, get);
 }
 
-// The kinds the owner turned off on the You tab don't count.
-export const wanted = (s: Pick<State, 'settings'>, n: Notif) => (n.kind === 'reply' ? s.settings.replies : n.kind === 'blocked' ? s.settings.blocked : s.settings.finished);
+// The kinds you turned off on the You tab don't count. Someone who can't go on without you always does.
+export const wanted = (s: Pick<State, 'settings'>, n: Notif) => (n.kind === 'ask' ? true : n.kind === 'reply' ? s.settings.replies : n.kind === 'blocked' ? s.settings.blocked : s.settings.finished);
 export function isUnreadNotif(s: Pick<State, 'read' | 'seenAt' | 'mode' | 'settings'>, n: Notif) {
   if (s.read.has(n.id) || !wanted(s, n)) return false;
   return s.mode !== 'live' || (n.at ?? 0) > s.seenAt;

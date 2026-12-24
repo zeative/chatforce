@@ -9,7 +9,6 @@ import { failure, openSetup, type Failure } from '@/components/signin';
 import { Icon, Press, T, tap, thud } from '@/components/ui';
 import { hostOf, parsePair } from '@/hq/address';
 import { land } from '@/land';
-import { android } from '@/platform';
 import { useActions } from '@/store';
 import { C } from '@/theme';
 
@@ -49,7 +48,7 @@ export default function Scan() {
       setBusy(hostOf(link.base));
       try {
         await pair(link.base, link.code);
-        land('/');
+        land();
       } catch (e) {
         thud();
         setError(failure(e));
@@ -60,8 +59,7 @@ export default function Scan() {
   );
   const typeIt = () => {
     tap();
-    if (android) router.replace('/address');
-    else router.back();
+    router.replace('/address');
   };
 
   const box = Math.min(280, width - 96, height - 360);
@@ -89,27 +87,27 @@ export default function Scan() {
       </View>
       {on ? (
         <View style={[st.words, { top: 0, height: y - 20 }]} pointerEvents="none" accessibilityLiveRegion="polite">
-          <T w="bold" size={20} lh={28} color={error ? C.redText : '#fff'} style={{ textAlign: 'center' }}>{error?.text ?? (busy ? `Connecting to ${busy}` : 'Scan the code on your computer')}</T>
+          <T w="semibold" size={20} lh={28} color={error ? C.red : '#fff'} style={{ textAlign: 'center' }}>{error?.text ?? (busy ? `Connecting to ${busy}` : 'Scan the code on your computer')}</T>
         </View>
       ) : null}
       {busy ? <ActivityIndicator size="large" color="#fff" style={{ position: 'absolute', left: x, top: y, width: box, height: box }} /> : null}
       {permission && !on && permission.status !== 'undetermined' ? (
         <View style={st.off}>
           <Icon name="scan" size={48} color={C.muted} />
-          <T w="bold" size={20} lh={28} color="#fff" style={{ textAlign: 'center' }}>The camera is off for Chatforce</T>
+          <T w="semibold" size={20} lh={28} color="#fff" style={{ textAlign: 'center' }}>The camera is off for Chatforce</T>
           <Press onPress={() => (tap(), denied ? Linking.openSettings() : ask())} accessibilityRole="button" onAccent style={[st.pill, { backgroundColor: C.accent }]} down={0.7}>
-            <T w="bold" size={14} lh={20} color={C.ink}>{denied ? 'Open settings' : 'Turn on'}</T>
+            <T w="semibold" size={14} lh={20} color={C.ink}>{denied ? 'Open settings' : 'Turn on'}</T>
           </Press>
         </View>
       ) : null}
       <View style={[st.foot, { bottom: insets.bottom + 48 }]}>
         {error?.setup ? (
           <Press onPress={() => (tap(), openSetup(error.setup!))} accessibilityRole="link" style={[st.pill, { backgroundColor: C.accent }]} onAccent down={0.7}>
-            <T w="bold" size={14} lh={20} color={C.ink}>Set it up in the browser</T>
+            <T w="semibold" size={14} lh={20} color={C.ink}>Set it up in the browser</T>
           </Press>
         ) : null}
         <Press onPress={typeIt} accessibilityRole="button" style={st.pill} down={0.7}>
-          <T w="bold" size={14} lh={20} color="#fff">Enter address</T>
+          <T w="semibold" size={14} lh={20} color="#fff">Enter address</T>
         </Press>
       </View>
     </View>
@@ -145,5 +143,5 @@ const st = StyleSheet.create({
   words: { position: 'absolute', left: 32, right: 32, justifyContent: 'flex-end' },
   off: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', gap: 16, padding: 32 },
   foot: { position: 'absolute', left: 0, right: 0, alignItems: 'center', gap: 12 },
-  pill: { minHeight: 40, paddingHorizontal: 20, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: '#45464c' },
+  pill: { minHeight: 40, paddingHorizontal: 20, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: C.sel },
 });

@@ -15,7 +15,7 @@ import { C } from '@/theme';
 const TABS = ['Hair', 'Face', 'Extras', 'Colours'] as const;
 const CARD = android ? C.raised : C.base;
 const label = (t: string) => (android ? t : t.toUpperCase());
-const head = android ? { size: 14, lh: 20, color: '#b3b5bc' } : { size: 12, lh: 16, color: C.muted };
+const head = android ? { size: 14, lh: 20, color: C.muted } : { size: 12, lh: 16, color: C.muted };
 
 export default function AvatarScreen() {
   const { live } = useWorld();
@@ -58,7 +58,7 @@ function AvatarEditor() {
             ))}
           </View>
           <View style={{ padding: 16, paddingTop: 10 }}>
-            <T w="heavy" size={20} lh={26} color="#fff">{me.name}</T>
+            <T w="semibold" size={20} lh={26} color={C.text}>{me.name}</T>
             <T size={14} lh={19} color={C.muted}>owner</T>
           </View>
         </View>
@@ -75,7 +75,7 @@ function AvatarEditor() {
         <Segmented options={TABS} value={tab} onChange={setTab} style={{ height: 32, marginTop: 18 }} />
         {tab === 'Hair' ? (
           <>
-            <T w={android ? 'semibold' : 'bold'} {...head} style={{ marginTop: 18, marginBottom: 10, letterSpacing: android ? 0 : 0.3 }}>{label('Hair and headwear')}</T>
+            <T w="semibold" {...head} style={{ marginTop: 18, marginBottom: 10, letterSpacing: android ? 0 : 0.3 }}>{label('Hair and headwear')}</T>
             <View style={st.grid}>
               {hairStyles.map((h, i) => (
                 <Press key={i} onPress={() => { tap(); setPick(i); }} style={[st.cell, pick === i && st.on]}>
@@ -97,7 +97,7 @@ function AvatarEditor() {
 const st = StyleSheet.create({
   card: { borderRadius: 16, backgroundColor: CARD, overflow: 'hidden' },
   banner: { height: 64 },
-  btn: { flex: 1, minHeight: android ? 48 : 42, borderRadius: android ? 24 : 12, backgroundColor: android ? '#45464c' : C.raised, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
+  btn: { flex: 1, minHeight: android ? 48 : 42, borderRadius: android ? 24 : 12, backgroundColor: android ? C.sel : C.raised, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   cell: { padding: 4, borderRadius: 40, borderWidth: 2, borderColor: 'transparent' },
   on: { borderColor: C.accent },
@@ -147,7 +147,7 @@ function LiveEditor() {
             ))}
           </View>
           <View style={{ padding: 16, paddingTop: 10 }}>
-            <T w="heavy" size={20} lh={26} color="#fff">{me.name}</T>
+            <T w="semibold" size={20} lh={26} color={C.text}>{me.name}</T>
             <T size={14} lh={19} color={C.muted}>owner</T>
           </View>
         </View>
@@ -161,7 +161,7 @@ function LiveEditor() {
             <T w="semibold" size={15} color={C.text}>Back to default</T>
           </Press>
         </View>
-        <T w={android ? 'semibold' : 'bold'} {...head} style={{ marginTop: 20, marginBottom: 10, letterSpacing: android ? 0 : 0.3 }}>{label('Background')}</T>
+        <T w="semibold" {...head} style={{ marginTop: 20, marginBottom: 10, letterSpacing: android ? 0 : 0.3 }}>{label('Background')}</T>
         <View style={st.grid}>
           {HUES.map((h) => (
             <Press key={h} onPress={() => { tap(); setLook((l) => ({ ...l, bg: h })); }} style={[st.cell, bg === h && st.on]}>
@@ -169,7 +169,7 @@ function LiveEditor() {
             </Press>
           ))}
         </View>
-        <T w={android ? 'semibold' : 'bold'} {...head} style={{ marginTop: 20, marginBottom: 10, letterSpacing: android ? 0 : 0.3 }}>{label('Hair and headwear')}</T>
+        <T w="semibold" {...head} style={{ marginTop: 20, marginBottom: 10, letterSpacing: android ? 0 : 0.3 }}>{label('Hair and headwear')}</T>
         <View style={st.grid}>
           {list.map((h) => (
             <Press key={h} onPress={() => { tap(); setLook((l) => ({ ...l, head: h })); }} style={[st.cell, look.head === h && st.on]}>

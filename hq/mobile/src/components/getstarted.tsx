@@ -23,9 +23,9 @@ export function GetStarted() {
   return (
     <View style={st.card}>
       <View style={st.head}>
-        <T w="bold" size={android ? 18 : 17} lh={24} color="#fff" style={{ flex: 1 }} accessibilityRole="header">Get started</T>
+        <T w="semibold" size={15} lh={22} color={C.text} style={{ flex: 1 }} accessibilityRole="header">Get started</T>
         <Press round onPress={() => (tap(), setupStep(null))} accessibilityRole="button" accessibilityLabel="Dismiss" style={st.x} down={0.6}>
-          <Icon name="close" size={android ? 24 : 14} color={android ? '#b3b5bc' : C.muted} weight="semibold" />
+          <Icon name="close" size={android ? 24 : 14} color={C.muted} weight="semibold" />
         </Press>
       </View>
       {items.map((x) => {
@@ -33,10 +33,10 @@ export function GetStarted() {
         const i = here ? x : { ...x, done: true };
         return (
           <Press key={i.id} disabled={!here} onPress={() => open(i)} accessibilityRole="button" accessibilityLabel={`${i.label}${i.done ? ', done' : i.optional ? ', optional' : ''}`} style={st.row} down="rgba(255,255,255,0.05)">
-            <Icon name={i.done ? 'ok' : 'todo'} size={android ? 24 : 20} color={i.done ? '#5fd08d' : android ? '#b3b5bc' : C.dim} />
-            <T w="medium" size={android ? 16 : 15.5} lh={android ? 24 : 20} color={i.done ? '#b3b5bc' : '#fff'} style={{ flex: 1 }}>{i.label}</T>
-            {i.optional && !i.done ? <T size={14} lh={20} color="#b3b5bc">Optional</T> : null}
-            {here && !i.done && !android ? <Icon name="next" size={12} color={C.dim} weight="semibold" /> : null}
+            <Icon name={i.done ? 'ok' : 'todo'} size={android ? 24 : 20} color={i.done ? C.green : C.muted} />
+            <T w="medium" size={android ? 16 : 15.5} lh={android ? 24 : 20} color={i.done ? C.muted : C.text} style={{ flex: 1 }}>{i.label}</T>
+            {i.optional && !i.done ? <T size={14} lh={20} color={C.muted}>Optional</T> : null}
+            {here && !i.done && !android ? <Icon name="next" size={12} color={C.muted} weight="semibold" /> : null}
           </Press>
         );
       })}
@@ -45,7 +45,7 @@ export function GetStarted() {
 }
 
 const st = StyleSheet.create({
-  card: { marginHorizontal: 16, marginTop: 4, marginBottom: 8, paddingTop: 4, paddingBottom: 8, borderRadius: android ? 16 : 14, borderCurve: 'continuous', backgroundColor: C.raised, overflow: 'hidden' },
+  card: { marginHorizontal: 16, marginVertical: 8, paddingTop: 4, paddingBottom: 8, borderRadius: 12, borderCurve: 'continuous', borderWidth: 1, borderColor: C.line, backgroundColor: C.surface, overflow: 'hidden' },
   head: { flexDirection: 'row', alignItems: 'center', minHeight: android ? 52 : 46, paddingLeft: 16, paddingRight: 4 },
   x: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', gap: android ? 16 : 12, minHeight: android ? 48 : 44, paddingHorizontal: 16, paddingVertical: 6 },

@@ -9,10 +9,11 @@ import { Handle } from '@/components/handle';
 import { SheetRow } from '@/components/sheet';
 import { Icon, Press, T, tap } from '@/components/ui';
 import { current } from '@/hq/client';
+import { dayOf } from '@/hq/map';
 import { speakCloud } from '@/hq/settings';
 import type { IconName } from '@/icons';
 import { android } from '@/platform';
-import { failed, useStore } from '@/store';
+import { failed, personOf, useStore } from '@/store';
 import { C } from '@/theme';
 
 // The same message on the web: its conversation's address plus its id.
@@ -25,7 +26,7 @@ const FACES = ['❤️', '😂', '🎉', '🙏', '💯', '🚀', '🤔', '😮',
 // iOS writes its menus in Title Case, Android in plain sentences.
 const sentence = (s: string) => s.replace(/ ([A-Z])(?=[a-z])/g, (x) => x.toLowerCase());
 
-// The web's message menu as a bottom sheet, like Discord on a phone: quick reactions, then actions.
+// The web's message menu as a bottom sheet: whose message and when, quick reactions, then actions.
 export default function MessageSheet() {
   const { thread, id } = useLocalSearchParams<{ thread: string; id: string }>();
   const insets = useSafeAreaInsets();
@@ -59,10 +60,13 @@ export default function MessageSheet() {
     ...(world.people[m.author] && !world.people[m.author].owner && !m.system ? [{ icon: 'report' as const, label: 'Report Message', red: true, run: () => router.replace({ pathname: '/report', params: { thread, id: m.id } }) }] : []),
   ];
   const quick = ['👍', '✅', '🔥', '👀'];
+  // Times stay out of the conversation; this is where to look them up.
+  const about = <T size={13} lh={18} color={C.muted} style={{ textAlign: 'center' }}>{[m.name ?? personOf(m.author).name, m.at ? `${dayOf(m.at)} at ${m.time}` : m.time].join(' · ')}</T>;
   if (android)
     return (
       <ScrollView nestedScrollEnabled style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: insets.bottom + 8 }}>
         <Handle />
+        <View style={{ paddingBottom: 14 }}>{about}</View>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 16, paddingBottom: 8 }}>
           {quick.map((e) => (
             <Press key={e} style={st.face} onPress={() => { react(thread, m.id, e); done(); }} accessibilityRole="button" accessibilityLabel={`React with ${e}`}>
@@ -89,7 +93,8 @@ export default function MessageSheet() {
     );
   return (
     <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingTop: 28, paddingBottom: 40 }}>
-      <View style={{ flexDirection: 'row', gap: 10, marginBottom: 14 }}>
+      {about}
+      <View style={{ flexDirection: 'row', gap: 10, marginVertical: 14 }}>
         {quick.map((e) => (
           <Press key={e} style={st.quick} onPress={() => { tap(); react(thread, m.id, e); done(); }}>
             <Text style={{ fontSize: 26 }}>{e}</Text>
@@ -105,7 +110,7 @@ export default function MessageSheet() {
             key={it.label}
             onPress={() => { tap(); it.run(); }}
             style={[st.item, i > 0 && st.rule]} down={C.sel}>
-            <T w="medium" size={16} lh={21} color={it.red ? C.redText : C.text} style={{ flex: 1 }}>{it.label}</T>
+            <T w="medium" size={16} lh={21} color={it.red ? C.red : C.text} style={{ flex: 1 }}>{it.label}</T>
             <Icon name={it.icon} size={19} color={C.icon} />
           </Press>
         ))}
@@ -119,5 +124,5 @@ const st = StyleSheet.create({
   quick: { flex: 1, height: 54, borderRadius: 27, backgroundColor: C.base, alignItems: 'center', justifyContent: 'center' },
   group: { borderRadius: 14, backgroundColor: C.base, overflow: 'hidden' },
   item: { flexDirection: 'row', alignItems: 'center', minHeight: 50, paddingHorizontal: 16 },
-  rule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.08)' },
+  rule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line },
 });

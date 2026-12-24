@@ -9,7 +9,9 @@ import { runOnJS } from 'react-native-worklets';
 import { HELLO, leave, poseAt, type Pose } from '@/components/opening.motion';
 import { C } from '@/theme';
 
-// The same mark, size and place as the phone's own splash screen (app.json), so one turns into the other unseen.
+// The same mark, size, place and grey as the phone's own splash screen (app.json), so one turns into the other unseen. That
+// screen is part of the installed app: changing its grey takes a new APK, so until then this one keeps it too.
+const PAGE = '#27282c';
 const SIZE = 120;
 const U = SIZE / 84;
 const MIDDLE = { x: 50, y: 51.5 };
@@ -141,9 +143,9 @@ function Hole({ pose, i }: { pose: DerivedValue<Shown>; i: 0 | 1 | 2 }) {
 }
 
 const st = StyleSheet.create({
-  page: { backgroundColor: C.base, alignItems: 'center', justifyContent: 'center', zIndex: 1 },
+  page: { backgroundColor: PAGE, alignItems: 'center', justifyContent: 'center', zIndex: 1 },
   mark: { width: SIZE, height: SIZE },
   middle: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
-  dot: { width: DOT * U, height: DOT * U, borderRadius: (DOT * U) / 2, backgroundColor: C.base },
-  mouth: { width: MOUTH.w * U, height: MOUTH.h * U, borderRadius: 2 * U, borderBottomLeftRadius: 8.5 * U, borderBottomRightRadius: 8.5 * U, backgroundColor: C.base },
+  dot: { width: DOT * U, height: DOT * U, borderRadius: (DOT * U) / 2, backgroundColor: PAGE },
+  mouth: { width: MOUTH.w * U, height: MOUTH.h * U, borderRadius: 2 * U, borderBottomLeftRadius: 8.5 * U, borderBottomRightRadius: 8.5 * U, backgroundColor: PAGE },
 });

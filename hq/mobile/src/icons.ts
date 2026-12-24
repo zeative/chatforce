@@ -15,6 +15,7 @@ export const ICONS = {
   outside: { ios: 'arrow.up.right', android: 'open_in_new' },
   search: { ios: 'magnifyingglass', android: 'search' },
   more: { ios: 'ellipsis', android: 'more_vert' },
+  to: { ios: 'arrow.right', android: 'arrow_forward' },
 
   // places
   overview: { ios: 'square.grid.2x2', android: 'grid_view' },
@@ -22,6 +23,7 @@ export const ICONS = {
   hash: { ios: 'number', android: 'tag' },
   tasks: { ios: 'checklist', android: 'checklist' },
   logs: { ios: 'text.bubble', android: 'forum' },
+  work: { ios: 'clock', android: 'schedule' },
   gear: { ios: 'gearshape.fill', android: 'settings-f' },
 
   // doing things
@@ -29,6 +31,7 @@ export const ICONS = {
   minus: { ios: 'minus', android: 'remove' },
   hire: { ios: 'person.badge.plus', android: 'person_add' },
   edit: { ios: 'pencil', android: 'edit' },
+  compose: { ios: 'square.and.pencil', android: 'edit_square' },
   trash: { ios: 'trash', android: 'delete' },
   clear: { ios: 'xmark.circle.fill', android: 'cancel-f' },
   send: { ios: 'arrow.up', android: 'arrow_upward' },

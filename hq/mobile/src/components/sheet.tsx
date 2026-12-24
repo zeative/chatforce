@@ -61,7 +61,7 @@ export function Sheet({ open, title, onClose, onGone, children }: { open: boolea
         <GestureDetector gesture={drag}>
           <Animated.View onLayout={(e) => tall.set(e.nativeEvent.layout.height)} style={[st.sheet, { paddingBottom: insets.bottom + 8 }, move]} accessibilityViewIsModal>
             <Handle />
-            {title ? <T w="bold" size={20} lh={28} color="#fff" numberOfLines={2} style={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 12, letterSpacing: -0.2 }} accessibilityRole="header">{title}</T> : null}
+            {title ? <T w="semibold" size={17} lh={24} color={C.text} numberOfLines={2} style={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 12, }} accessibilityRole="header">{title}</T> : null}
             {children}
           </Animated.View>
         </GestureDetector>
@@ -73,14 +73,14 @@ export function Sheet({ open, title, onClose, onGone, children }: { open: boolea
 export function SheetRow({ icon, lead, label, bold, danger, end, onPress }: { icon?: IconName; lead?: ReactNode; label: string; bold?: boolean; danger?: boolean; end?: ReactNode; onPress: () => void }) {
   return (
     <Press onPress={onPress} accessibilityRole="button" style={[st.row, !!lead && { minHeight: 64 }]} down="rgba(255,255,255,0.06)">
-      {lead ?? (icon ? <Icon name={icon} size={24} color={danger ? C.redText : C.icon} /> : null)}
-      <T w={bold ? 'bold' : 'medium'} size={16} lh={24} color={danger ? C.redText : bold ? '#fff' : C.text} numberOfLines={1} style={{ flex: 1 }}>{label}</T>
+      {lead ?? (icon ? <Icon name={icon} size={24} color={danger ? C.red : C.icon} /> : null)}
+      <T w={bold ? 'semibold' : 'medium'} size={16} lh={24} color={danger ? C.red : bold ? C.text : C.text} numberOfLines={1} style={{ flex: 1 }}>{label}</T>
       {end}
     </Press>
   );
 }
 
 const st = StyleSheet.create({
-  sheet: { width: '100%', maxWidth: 640, alignSelf: 'center', borderTopLeftRadius: 28, borderTopRightRadius: 28, backgroundColor: C.surface },
+  sheet: { width: '100%', maxWidth: 640, alignSelf: 'center', borderTopLeftRadius: 16, borderTopRightRadius: 16, backgroundColor: C.pop },
   row: { flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 56, paddingHorizontal: 16 },
 });

@@ -86,21 +86,21 @@ function NumberPage({ r, id }: { r: SRow; id: string }) {
     <Setting r={r} right={<Done label="Save" on={fits && n !== value} onPress={save} />}>
       <View style={[st.group, s.number]}>
         <Press onPress={() => nudge(-1)} disabled={fits && n <= (r.min ?? -Infinity)} accessibilityRole="button" accessibilityLabel="Less" style={s.step} down={0.6}>
-          <Icon name="minus" size={android ? 24 : 16} color="#fff" weight="semibold" />
+          <Icon name="minus" size={android ? 24 : 16} color={C.text} weight="semibold" />
         </Press>
         <View style={{ flex: 1, alignItems: 'center' }}>
           <TextInput value={t} onChangeText={setT} onSubmitEditing={save} keyboardType="decimal-pad" keyboardAppearance="dark" selectTextOnFocus selectionColor={C.accent} style={s.figure} accessibilityLabel={r.label} />
           {r.unit && r.unit !== '×' ? <T size={13} lh={18} color={S.muted}>{r.unit}</T> : null}
         </View>
         <Press onPress={() => nudge(1)} disabled={fits && n >= (r.max ?? Infinity)} accessibilityRole="button" accessibilityLabel="More" style={s.step} down={0.6}>
-          <Icon name="plus" size={android ? 24 : 16} color="#fff" weight="semibold" />
+          <Icon name="plus" size={android ? 24 : 16} color={C.text} weight="semibold" />
         </Press>
       </View>
-      <T size={13} lh={18} color={fits ? S.muted : C.redText} style={st.foot}>{range}</T>
+      <T size={13} lh={18} color={fits ? S.muted : C.red} style={st.foot}>{range}</T>
       {r.def != null && value !== r.def ? (
         <View style={[st.group, { marginTop: 24 }]}>
           <Press onPress={() => (tap(), send(r.op === 'runtime.set' ? null : r.def!))} accessibilityRole="button" style={st.row} down={S.press}>
-            <T w="medium" size={Z.name.size} lh={Z.name.lh} color="#fff" style={{ flex: 1 }}>Use the default</T>
+            <T w="medium" size={Z.name.size} lh={Z.name.lh} color={C.text} style={{ flex: 1 }}>Use the default</T>
             <T size={Z.value.size} lh={Z.value.lh} color={S.muted}>{`${r.def}${withUnit(r.unit)}`}</T>
           </Press>
         </View>
@@ -127,7 +127,7 @@ function TextPage({ r, id }: { r: SRow; id: string }) {
           onChangeText={setV}
           autoFocus={!r.multiline}
           placeholder={r.placeholder || ''}
-          placeholderTextColor={S.dim}
+          placeholderTextColor={S.muted}
           maxLength={r.max}
           multiline={r.multiline}
           scrollEnabled={false}
@@ -169,7 +169,7 @@ function OrderPage({ r, id }: { r: SRow; id: string }) {
             <T w="semibold" size={15} lh={20} color={S.muted} style={{ width: 18, fontVariant: ['tabular-nums'] }}>{x.on ? String(on.indexOf(x) + 1) : '–'}</T>
             {hasLogo(x.logo) ? <Logo name={x.logo} size={22} faint={!x.on} /> : null}
             <View style={{ flex: 1, minWidth: 0 }}>
-              <T w="medium" size={Z.name.size} lh={Z.name.lh} color={x.on ? '#fff' : S.muted}>{x.label}</T>
+              <T w="medium" size={Z.name.size} lh={Z.name.lh} color={x.on ? C.text : S.muted}>{x.label}</T>
               {x.hint ? <T size={13} lh={18} color={TONE.warn}>{x.hint}</T> : null}
             </View>
             {([-1, 1] as const).map((d) => {
@@ -191,7 +191,7 @@ function OrderPage({ r, id }: { r: SRow; id: string }) {
 const s = StyleSheet.create({
   number: { flexDirection: 'row', alignItems: 'center', padding: 12, ...(android ? { marginTop: 8, backgroundColor: C.raised } : {}) },
   step: { width: 44, height: 44, borderRadius: 22, backgroundColor: S.lift, alignItems: 'center', justifyContent: 'center' },
-  figure: { alignSelf: 'stretch', padding: 0, textAlign: 'center', color: '#fff', fontFamily: F.bold, fontSize: 28, fontVariant: ['tabular-nums'] },
-  input: { marginHorizontal: 16, minHeight: 50, paddingHorizontal: 14, borderRadius: 12, borderCurve: 'continuous', borderWidth: 1, borderColor: S.edge, backgroundColor: S.field, color: '#fff', fontFamily: F.regular, fontSize: 16 },
+  figure: { alignSelf: 'stretch', padding: 0, textAlign: 'center', color: C.text, fontFamily: F.semibold, fontSize: 28, fontVariant: ['tabular-nums'] },
+  input: { marginHorizontal: 16, minHeight: 50, paddingHorizontal: 14, borderRadius: 12, borderCurve: 'continuous', borderWidth: 1, borderColor: S.edge, backgroundColor: S.field, color: C.text, fontFamily: F.regular, fontSize: 16 },
   arrow: { width: android ? 40 : 24, height: android ? 48 : 28, alignItems: 'center', justifyContent: 'center' },
 });

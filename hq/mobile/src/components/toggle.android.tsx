@@ -15,7 +15,7 @@ export function Toggle({ value, onChange, label }: { value: boolean; onChange: (
   useEffect(() => {
     on.set(withTiming(value ? 1 : 0, { duration: reduce ? 0 : 200, easing: Easing.bezier(...EM.move) }));
   }, [value, on, reduce]);
-  const track = useAnimatedStyle(() => ({ backgroundColor: interpolateColor(on.get(), [0, 1], [C.sel, C.accent]), borderColor: interpolateColor(on.get(), [0, 1], [C.dim, C.accent]) }));
+  const track = useAnimatedStyle(() => ({ backgroundColor: interpolateColor(on.get(), [0, 1], [C.sel, C.accent]), borderColor: interpolateColor(on.get(), [0, 1], [C.muted, C.accent]) }));
   const handle = useAnimatedStyle(() => {
     const size = interpolate(held.get(), [0, 1], [interpolate(on.get(), [0, 1], [16, 24]), 28]);
     return { width: size, height: size, borderRadius: size / 2, backgroundColor: interpolateColor(on.get(), [0, 1], [C.icon, C.ink]), transform: [{ translateX: interpolate(on.get(), [0, 1], [16, 36]) - size / 2 }, { translateY: -size / 2 }] };

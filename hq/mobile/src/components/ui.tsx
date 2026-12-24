@@ -1,11 +1,10 @@
 import { Image } from 'expo-image';
 import { useEffect, type ReactNode } from 'react';
-import { StyleSheet, Text, View, type StyleProp, type TextProps, type TextStyle, type ViewStyle } from 'react-native';
-import Animated, { Easing, interpolateColor, useAnimatedStyle, useSharedValue, withRepeat, withTiming, useReducedMotion } from 'react-native-reanimated';
+import { ActivityIndicator, StyleSheet, Text, View, type StyleProp, type TextProps, type TextStyle, type ViewStyle } from 'react-native';
+import Animated, { Easing, interpolateColor, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { SvgXml } from 'react-native-svg';
 
 import { tap } from '@/components/haptics';
-import { Icon } from '@/components/icon';
 import { Press, type PressProps } from '@/components/press';
 import { hairStyles, type PersonId } from '@/data';
 import { LOGOS } from '@/logos';
@@ -18,7 +17,7 @@ export { tap, thud } from '@/components/haptics';
 export { Icon } from '@/components/icon';
 export { Press } from '@/components/press';
 
-type W = 'regular' | 'medium' | 'semibold' | 'bold' | 'heavy';
+type W = 'regular' | 'medium' | 'semibold';
 export function T({ w = 'regular', size = 16, lh, color = C.sub, style, ...rest }: TextProps & { w?: W; size?: number; lh?: number; color?: string }) {
   return <Text {...rest} style={[{ fontFamily: F[w], fontSize: size, lineHeight: lh ?? Math.round(size * 1.375), color, ...(android ? { includeFontPadding: false } : {}) }, style]} />;
 }
@@ -35,20 +34,13 @@ export function Row(props: PressProps) {
 }
 
 // Open Peeps on the member's colour, the web's own faces.
-export function Avatar({ id, size = 40, status, ring, ringColor = C.base }: { id: PersonId; size?: number; status?: boolean; ring?: boolean; ringColor?: string }) {
+export function Avatar({ id, size = 40 }: { id: PersonId; size?: number }) {
   const p = usePerson(id);
   const hair = useSel((s) => (s.mode === 'demo' ? s.hair : -1));
   const src = id === 'owner' && hair >= 0 ? hairStyles[hair] : p.avatar;
-  const dot = size >= 72 ? 22 : size >= 36 ? 14 : 11;
   return (
-    <View style={{ width: size, height: size }}>
-      {ring ? <Ring size={size} /> : null}
-      <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: p.color, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
-        <Face src={src} size={size} name={p.name} />
-      </View>
-      {status ? (
-        <View style={{ position: 'absolute', right: -2, bottom: -2, width: dot + 2, height: dot + 2, borderRadius: dot, backgroundColor: C.green, borderWidth: size >= 72 ? 4 : 2.5, borderColor: ringColor }} />
-      ) : null}
+    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: p.color, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
+      <Face src={src} size={size} name={p.name} />
     </View>
   );
 }
@@ -59,7 +51,7 @@ export function Face({ src, size, name }: { src: number | string; size: number; 
   // A bundled image is a number on iOS and an object on the web.
   if (src && typeof src !== 'string') return <Image source={src} style={{ width: size, height: size }} contentFit="cover" transition={0} />;
   return (
-    <T w="bold" size={Math.round(size * 0.38)} lh={Math.round(size * 0.5)} color="#fff">
+    <T w="semibold" size={Math.round(size * 0.38)} lh={Math.round(size * 0.5)} color={C.text}>
       {initials(name)}
     </T>
   );
@@ -70,22 +62,12 @@ export function initials(name: string) {
   return (w.length === 1 ? w[0].slice(0, 2) : w[0][0] + w[1][0]).toUpperCase();
 }
 
-// The green ring around someone at work breathes slowly, as on the web.
-function Ring({ size }: { size: number }) {
-  const reduce = useReducedMotion();
-  const v = useSharedValue(0);
-  useEffect(() => {
-    if (!reduce) v.value = withRepeat(withTiming(1, { duration: 1200, easing: Easing.inOut(Easing.ease) }), -1, true);
-  }, [reduce, v]);
-  const st = useAnimatedStyle(() => ({ borderColor: interpolateColor(v.value, [0, 1], [C.green, 'rgba(35,165,90,0.35)']) }));
-  return <Animated.View style={[{ position: 'absolute', left: -3.5, top: -3.5, width: size + 7, height: size + 7, borderRadius: (size + 7) / 2, borderWidth: 2 }, st]} />;
-}
-
-export function Stack3({ ids, size = 20, ring = C.surface }: { ids: PersonId[]; size?: number; ring?: string }) {
+// Who takes part, a few faces laid over each other.
+export function Faces({ ids, size = 20, ring = C.base }: { ids: PersonId[]; size?: number; ring?: string }) {
   return (
     <View style={{ flexDirection: 'row' }}>
       {ids.map((id, i) => (
-        <View key={id} style={{ marginLeft: i ? -5 : 0, borderRadius: size, borderWidth: 2, borderColor: ring }}>
+        <View key={id} style={{ marginLeft: i ? -size / 4 - 2 : -1.5, borderRadius: size, borderWidth: 1.5, borderColor: ring }}>
           <Avatar id={id} size={size} />
         </View>
       ))}
@@ -93,19 +75,26 @@ export function Stack3({ ids, size = 20, ring = C.surface }: { ids: PersonId[]; 
   );
 }
 
-export function Live() {
+// Something new: orange, since it's yours to read.
+export const Dot = () => <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: C.accent }} accessible accessibilityLabel="Unread" />;
+
+// A quiet word beside a title: "Demo".
+export function Tag({ children }: { children: string }) {
   return (
-    <View style={{ backgroundColor: C.red, borderRadius: 4, paddingHorizontal: 4, height: 16, justifyContent: 'center' }}>
-      <T w="heavy" size={11} lh={15} color="#fff" style={{ letterSpacing: 0.4 }}>LIVE</T>
+    <View style={{ borderRadius: 9, paddingHorizontal: 8, height: 20, justifyContent: 'center', backgroundColor: C.sel }}>
+      <T w="medium" size={12} lh={16} color={C.muted}>{children}</T>
     </View>
   );
 }
 
-export function Tag({ children }: { children: string }) {
+// A button inside a card: the main one orange, a quiet one grey, or words only.
+export function Button({ label, kind = 'main', busy, off, onPress, role = 'button' }: { label: string; kind?: 'main' | 'quiet' | 'plain'; busy?: boolean; off?: boolean; onPress: () => void; role?: 'button' | 'link' }) {
+  const color = kind === 'main' ? C.ink : C.text;
   return (
-    <View style={{ backgroundColor: C.accent, borderRadius: 4, paddingHorizontal: 5, height: 17, justifyContent: 'center' }}>
-      <T w="heavy" size={11} lh={16} color={C.ink} style={{ letterSpacing: 0.4 }}>{children}</T>
-    </View>
+    <Press onPress={() => (tap(), onPress())} disabled={busy || off} hitSlop={4} onAccent={kind === 'main'} down={0.7} accessibilityRole={role} accessibilityState={{ busy, disabled: off }} style={[s.button, kind === 'main' && { backgroundColor: C.accent }, kind === 'quiet' && { backgroundColor: C.sel }, off && { opacity: 0.45 }]}>
+      {busy ? <ActivityIndicator size="small" color={color} /> : null}
+      <T w={kind === 'main' ? 'semibold' : 'medium'} size={14} lh={20} color={color}>{label}</T>
+    </Press>
   );
 }
 
@@ -116,7 +105,7 @@ export function Shimmer({ children, size = 13, style }: { children: ReactNode; s
   useEffect(() => {
     if (!reduce) v.value = withRepeat(withTiming(1, { duration: 1100, easing: Easing.inOut(Easing.ease) }), -1, true);
   }, [reduce, v]);
-  const st = useAnimatedStyle(() => ({ color: interpolateColor(v.value, [0, 1], [C.muted, '#eceef0']) }));
+  const st = useAnimatedStyle(() => ({ color: interpolateColor(v.value, [0, 1], [C.muted, C.text]) }));
   return (
     <Animated.Text numberOfLines={1} style={[{ fontFamily: F.medium, fontSize: size, lineHeight: Math.round(size * 1.3) }, st, style]}>
       {children}
@@ -124,7 +113,7 @@ export function Shimmer({ children, size = 13, style }: { children: ReactNode; s
   );
 }
 
-// Filters a list: a pill on iOS, Material's filter chip with a check on Android.
+// Filters a list: a pill, filled when it's the one.
 export function Chip({ label, on, onPress }: { label: string; on?: boolean; onPress?: () => void }) {
   return (
     <Press
@@ -132,55 +121,25 @@ export function Chip({ label, on, onPress }: { label: string; on?: boolean; onPr
         tap();
         onPress?.();
       }}
-      hitSlop={android ? { top: 8, bottom: 8 } : undefined}
+      hitSlop={{ top: 8, bottom: 8 }}
       accessibilityRole="button"
       accessibilityState={{ selected: !!on }}
-      style={android ? [s.chip, on && s.chipOn] : { height: 34, paddingHorizontal: 14, borderRadius: 17, justifyContent: 'center', backgroundColor: on ? '#f1f1f2' : C.raised }}>
-      {android && on ? <Icon name="check" size={18} color={C.ink} /> : null}
-      <T w="semibold" size={14} lh={android ? 20 : 18} color={on ? C.ink : C.sub}>{label}</T>
+      style={[s.chip, on && { backgroundColor: C.sel, borderColor: 'transparent' }]}>
+      <T w="medium" size={14} lh={20} color={on ? C.text : C.muted}>{label}</T>
     </Press>
   );
 }
 
-export function Divider({ label, red }: { label: string; red?: boolean }) {
-  if (android && red)
-    return (
-      <View style={s.fresh}>
-        <View style={s.freshTag}>
-          <T w="heavy" size={11} lh={16} color="#fff" style={{ letterSpacing: 0.4 }}>{label}</T>
-        </View>
-      </View>
-    );
-  return (
-    <View style={s.div}>
-      <View style={[s.divLine, red && { backgroundColor: C.red }]} />
-      {red ? (
-        <View style={s.newTag}>
-          <T w="heavy" size={10.5} lh={14} color="#fff" style={{ letterSpacing: 0.4 }}>{label}</T>
-        </View>
-      ) : (
-        <T w="semibold" size={12} lh={16} color={C.muted} style={{ paddingHorizontal: 8 }}>{label}</T>
-      )}
-      {red ? null : <View style={s.divLine} />}
-    </View>
-  );
-}
-
+// The name over a group of rows.
 export function Section({ children, style }: { children: string; style?: StyleProp<ViewStyle> }) {
-  if (android) return <T w="semibold" size={14} lh={20} color="#b3b5bc" style={{ marginTop: 20, marginBottom: 8, marginHorizontal: 16 }} accessibilityRole="header">{children}</T>;
   return (
-    <View style={[{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 6 }, style]}>
-      <T w="bold" size={12} lh={16} color={C.muted} style={{ letterSpacing: 0.3, textTransform: 'uppercase' }}>{children}</T>
+    <View style={[{ paddingHorizontal: 16, paddingTop: 20, paddingBottom: 8 }, style]}>
+      <T w="medium" size={13} lh={18} color={C.muted} accessibilityRole="header">{children}</T>
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 32, paddingHorizontal: 16, borderRadius: 8, borderWidth: 1, borderColor: '#5a5c63' },
-  chipOn: { paddingLeft: 8, borderColor: C.text, backgroundColor: C.text },
-  div: { flexDirection: 'row', alignItems: 'center', marginVertical: 10, marginHorizontal: 16 },
-  divLine: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: 'rgba(255,255,255,0.12)' },
-  fresh: { height: 1, marginTop: 20, marginBottom: 6, marginLeft: 16, backgroundColor: C.red },
-  freshTag: { position: 'absolute', right: 0, top: -8, paddingLeft: 7, paddingRight: 8, borderTopLeftRadius: 4, borderBottomLeftRadius: 4, backgroundColor: C.red },
-  newTag: { backgroundColor: C.red, borderRadius: 4, paddingHorizontal: 4, marginLeft: -1 },
+  chip: { justifyContent: 'center', minHeight: 32, paddingHorizontal: 14, borderRadius: 16, borderWidth: 1, borderColor: C.line },
+  button: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 36, paddingHorizontal: 14, borderRadius: 8 },
 });

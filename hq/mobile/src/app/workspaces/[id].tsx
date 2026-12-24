@@ -56,7 +56,7 @@ export default function EditWorkspace() {
           onChangeText={setName}
           autoFocus={isNew}
           placeholder="Name"
-          placeholderTextColor={S.dim}
+          placeholderTextColor={S.muted}
           maxLength={40}
           returnKeyType="done"
           autoCorrect={false}
@@ -77,7 +77,7 @@ export default function EditWorkspace() {
               return (
                 <Press key={p} onPress={() => flip(p)} accessibilityRole="checkbox" accessibilityState={{ checked: on }} style={st.row} down={S.press}>
                   {i ? <Rule left={16} /> : null}
-                  <T w="medium" size={Z.name.size} lh={Z.name.lh} color="#fff" numberOfLines={1} style={{ flex: 1 }}>{channels[p]?.title ?? p}</T>
+                  <T w="medium" size={Z.name.size} lh={Z.name.lh} color={C.text} numberOfLines={1} style={{ flex: 1 }}>{channels[p]?.name ?? p}</T>
                   <Checkbox on={on} />
                 </Press>
               );
@@ -88,8 +88,8 @@ export default function EditWorkspace() {
       {isNew || main ? null : (
         <View style={st.group}>
           <Press disabled={busy} onPress={() => (tap(), remove())} accessibilityRole="button" style={st.row} down={S.press}>
-            {android ? <Icon name="trash" size={24} color={C.redText} /> : null}
-            <T w={android ? 'medium' : 'semibold'} size={Z.name.size} lh={Z.name.lh} color={C.redText}>Delete workspace</T>
+            {android ? <Icon name="trash" size={24} color={C.red} /> : null}
+            <T w={android ? 'medium' : 'semibold'} size={Z.name.size} lh={Z.name.lh} color={C.red}>Delete workspace</T>
           </Press>
         </View>
       )}
@@ -98,5 +98,5 @@ export default function EditWorkspace() {
 }
 
 const s = StyleSheet.create({
-  input: { marginHorizontal: 16, height: 50, paddingHorizontal: 14, borderRadius: 12, borderCurve: 'continuous', borderWidth: 1, borderColor: S.edge, backgroundColor: S.field, color: '#fff', fontFamily: F.regular, fontSize: 16 },
+  input: { marginHorizontal: 16, height: 50, paddingHorizontal: 14, borderRadius: 12, borderCurve: 'continuous', borderWidth: 1, borderColor: S.edge, backgroundColor: S.field, color: C.text, fontFamily: F.regular, fontSize: 16 },
 });

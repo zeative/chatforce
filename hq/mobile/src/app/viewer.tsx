@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Shot } from '@/components/message';
+import { KIND, Shot } from '@/components/message';
 import { sharePhoto } from '@/components/sharephoto';
 import { Avatar, Icon, Press, T, tap } from '@/components/ui';
 import { Zoom } from '@/components/zoom';
@@ -26,6 +26,7 @@ export default function Viewer() {
   const pages: ({ kind: 'shot'; v: 'dark-a' | 'dark-b' | 'light' } | { kind: 'photo'; src: Src })[] = [
     ...(m.images ?? []).map((v) => ({ kind: 'shot' as const, v })),
     ...(m.photos ?? []).map((src) => ({ kind: 'photo' as const, src })),
+    ...(m.piece?.src ? [{ kind: 'photo' as const, src: m.piece.src }] : []),
   ];
   // The demo's drawn pictures: as wide as the screen, or as high as there is room for.
   const fit = (tall: number) => {
@@ -53,10 +54,10 @@ export default function Viewer() {
         ))}
       </ScrollView>
       <View style={[st.top, { paddingTop: insets.top + 6 }]}>
-        <Avatar id={m.author} size={34} />
+        <Avatar id={m.author} size={28} />
         <View style={{ flex: 1 }}>
-          <T w="semibold" size={15} lh={19} color="#fff">{m.name ?? personOf(m.author).name}</T>
-          <T size={12.5} lh={16} color="rgba(255,255,255,0.65)">{`${m.at ? dayOf(m.at) : 'Today'} at ${m.time}`}</T>
+          <T w="semibold" size={15} lh={20} color="#fff" numberOfLines={1}>{m.piece?.title ?? m.name ?? personOf(m.author).name}</T>
+          <T size={12.5} lh={16} color="rgba(255,255,255,0.65)">{m.piece ? `${KIND[m.piece.kind]} · v${m.piece.version}` : `${m.at ? dayOf(m.at) : 'Today'} at ${m.time}`}</T>
         </View>
         <Press style={st.btn} onPress={share} accessibilityRole="button" accessibilityLabel="Share">
           <Icon name="share" size={android ? 24 : 18} color="#fff" />

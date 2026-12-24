@@ -1,13 +1,15 @@
 // The server's answers, turned into what the screens draw. Each rule follows the web client (hq/public/app.js) so a
 // message, a reaction or a pin means the same thing on both.
 
-import type { Channel, ChannelId, Msg, Notif, Person, PersonId, Reaction, Src, Task, Workspace, World, WorkLog } from '@/data';
-import { fileSource } from '@/hq/client';
+import type { Ask, Channel, ChannelId, Msg, Notif, Person, PersonId, Piece, Reaction, Run, Src, Task, ToolStep, Workspace, World, WorkLog } from '@/data';
+import { fileSource, thumbSource } from '@/hq/client';
+import type { Done } from '@/hq/lines';
 import { hueOf, peep, type Look } from '@/hq/peeps';
 import type { IconName } from '@/icons';
 
 // ---------- what the server sends ----------
-export type ApiMeta = { brand: string; company: string; owner: string };
+// `id` is the environment's own, the same wherever it's reached; older servers have none.
+export type ApiMeta = { brand: string; company: string; owner: string; id?: string };
 export type ApiMember = { key: string; name: string; emoji: string; role: string; agent: boolean; model: string | null; workspace?: string; merged?: string; gone?: boolean };
 export type ApiStep = { kind: 'write' | 'tool' | 'think'; name?: string; sum?: string; desc?: string; n: number } | null;
 export type ApiRunning = { agent: string; project: string; since: string | number | null; file: string | null; step?: ApiStep };
@@ -30,10 +32,12 @@ export type ApiState = {
   setup?: { items: SetupItem[] } | null;
   // What the models of added providers are called: "openrouter/z-ai/glm-5" → GLM-5.
   models?: Record<string, { label: string; logo?: string }>;
+  // What agents wait for. Older servers send none of this.
+  asks?: { id: string; agent: string; project: string | null; at: string | null; kind: 'approval' | 'question'; text: string; reason: string; questions?: { id: string; question: string; multi: boolean; options: { label: string }[] }[] }[];
 };
 export type SetupItem = { id: string; label: string; done: boolean; to: string; optional?: boolean };
 export type ApiFile = { file?: string; name: string; type?: string; size?: number };
-export type FeedItem = { id?: string; at: string; from: string; to?: string | string[] | null; kind: 'wake' | 'msg' | 'post' | 'system'; project: string | null; text: string; files?: ApiFile[]; live?: boolean };
+export type FeedItem = { id?: string; at: string; from: string; to?: string | string[] | null; kind: 'wake' | 'msg' | 'post' | 'system'; project: string | null; text: string; files?: ApiFile[]; live?: boolean; piece?: Omit<Piece, 'src'> };
 export type CmdMsg = {
   id: string;
   at: string;
@@ -46,10 +50,11 @@ export type CmdMsg = {
   reacts?: { e: string; n: number; me: boolean }[];
 };
 export type CmdData = { messages: CmdMsg[]; manager: { state: 'busy' | 'idle' | 'down'; since: string | null }; sync: { ok: boolean; stale: boolean; error: string | null }; bridge: World['bridge'] };
-export type DmItem = { id: string; from: string; at: string; text?: string; files?: ApiFile[]; live?: boolean; kind?: 'tool' | 'done'; name?: string; sum?: string; desc?: string; ok?: boolean; turns?: number; ms?: number };
+export type DmItem = { id: string; from: string; at: string; text?: string; files?: ApiFile[]; live?: boolean; kind?: 'tool' | 'done'; name?: string; sum?: string; desc?: string; out?: string | null; err?: boolean; ok?: boolean; turns?: number; ms?: number };
 export type DmData = { messages: DmItem[]; working: boolean; canChat: boolean; bridge: World['bridge'] };
 export type BoardData = { slug: string; name: string; status: string; tasks: { id: number; owner: string; title: string; status: string; deps: number[]; note: string | null; updated: string | null }[] };
-export type RunRef = { agent: string; project: string; file: string; startedAt: string; running: boolean };
+// How a run went comes with it, on servers that say so: when it ended, how long it took, its tool calls by name.
+export type RunRef = { agent: string; project: string; file: string; startedAt: string; running: boolean; end?: string; ms?: number | null; ok?: boolean | null; did?: Record<string, number> };
 export type RunItem =
   | { t: 'start'; at: string; tasks: ({ id: number | string; title?: string } | string | number)[] }
   | { t: 'text'; text: string }
@@ -109,6 +114,12 @@ export function ago(at: string | number | null | undefined) {
   if (s < 86400 * 30) return `${Math.floor(s / 86400)}d`;
   return dayOf(t);
 }
+// The short form at the end of a row: a time today, a word yesterday, a date before that.
+export function short(at: number | undefined) {
+  if (!at) return '';
+  const d = dayOf(at);
+  return d === 'Today' ? hhmm(at) : d === 'Yesterday' ? d : `${new Date(at).getDate()} ${MONTHS[new Date(at).getMonth()]}`;
+}
 // A work log's file starts with when it began: 2026-12-20T12-48-06-346Z.
 export const runStart = (stamp: string) => stamp.replace(/T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z$/, 'T$1:$2:$3.$4Z');
 
@@ -143,16 +154,16 @@ const KINDS: [RegExp, (n: number) => string][] = [
   [/^(Task|Agent)$/, (n) => `handed off ${n} ${n === 1 ? 'task' : 'tasks'}`],
   [/^TodoWrite$/, () => 'updated the plan'],
 ];
-export function summarize(names: string[]) {
+export function summarize(did: Record<string, number>, bad?: boolean) {
   const c = new Map<number, number>();
-  for (const n of names) {
-    const i = KINDS.findIndex(([re]) => re.test(n));
-    c.set(i, (c.get(i) ?? 0) + 1);
+  for (const [name, n] of Object.entries(did)) {
+    const i = KINDS.findIndex(([re]) => re.test(name));
+    c.set(i, (c.get(i) ?? 0) + n);
   }
   const parts = [...KINDS.keys()].filter((i) => c.get(i)).map((i) => KINDS[i][1](c.get(i)!));
   if (c.get(-1)) parts.push(`used ${c.get(-1)} ${c.get(-1) === 1 ? 'tool' : 'tools'}`);
-  const s = parts.join(', ');
-  return s.charAt(0).toUpperCase() + s.slice(1);
+  const s = parts.slice(0, 3).join(', ') || 'worked';
+  return bad ? `Failed · ${s}` : s.charAt(0).toUpperCase() + s.slice(1);
 }
 // The first clause of a role when it is a short title ("Tech Lead: …" → "Tech Lead").
 export function shortRole(r: string) {
@@ -205,14 +216,14 @@ export function buildWorld(meta: ApiMeta, st: ApiState, server: string, prev: Wo
   }
 
   const channels: Record<ChannelId, Channel> = {};
-  if (st.commands) channels.commands = { id: 'commands', name: 'commands', kind: 'commands' };
-  channels['team-activity'] = { id: 'team-activity', name: 'team-activity', kind: 'activity' };
+  if (st.commands) channels.commands = { id: 'commands', name: here.find((m) => m.key === mgr)?.name ?? 'Manager', kind: 'commands' };
+  channels['team-activity'] = { id: 'team-activity', name: 'Activity', kind: 'activity' };
   for (const p of st.projects) {
     if (channels[p.slug]) continue;
     const c = p.counts;
     const total = Object.values(c).reduce((a, b) => a + b, 0);
     const status = p.status === 'active' || p.status === 'paused' ? p.status : 'closed';
-    channels[p.slug] = { id: p.slug, name: p.slug, kind: 'project', title: p.name, status, stats: { done: c.done ?? 0, total, blocked: c.blocked ?? 0, queued: c.todo ?? 0 }, ws: p.ws ?? 'main' };
+    channels[p.slug] = { id: p.slug, name: p.name, kind: 'project', at: ms(st.activity.projects[p.slug]) || undefined, status, stats: { done: c.done ?? 0, total, blocked: c.blocked ?? 0, queued: c.todo ?? 0 }, ws: p.ws ?? 'main' };
   }
   const where = (project: string) => (project && project !== 'general' && channels[project] ? project : 'team-activity');
 
@@ -244,15 +255,26 @@ export function buildWorld(meta: ApiMeta, st: ApiState, server: string, prev: Wo
       gone: m.gone || !!m.merged || undefined,
     };
   }
-  people.system = { id: 'system', name: 'System', handle: 'system', role: '', about: '', color: '#4e5058', avatar: '' };
+  people.system = { id: 'system', name: 'System', handle: 'system', role: '', about: '', color: '#212125', avatar: '' };
   // Same person, same object: a screen that only compares props skips them on the next poll.
   if (prev) for (const k of Object.keys(people)) if (sameish(prev.people[k], people[k])) people[k] = prev.people[k];
 
+  const working: Run[] = st.running
+    .filter((r) => people[r.agent])
+    .map((r) => {
+      const s = stepPhrase(r.step);
+      return { who: r.agent, channel: where(r.project), step: s.text, icon: s.icon, at: ms(r.since) || undefined, log: r.file ? `${r.agent}~${r.file}` : undefined };
+    })
+    .sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
+  const asks: Ask[] = (st.asks ?? [])
+    .filter((a) => people[a.agent])
+    .map((a) => ({ id: a.id, who: a.agent, channel: a.project && channels[a.project] ? a.project : null, at: ms(a.at) || undefined, kind: a.kind, text: a.text, reason: a.reason, questions: a.questions ?? [] }));
   const agents = here.filter((m) => m.agent || m.key === mgr).map((m) => m.key);
-  const at = (slug: string) => ms(st.activity.projects[slug]) || ms(st.projects.find((p) => p.slug === slug)?.created);
-  const projects = st.projects.filter((p) => p.status === 'active' && channels[p.slug]?.kind === 'project').map((p) => p.slug).sort((a, b) => at(b) - at(a));
+  // The newest first, and there they stay: a row that jumps while you reach for it is worse than one that's further down.
+  const born = (slug: string) => ms(st.projects.find((p) => p.slug === slug)?.created);
+  const projects = st.projects.filter((p) => p.status === 'active' && channels[p.slug]?.kind === 'project').map((p) => p.slug).sort((a, b) => born(b) - born(a));
   const dmOrder = here
-    .filter((m) => m.agent && st.activity.dms[m.key])
+    .filter((m) => m.agent && (st.activity.dms[m.key] || asks.some((a) => a.who === m.key && !a.channel)))
     .sort((a, b) => ms(st.activity.dms[b.key]) - ms(st.activity.dms[a.key]))
     .map((m) => m.key)
     .slice(0, 8);
@@ -270,6 +292,8 @@ export function buildWorld(meta: ApiMeta, st: ApiState, server: string, prev: Wo
     projects,
     everyProject: projects,
     dmOrder,
+    running: working,
+    asks,
     notifications: prev?.notifications ?? [],
     lead,
     links: st.links.map((l) => ({ from: who(l.from), to: who(l.to), n: l.n })),
@@ -287,7 +311,7 @@ export function activityOf(st: ApiState, thread: string) {
 }
 
 // ---------- messages ----------
-type Ctx = { people: Record<PersonId, Person>; react: Record<string, string[]> };
+type Ctx = { people: Record<PersonId, Person>; react: Record<string, string[]>; lead?: PersonId | null };
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function reactions(own: string[] | undefined, others?: CmdMsg['reacts']): Reaction[] | undefined {
@@ -320,6 +344,13 @@ export function parseReply(raw: string, people: Ctx['people']) {
   const m = /^> @([a-z0-9-]+): ([^\n]*)\n([\s\S]*)$/.exec(raw);
   return m && people[m[1]] ? { key: m[1], text: m[2], body: m[3] } : null;
 }
+// A comment the owner pinned on something the team made says so on its first lines, for the agent; here the note itself is
+// what matters, and what it's about (the same words as in hq/pieces.mjs).
+const COMMENT = /^> (.{1,120}) v(\d+) · pieces\/[a-z0-9-]+(\/.{1,200} · comment [a-z0-9]{6})?\n(?:> at (.*)\n)?\n?([\s\S]*)$/;
+export function commentOn(text: string) {
+  const m = COMMENT.exec(text);
+  return m ? { title: m[1], note: m[3] ? m[5].trim() : `Restore version ${m[2]}`, what: /"([^"]*)"$/.exec(m[4] ?? '')?.[1] } : null;
+}
 export const snippet = (t: string) => {
   const s = t.replace(/```[\s\S]*?```/g, ' … ').replace(/[*`#>]/g, '').replace(/\s+/g, ' ').trim();
   return s.length > 90 ? `${s.slice(0, 89)}…` : s;
@@ -350,9 +381,11 @@ export function feedMsgs(list: FeedItem[], thread: string, c: Ctx): Msg[] {
     let text = String(e.text ?? '');
     const rq = post && from === 'owner' ? parseReply(text, c.people) : null;
     if (rq) text = rq.body;
+    const spot = post && from === 'owner' ? commentOn(text) : null;
+    if (spot) text = spot.note;
     if (!post) text = stripSelf(from, text, c.people);
     // Who it went to leads it, unless the text already @mentions them or it replies to them.
-    const wake = post ? to.filter((k) => !new RegExp(`@${esc(k)}\\b`).test(text) && k !== rq?.key) : to;
+    const wake = post ? to.filter((k) => !new RegExp(`@${esc(k)}\\b`).test(text) && k !== rq?.key && !(from === 'owner' && k === c.lead)) : to;
     out.push({
       ...base,
       author: from,
@@ -362,6 +395,8 @@ export function feedMsgs(list: FeedItem[], thread: string, c: Ctx): Msg[] {
       ...(wake.length ? { wake, ...(e.kind === 'wake' ? { woke: true } : {}) } : {}),
       ...(e.live ? { live: true } : {}),
       ...attachments(e.files),
+      ...(e.piece ? { piece: { ...e.piece, src: thumbSource(e.piece.project, e.piece.id, e.piece.version) } } : {}),
+      ...(spot ? { spot: { title: spot.title, what: spot.what } } : {}),
       reactions: reactions(c.react[id]),
     });
   }
@@ -393,17 +428,23 @@ export function commandMsgs(list: CmdMsg[], c: Ctx): Msg[] {
 
 export function dmMsgs(key: string, list: DmItem[], c: Ctx): Msg[] {
   const out: Msg[] = [];
-  let group: { msg: Msg; names: string[] } | null = null;
+  let group: { msg: Msg; list: ToolStep[] } | null = null;
+  const line = (g: { msg: Msg; list: ToolStep[] }, end?: DmItem) => {
+    const did: Record<string, number> = {};
+    for (const x of g.list) did[x.name] = (did[x.name] ?? 0) + 1;
+    const bad = end?.ok === false;
+    g.msg.tool = { summary: summarize(did, bad), steps: g.list.length, list: g.list, ...(end?.ms ? { ms: end.ms } : {}), ...(bad ? { bad } : {}) };
+  };
   for (const e of list) {
     const from = e.from === 'founder' ? 'owner' : e.from;
     if (e.kind === 'tool' || e.kind === 'done') {
-      // A stretch of tool steps folds into one row, the way the web shows it.
+      // A stretch of tool steps folds into one line, the way the web shows it.
       if (!group || group.msg.author !== from) {
-        group = { msg: { id: sidOf(`d|${key}|${e.id}`), author: from, at: e.at, time: hhmm(e.at), text: '', tool: { summary: '', steps: 0 } }, names: [] };
+        group = { msg: { id: sidOf(`d|${key}|${e.id}`), author: from, at: e.at, time: hhmm(e.at), text: '' }, list: [] };
         out.push(group.msg);
       }
-      if (e.kind === 'tool') group.names.push(e.name ?? '');
-      group.msg.tool = { summary: summarize(group.names) || 'Worked', steps: group.names.length };
+      if (e.kind === 'tool') group.list.push({ name: e.name ?? '', sum: e.sum ?? '', desc: e.desc ?? '', out: e.out ?? null, err: !!e.err });
+      line(group, e.kind === 'done' ? e : undefined);
       if (e.kind === 'done') group = null;
       continue;
     }
@@ -448,20 +489,33 @@ export function boardTasks(b: BoardData): Task[] {
   });
 }
 
+// The finished ones as lines for a project's chat; a server from before runs said how they went has none.
+export const doneRuns = (list: RunRef[]): Done[] =>
+  list.flatMap((r) => {
+    if (r.running || !r.end) return [];
+    return [{ agent: r.agent, file: r.file, start: ms(runStart(r.startedAt)), end: ms(r.end), ms: r.ms ?? undefined, what: summarize(r.did ?? {}, r.ok === false), bad: r.ok === false }];
+  });
 export function runLogs(list: RunRef[]): WorkLog[] {
   return list.map((r) => {
     const at = runStart(r.startedAt);
-    return { id: `${r.agent}~${r.file}`, who: r.agent, channel: r.project === 'general' ? 'team-activity' : r.project, started: hhmm(at), day: dayOf(at), live: r.running, at };
+    return { id: `${r.agent}~${r.file}`, who: r.agent, channel: r.project === 'general' ? 'team-activity' : r.project, started: hhmm(at), day: dayOf(at), live: r.running, at, ...(r.end ? { did: summarize(r.did ?? {}, r.ok === false), bad: r.ok === false } : {}) };
   });
 }
 
 // ---------- notifications ----------
+// Where you talk to someone: the Manager in the Manager's channel when there is one.
+export const chatHref = (id: PersonId, channels: World['channels']) => (id === 'manager' && channels.commands ? '/channel/commands' : `/dm/${id}`);
+
 // What the owner asked to hear about: replies to them, a project with something blocked, an agent saying it's done.
-export function buildNotifs(st: ApiState, cmd: CmdMsg[] | null, feed: FeedItem[] | null, people: Record<PersonId, Person>): Notif[] {
+export function buildNotifs(st: ApiState, cmd: CmdMsg[] | null, feed: FeedItem[] | null, { people, channels, asks }: World): Notif[] {
   const out: Notif[] = [];
+  for (const a of asks) {
+    const at = a.at ?? Date.now();
+    out.push({ id: `a:${a.id}`, kind: 'ask', who: a.who, title: a.channel ? 'needs you in' : 'needs you', where: a.channel ? channels[a.channel].name : undefined, ago: ago(at), at, body: a.questions[0]?.question ?? (a.reason || a.text), href: a.channel ? `/channel/${a.channel}` : chatHref(a.who, channels) });
+  }
   for (const m of (cmd ?? []).slice(-40)) {
     if (m.from === 'owner' || m.from === 'system' || !people[m.from]) continue;
-    out.push({ id: `c:${m.id}`, kind: 'reply', who: m.from, title: 'replied in', where: '#commands', ago: ago(m.at), at: ms(m.at), body: snippet(m.text) || (m.files?.length ? 'Sent a file' : ''), href: '/channel/commands' });
+    out.push({ id: `c:${m.id}`, kind: 'reply', who: m.from, title: 'replied to you', ago: ago(m.at), at: ms(m.at), body: snippet(m.text) || (m.files?.length ? 'Sent a file' : ''), href: '/channel/commands' });
   }
   for (const e of (feed ?? []).slice(-120)) {
     if (e.kind !== 'post' || !e.project || e.from === 'owner' || e.from === 'founder' || !people[e.from]) continue;
@@ -471,7 +525,7 @@ export function buildNotifs(st: ApiState, cmd: CmdMsg[] | null, feed: FeedItem[]
       kind: done ? 'finished' : 'reply',
       who: e.from,
       title: done ? 'finished in' : 'posted in',
-      where: `#${e.project}`,
+      where: channels[e.project]?.name ?? e.project,
       ago: ago(e.at),
       at: ms(e.at),
       body: snippet(e.text),
@@ -482,13 +536,14 @@ export function buildNotifs(st: ApiState, cmd: CmdMsg[] | null, feed: FeedItem[]
     const n = p.counts.blocked ?? 0;
     if (p.status !== 'active' || !n) continue;
     const at = ms(st.activity.projects[p.slug]) || ms(p.created);
-    out.push({ id: `b:${p.slug}:${n}`, kind: 'blocked', title: `#${p.slug}`, where: `has ${n} blocked ${n === 1 ? 'task' : 'tasks'}`, ago: ago(at), at, body: '', meta: p.name, href: `/tasks/${p.slug}` });
+    out.push({ id: `b:${p.slug}:${n}`, kind: 'blocked', title: p.name, where: `has ${n} blocked ${n === 1 ? 'task' : 'tasks'}`, ago: ago(at), at, body: '', href: `/tasks/${p.slug}` });
   }
   const day = Date.now() - 86_400_000;
   return out
-    .sort((a, b) => (b.at ?? 0) - (a.at ?? 0))
+    // Whoever waits for you comes first, however long ago they asked.
+    .sort((a, b) => Number(b.kind === 'ask') - Number(a.kind === 'ask') || (b.at ?? 0) - (a.at ?? 0))
     .slice(0, 60)
-    .map((n) => ({ ...n, earlier: (n.at ?? 0) < day }));
+    .map((n) => ({ ...n, earlier: n.kind !== 'ask' && (n.at ?? 0) < day }));
 }
 
 // The look of the owner's face, kept as the server keeps it.

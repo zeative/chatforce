@@ -1,15 +1,15 @@
-import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BigButton } from '@/components/bigbutton';
+import { Mark } from '@/components/mark';
 import { failure, openSetup, type Failure } from '@/components/signin';
 import { T, thud } from '@/components/ui';
 import { hostOf, pairOf } from '@/hq/address';
 import { land } from '@/land';
-import { useActions, useMode, useWorld } from '@/store';
+import { useActions } from '@/store';
 import { C } from '@/theme';
 
 // chatforce://pair?u=…&c=… opened from outside the app: a camera app, a message, the browser. It says where it leads and
@@ -17,20 +17,18 @@ import { C } from '@/theme';
 export default function Pair() {
   const { u, c } = useLocalSearchParams<{ u?: string; c?: string }>();
   const insets = useSafeAreaInsets();
-  const mode = useMode();
-  const { server } = useWorld();
   const { pair } = useActions();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Failure | null>(null);
   const link = pairOf(u, c);
-  const leave = () => (router.canGoBack() ? router.back() : land(mode === 'out' ? '/signin' : '/'));
+  const leave = () => (router.canGoBack() ? router.back() : land());
   const go = async () => {
     if (!link) return;
     setBusy(true);
     setError(null);
     try {
       await pair(link.base, link.code);
-      land('/');
+      land();
     } catch (e) {
       thud();
       setError(failure(e));
@@ -38,16 +36,15 @@ export default function Pair() {
     }
   };
   const host = link ? hostOf(link.base) : null;
-  // Signed in there already: a new code only renews that.
-  const other = mode === 'live' && host && server !== host ? server : null;
   return (
     <View style={{ flex: 1, backgroundColor: C.base, paddingTop: insets.top }}>
       <View style={st.middle}>
-        <Image source={require('@/assets/images/splash-icon.png')} style={{ width: 72, height: 72, marginBottom: 12 }} />
-        <T w="heavy" size={24} lh={30} color="#fff" style={{ textAlign: 'center' }} accessibilityRole="header">{host ? 'Connect to' : 'This link is not complete'}</T>
-        {host ? <T w="semibold" size={18} lh={26} color={C.sub} style={{ textAlign: 'center' }}>{host}</T> : null}
-        {other ? <T size={15} lh={21} color={C.muted} style={{ textAlign: 'center', marginTop: 8 }}>{`Signs out of ${other}`}</T> : null}
-        {error ? <T size={15} lh={21} color={C.redText} style={{ textAlign: 'center', marginTop: 12 }} accessibilityLiveRegion="polite">{error.text}</T> : null}
+        <View style={{ marginBottom: 14 }}>
+          <Mark size={56} />
+        </View>
+        <T w="semibold" size={20} lh={28} color={C.text} style={{ textAlign: 'center' }} accessibilityRole="header">{host ? 'Connect to' : 'This link is not complete'}</T>
+        {host ? <T w="medium" size={16} lh={24} color={C.muted} style={{ textAlign: 'center' }}>{host}</T> : null}
+        {error ? <T size={15} lh={21} color={C.red} style={{ textAlign: 'center', marginTop: 12 }} accessibilityLiveRegion="polite">{error.text}</T> : null}
       </View>
       <View style={[st.ways, { paddingBottom: insets.bottom + 24 }]}>
         {error?.setup ? <BigButton label="Set it up in the browser" icon="outside" kind="tonal" role="link" onPress={() => openSetup(error.setup!)} /> : null}

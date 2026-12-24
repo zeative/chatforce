@@ -1,19 +1,18 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo } from 'react';
-import { View } from 'react-native';
 
 import { Chat } from '@/components/chat';
 import { TopBar } from '@/components/topbar';
-import { Icon, T } from '@/components/ui';
-import type { Channel, World } from '@/data';
-import { android } from '@/platform';
+import { Avatar } from '@/components/ui';
+import { usePoll } from '@/hq/hooks';
+import { doneRuns, type RunRef } from '@/hq/map';
 import { useActions, useSel, useThread, useWorld } from '@/store';
-import { C } from '@/theme';
 
+// A project's chat, everything the team says (Activity), or the Manager's own conversation.
 export default function ChannelScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const world = useWorld();
-  const { people, agents, channels, live } = world;
+  const { channels, live, lead } = world;
   const ch = channels[id] ?? channels.commands ?? channels['team-activity'];
   const { send, openThread, openWorkspace } = useActions();
   const list = useThread(ch.id);
@@ -25,76 +24,56 @@ export default function ChannelScreen() {
     if (live && ch.kind === 'project' && ch.ws) openWorkspace(ch.ws);
   }, [live, ch.id, ch.kind, ch.ws, openWorkspace]);
 
-  // In the demo the clock starts a little before the screen opened, so it reads like the board.
-  const working = useMemo(
-    () =>
-      agents
-        .filter((a) => people[a]?.live?.channel === ch.id)
-        .map((a, i) => ({ who: a, step: people[a].live!.step, at: people[a].live!.at, secs: 152 + i * 60 })),
-    [agents, people, ch.id],
-  );
+  const manager = ch.kind === 'commands';
+  const project = ch.kind === 'project';
+  const runs = usePoll<RunRef[]>(live && project ? `/api/runs?project=${encodeURIComponent(ch.id)}` : null, 4000);
+  const done = useMemo(() => (runs.data ? doneRuns(runs.data) : undefined), [runs.data]);
+  const working = useMemo(() => world.running.filter((r) => (project ? r.channel === ch.id : !manager)), [world.running, project, manager, ch.id]);
+  const busy = manager && world.people.manager?.live;
 
-  const isCommands = ch.kind === 'commands';
-  const isProject = ch.kind === 'project';
-  const closed = live && isProject && ch.status !== 'active';
+  const closed = live && project && ch.status !== 'active';
   const bridge = extra?.bridge ?? world.bridge;
   const note = offline
     ? `Can't reach ${world.server}. Trying again…`
-    : isCommands && extra?.sync && !extra.sync.ok
-      ? 'The Manager’s channel hasn’t synced for a while. New replies may be late.'
+    : manager && extra?.sync && !extra.sync.ok
+      ? 'Sync with Discord has stopped. New replies may be late.'
       : bridge && !bridge.ok
         ? bridge.reason === 'outbox'
-          ? 'The server can’t hand messages to the agents right now.'
+          ? "Messages can't be handed to the agents right now."
           : `${bridge.pending ?? 0} ${bridge.pending === 1 ? 'message waits' : 'messages wait'} for the chat bridge.`
         : null;
   return (
     <>
       <TopBar
-        line
-        lead={<Icon name="hash" size={android ? 24 : 18} color={C.muted} weight={android ? 'medium' : 'semibold'} />}
+        lead={manager ? <Avatar id="manager" size={24} /> : undefined}
         title={ch.name}
-        onPress={isProject ? () => router.push(`/tasks/${ch.id}`) : undefined}
-        actions={
-          isProject
+        onPress={project ? () => router.push(`/tasks/${ch.id}`) : manager ? () => router.push('/profile/manager') : undefined}
+        actions={[
+          ...(project
             ? [
-                { icon: 'tasks', label: 'Tasks', onPress: () => router.push(`/tasks/${ch.id}`) },
-                { icon: 'logs', label: 'Work logs', onPress: () => router.push(`/logs/${ch.id}`) },
+                { icon: 'tasks' as const, label: 'Tasks', onPress: () => router.push(`/tasks/${ch.id}`) },
+                { icon: 'work' as const, label: 'Work', onPress: () => router.push(`/logs/${ch.id}`) },
               ]
-            : [{ icon: 'pin', label: 'Pinned messages', onPress: () => router.push(`/pins/${ch.id}`) }]
-        }
+            : []),
+          { icon: 'pin', label: 'Pinned messages', onPress: () => router.push(`/pins/${ch.id}`) },
+        ]}
       />
       <Chat
+        // Another conversation starts afresh: what was folded or open in the last one means nothing in it.
+        key={ch.id}
         thread={ch.id}
         list={list}
-        placeholder={isCommands ? 'Message the Manager' : `Message #${ch.name}`}
-        mentions={!isCommands}
-        // A real server hands a message that names nobody to the lead; only the demo needs an @mention.
-        needsMention={isProject && (!live || !world.lead)}
-        working={working}
+        alone={manager}
+        placeholder={project || manager ? `Message ${ch.name}` : 'Message the team'}
+        mentions={!manager}
+        lead={manager ? undefined : lead}
+        working={busy ? [{ who: 'manager', channel: 'commands', step: busy.step, icon: busy.icon, at: busy.at }] : working}
+        done={done}
+        asks={world.asks.filter((a) => (project ? a.channel === ch.id : manager ? a.who === 'manager' : true))}
         note={note}
-        readOnly={closed ? `This project is ${ch.status}. Its channel is read-only.` : undefined}
-        intro={<Intro ch={ch} />}
-        onSend={(text, photos, replyTo) => send(ch.id, text, { replier: live ? undefined : isCommands ? 'manager' : mentioned(world, text), photos, replyTo })}
+        readOnly={closed ? 'This project is closed' : undefined}
+        onSend={(text, photos, replyTo, to) => send(ch.id, text, { to: live ? to : manager ? 'manager' : (to ?? lead ?? undefined), photos, replyTo })}
       />
     </>
-  );
-}
-
-// In a demo project channel the first @mentioned agent answers; in #commands the Manager always does.
-function mentioned(world: World, text: string) {
-  const m = /@(Frontend Dev|Backend Dev|[A-Za-z]+)/.exec(text);
-  if (!m) return undefined;
-  const p = Object.values(world.people).find((x) => x.name.toLowerCase() === m[1].toLowerCase());
-  return p && !p.owner ? p.id : undefined;
-}
-
-function Intro({ ch }: { ch: Channel }) {
-  return (
-    <View style={{ paddingHorizontal: 16, paddingTop: 24, paddingBottom: 8 }}>
-      <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: C.raised, alignItems: 'center', justifyContent: 'center', marginBottom: 12 }}>
-        <Icon name="hash" size={32} color={C.text} weight="semibold" />
-      </View>
-      <T w="heavy" size={26} lh={32} color="#fff">{`Welcome to #${ch.name}`}</T>
-    </View>
   );
 }

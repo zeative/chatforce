@@ -6,7 +6,7 @@ import type { TextFieldProps } from '@/components/textfield';
 import { T } from '@/components/ui';
 import { C, F } from '@/theme';
 
-const QUIET = '#b3b5bc';
+const QUIET = C.muted;
 
 // Material's outlined text field: the name sits inside while it's empty and moves into the line once there is text or
 // focus. Nothing is ever written under it but an error.
@@ -19,7 +19,7 @@ export function TextField({ label, error, end, box, multiline, style, ref, place
   }, [up, at]);
   const move = useAnimatedStyle(() => ({ top: interpolate(at.get(), [0, 1], [16, -8]), left: interpolate(at.get(), [0, 1], [12, 12]) }));
   const size = useAnimatedStyle(() => ({ fontSize: interpolate(at.get(), [0, 1], [16, 12]), lineHeight: interpolate(at.get(), [0, 1], [24, 16]) }));
-  const line = error ? C.redText : focus ? C.accent : C.dim;
+  const line = error ? C.red : focus ? C.accent : C.muted;
   return (
     <View style={[{ marginLeft: 16, marginRight: 16 }, box]}>
       <View style={{ minHeight: multiline ? 120 : 56, justifyContent: 'center' }}>
@@ -43,13 +43,13 @@ export function TextField({ label, error, end, box, multiline, style, ref, place
           style={[st.input, multiline && { minHeight: 120, maxHeight: 240, paddingVertical: 16, fontSize: 15, lineHeight: 22, textAlignVertical: 'top' }, !!end && { paddingRight: 56 }, style]}
         />
         <Animated.View style={[st.label, move]} pointerEvents="none">
-          <Animated.Text numberOfLines={1} maxFontSizeMultiplier={1.3} style={[{ fontFamily: F.medium, color: error ? C.redText : focus ? C.accent : QUIET, includeFontPadding: false }, size]}>
+          <Animated.Text numberOfLines={1} maxFontSizeMultiplier={1.3} style={[{ fontFamily: F.medium, color: error ? C.red : focus ? C.accent : QUIET, includeFontPadding: false }, size]}>
             {label}
           </Animated.Text>
         </Animated.View>
         {end ? <View style={st.end}>{end}</View> : null}
       </View>
-      {error ? <T size={12} lh={16} color={C.redText} style={{ marginTop: 4, marginHorizontal: 16 }} accessibilityLiveRegion="polite">{error}</T> : null}
+      {error ? <T size={12} lh={16} color={C.red} style={{ marginTop: 4, marginHorizontal: 16 }} accessibilityLiveRegion="polite">{error}</T> : null}
     </View>
   );
 }

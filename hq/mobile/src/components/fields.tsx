@@ -184,8 +184,8 @@ function RowField({ i, first, icon, value, onChange }: { i: Input; first: boolea
   const { people } = useWorld();
   const team = useTeam();
   const t = typeOf(i);
-  const lead = icon ? <Icon name={icon} size={24} color="#fff" /> : null;
-  const name = <T w="medium" size={Z.name.size} lh={Z.name.lh} color="#fff" style={{ flex: 1 }}>{i.label}</T>;
+  const lead = icon ? <Icon name={icon} size={24} color={C.text} /> : null;
+  const name = <T w="medium" size={Z.name.size} lh={Z.name.lh} color={C.text} style={{ flex: 1 }}>{i.label}</T>;
   if (t === 'toggle')
     return (
       <View style={st.row}>
@@ -278,7 +278,7 @@ function Pairs({ value, label, error, onChange }: { value: Pair[]; label: string
           </View>
         ))}
       </View>
-      {error ? <T size={Z.sub.size} lh={Z.sub.lh} color={C.redText} style={st.foot}>{error}</T> : null}
+      {error ? <T size={Z.sub.size} lh={Z.sub.lh} color={C.red} style={st.foot}>{error}</T> : null}
       <View style={[st.group, !!value.length && { marginTop: 12 }]}>
         <Press onPress={() => (tap(), onChange([...value, { name: '', value: '' }]))} accessibilityRole="button" style={st.row} down={S.press}>
           {android ? <Icon name="plus" size={24} color={C.accent} /> : null}
@@ -324,8 +324,8 @@ function List({ value, typing, i, error, onChange, onTyping }: { value: string[]
           {value.map((x) => (
             <Press key={x} onPress={() => (tap(), onChange(value.filter((y) => y !== x)))} hitSlop={{ top: 8, bottom: 8 }} accessibilityRole="button" accessibilityLabel={`Remove ${name(x)}`} style={[s.chip, { backgroundColor: S.lift, paddingRight: 8 }]} down={0.6}>
               {face(x)}
-              <T w="semibold" size={14} lh={20} color="#fff" numberOfLines={1} style={{ flexShrink: 1 }}>{name(x)}</T>
-              <Icon name="close" size={android ? 18 : 11} color={android ? '#fff' : S.head} weight="bold" />
+              <T w="semibold" size={14} lh={20} color={C.text} numberOfLines={1} style={{ flexShrink: 1 }}>{name(x)}</T>
+              <Icon name="close" size={android ? 18 : 11} color={android ? C.text : S.head} weight="bold" />
             </Press>
           ))}
         </View>
@@ -377,8 +377,8 @@ const s = StyleSheet.create({
   remove: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, marginTop: 12 },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 32, maxWidth: '100%', paddingHorizontal: 12, borderRadius: 8, borderCurve: 'continuous' },
-  offer: { paddingLeft: 8, borderWidth: 1, borderColor: android ? '#5a5c63' : S.lift },
+  offer: { paddingLeft: 8, borderWidth: 1, borderColor: android ? C.edge : S.lift },
   tile: { width: 50, height: 50, borderRadius: 12, borderCurve: 'continuous', borderWidth: 1, borderColor: S.edge, backgroundColor: S.field, alignItems: 'center', justifyContent: 'center' },
-  emoji: { width: 64, height: 56, marginLeft: 16, borderRadius: 12, borderWidth: 1, borderColor: C.dim, alignItems: 'center', justifyContent: 'center' },
+  emoji: { width: 64, height: 56, marginLeft: 16, borderRadius: 12, borderWidth: 1, borderColor: C.muted, alignItems: 'center', justifyContent: 'center' },
   emojiLabel: { position: 'absolute', top: -9, left: 7, paddingHorizontal: 4, backgroundColor: C.base },
 });

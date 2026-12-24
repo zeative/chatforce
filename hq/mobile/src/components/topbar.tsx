@@ -9,9 +9,9 @@ import { C } from '@/theme';
 
 export type BarAction = { icon: IconName; label: string; onPress: () => void };
 
-// The top of every pushed screen, laid out like Discord's: a plain ← , the title beside it, plain icons on the right.
-// `lead` sits before the title (an avatar, a #), `tag` after it, `sub` is where the screen belongs ("#billing-api").
-// `line` draws the edge that chat scrolls under. Android has its own (topbar.android.tsx).
+// The top of every pushed screen: a plain ← , the title beside it, plain icons on the right. `lead` sits before the title
+// (an avatar), `tag` after it, `sub` is where the screen belongs ("Billing API"). `line` draws the edge that things scroll
+// under. Android has its own (topbar.android.tsx).
 export type TopBarProps = {
   title?: string;
   sub?: string;
@@ -31,7 +31,7 @@ export function TopBar({ title, sub, lead, tag, center, actions, line, onPress }
   return (
     <View style={[st.bar, { paddingTop: insets.top }, line && st.line]}>
       <Press hitSlop={4} onPress={() => (tap(), router.back())} accessibilityRole="button" accessibilityLabel="Back" style={st.btn} down={0.6} round>
-        <Icon name="back" size={20} color={C.sub} weight="medium" />
+        <Icon name="back" size={19} color={C.muted} weight="medium" />
       </Press>
       {center ? (
         <View style={{ flex: 1 }}>{center}</View>
@@ -40,7 +40,7 @@ export function TopBar({ title, sub, lead, tag, center, actions, line, onPress }
           {lead}
           <View style={{ flexShrink: 1 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <T w="bold" size={17} lh={22} color="#fff" numberOfLines={1} style={{ flexShrink: 1 }}>{title}</T>
+              <T w="semibold" size={17} lh={22} color={C.text} numberOfLines={1} style={{ flexShrink: 1 }}>{title}</T>
               {tag}
             </View>
             {sub ? <T size={12.5} lh={16} color={C.muted} numberOfLines={1}>{sub}</T> : null}
@@ -50,7 +50,7 @@ export function TopBar({ title, sub, lead, tag, center, actions, line, onPress }
       )}
       {actions?.map((a) => (
         <Press key={a.label} hitSlop={2} onPress={() => (tap(), a.onPress())} accessibilityRole="button" accessibilityLabel={a.label} style={st.btn} down={0.6} round>
-          <Icon name={a.icon} size={20} color={C.sub} weight="medium" />
+          <Icon name={a.icon} size={19} color={C.muted} weight="medium" />
         </Press>
       ))}
     </View>
@@ -59,8 +59,7 @@ export function TopBar({ title, sub, lead, tag, center, actions, line, onPress }
 
 const st = StyleSheet.create({
   bar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4, backgroundColor: C.base },
-  line: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: 'rgba(255,255,255,0.1)' },
+  line: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.line },
   btn: { width: 44, height: 52, alignItems: 'center', justifyContent: 'center' },
-  down: { opacity: 0.6 },
   title: { flex: 1, minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 6 },
 });

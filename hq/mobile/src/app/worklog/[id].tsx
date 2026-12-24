@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { LiveWorkLog } from '@/components/livelog';
 import { TopBar } from '@/components/topbar';
-import { Avatar, Icon, Live, Press, T, tap } from '@/components/ui';
+import { Avatar, Icon, Press, T, tap } from '@/components/ui';
 import { channels, people, scriptFor, workLogs, type Step } from '@/data';
 import { android } from '@/platform';
 import { C, F } from '@/theme';
@@ -55,7 +55,6 @@ function DemoWorkLog() {
   }, [a, b, live, wordsA.length, wordsB.length, sc.then]);
 
   const writing = live && (a < wordsA.length || (b >= 0 && b < wordsB.length));
-  const showLive = live && b < wordsB.length;
 
   // Follow the new words only while you're already at the bottom, and only once there's something below the fold.
   const atEnd = useRef(true);
@@ -73,8 +72,8 @@ function DemoWorkLog() {
       <TopBar
         line
         title={p.name}
-        tag={showLive ? <Live /> : null}
-        sub={`#${channels[log.channel].name} · since ${log.started}`}
+        lead={<Avatar id={log.who} size={24} />}
+        sub={`${channels[log.channel].name} · since ${log.started}`}
         actions={[{ icon: 'message', label: `Message ${p.name}`, onPress: () => router.push(`/dm/${log.who}`) }]}
       />
       <ScrollView
@@ -85,20 +84,17 @@ function DemoWorkLog() {
         scrollEventThrottle={64}
         onContentSizeChange={follow}
         contentContainerStyle={{ paddingBottom: android ? insets.bottom + 24 : 40 }}>
-        <View style={{ paddingHorizontal: 16, paddingTop: 28 }}>
-          <View style={st.badge}>
-            <Icon name="logs" size={android ? 24 : 22} color={C.text} />
-          </View>
+        <View style={{ paddingHorizontal: 16, paddingTop: 16 }}>
           {log.task ? (
             <>
-              <T w="heavy" size={24} lh={30} color="#fff" style={{ marginTop: 12 }}>
-                <T w="heavy" size={24} lh={30} color={C.muted}>{`#${log.task.id} `}</T>
+              <T w="semibold" size={17} lh={24} color={C.text} style={{ marginTop: 0 }}>
+                <T w="semibold" size={17} lh={24} color={C.muted}>{`#${log.task.id} `}</T>
                 {log.task.title}
               </T>
               <T size={15} lh={21} color={C.sub} style={{ marginTop: 4 }}>{log.task.brief}</T>
             </>
           ) : (
-            <T w="heavy" size={24} lh={30} color="#fff" style={{ marginTop: 12 }}>{`${p.name}'s work log`}</T>
+            <T w="semibold" size={17} lh={24} color={C.text} style={{ marginTop: 0 }}>{p.name}</T>
           )}
           {log.wokeBy ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10 }}>
@@ -110,50 +106,50 @@ function DemoWorkLog() {
             </View>
           ) : null}
         </View>
-        <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: 'rgba(255,255,255,0.1)', marginHorizontal: 16, marginVertical: 16 }} />
+        <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: C.line, marginHorizontal: 16, marginVertical: 16 }} />
 
         <View style={{ flexDirection: 'row', gap: 12, paddingHorizontal: 16 }}>
-          <Avatar id={log.who} size={40} ring={live && b < wordsB.length} />
+          <Avatar id={log.who} size={24} />
           <View style={{ flex: 1, minWidth: 0 }}>
             <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8 }}>
               <T w="semibold" size={16} lh={21} color={C.text}>{p.name}</T>
               <T size={12} lh={16} color={C.muted}>{log.started}</T>
             </View>
-            <T size={16} lh={22} color={C.sub}>{sc.intro}</T>
+            <T size={15} lh={22} color={C.sub}>{sc.intro}</T>
             <Press onPress={tap} style={st.tool}>
-              <Icon name="worked" size={android ? 18 : 13} color={android ? '#5fd08d' : C.green} weight={android ? 'medium' : 'bold'} />
+              <Icon name="worked" size={android ? 18 : 13} color={android ? C.green : C.green} weight={android ? 'medium' : 'bold'} />
               <T w="medium" size={14} lh={18} color={C.sub} style={{ flex: 1 }}>{sc.summary}</T>
               <T size={13} lh={18} color={C.muted}>{`${sc.count} steps`}</T>
               <Icon name="next" size={android ? 18 : 11} color={android ? C.sub : C.muted} weight="semibold" />
             </Press>
-            <T size={16} lh={22} color={C.sub}>{sc.mid}</T>
+            <T size={15} lh={22} color={C.sub}>{sc.mid}</T>
 
             <View style={st.steps}>
               {steps.map((s, i) => (
                 <Animated.View key={i} entering={FadeIn.duration(200)} style={st.step}>
                   <View style={st.cmd}>
-                    <T w="semibold" size={13} lh={18} color={C.text} style={{ fontFamily: F.mono }}>{`/${s.kind}`}</T>
+                    <T w="semibold" size={13} lh={18} color={C.text} style={{ fontFamily: F.mono }}>{s.kind}</T>
                   </View>
                   <T size={13.5} lh={18} color={C.sub} style={{ flex: 1, fontFamily: F.mono }} numberOfLines={1}>{s.arg}</T>
-                  {s.done ? <Icon name="check" size={android ? 18 : 13} color={android ? '#5fd08d' : C.green} weight={android ? 'medium' : 'bold'} /> : <ActivityIndicator size="small" color={C.accent} />}
+                  {s.done ? <Icon name="check" size={android ? 18 : 13} color={android ? C.green : C.green} weight={android ? 'medium' : 'bold'} /> : <ActivityIndicator size="small" color={C.accent} />}
                 </Animated.View>
               ))}
             </View>
 
-            <T size={16} lh={22} color={C.sub}>
+            <T size={15} lh={22} color={C.sub}>
               {wordsA.slice(0, a).join(' ')}
-              {live && a < wordsA.length ? <T size={16} lh={22} color={C.accent}> ●</T> : null}
+              {live && a < wordsA.length ? <T size={15} lh={22} color={C.accent}> ●</T> : null}
             </T>
             {b >= 0 ? (
-              <T size={16} lh={22} color={C.sub} style={{ marginTop: 8 }}>
+              <T size={15} lh={22} color={C.sub} style={{ marginTop: 8 }}>
                 {wordsB.slice(0, b).join(' ')}
-                {live && b < wordsB.length ? <T size={16} lh={22} color={C.accent}> ●</T> : null}
+                {live && b < wordsB.length ? <T size={15} lh={22} color={C.accent}> ●</T> : null}
               </T>
             ) : null}
           </View>
         </View>
         {!writing && b >= wordsB.length ? (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 68, marginTop: 14 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 52, marginTop: 14 }}>
             <Icon name="ok" size={14} color={C.green} />
             <T size={13} lh={17} color={C.muted}>{live ? `${p.name} finished · just now` : `${p.name} finished`}</T>
           </View>
@@ -164,9 +160,8 @@ function DemoWorkLog() {
 }
 
 const st = StyleSheet.create({
-  badge: { width: 48, height: 48, borderRadius: 24, backgroundColor: C.raised, alignItems: 'center', justifyContent: 'center' },
-  tool: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: android ? 40 : 36, paddingHorizontal: android ? 12 : 10, marginVertical: 8, borderRadius: android ? 12 : 8, backgroundColor: C.deep },
-  steps: { marginVertical: 8, borderRadius: android ? 12 : 10, backgroundColor: C.deep, paddingVertical: 4 },
+  tool: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: android ? 40 : 36, paddingHorizontal: android ? 12 : 10, marginVertical: 8, borderRadius: android ? 12 : 8, backgroundColor: C.surface },
+  steps: { marginVertical: 8, borderRadius: android ? 12 : 10, borderWidth: 1, borderColor: C.line, paddingVertical: 4 },
   step: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: android ? 36 : 34, paddingHorizontal: android ? 12 : 10 },
   cmd: { paddingHorizontal: 6, minHeight: 22, justifyContent: 'center', borderRadius: 5, backgroundColor: C.raised },
 });

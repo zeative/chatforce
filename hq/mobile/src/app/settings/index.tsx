@@ -2,12 +2,13 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { addEnvironment } from '@/components/environment';
 import { Chevron, Empty, Heading, Note, Page, rowText, Rule, S, Search, st, Wait } from '@/components/settings';
 import { Icon, Press, T, tap } from '@/components/ui';
 import { useSettings } from '@/hq/settings';
 import { iconOf } from '@/icons';
 import { android } from '@/platform';
-import { isUnreadNotif, useActions, useSel } from '@/store';
+import { isUnreadNotif, useSel } from '@/store';
 import { C, Z } from '@/theme';
 
 // The sections, grouped like the web's sidebar. Appearance, Chat, Notifications and Keybindings belong to the web
@@ -15,7 +16,6 @@ import { C, Z } from '@/theme';
 export default function SettingsHome() {
   const demo = useSel((s) => s.mode === 'demo');
   const unread = useSel((s) => s.world.notifications.filter((n) => isUnreadNotif(s, n)).length);
-  const { signOut } = useActions();
   const { data, error } = useSettings();
   const [q, setQ] = useState('');
   const query = q.trim().toLowerCase();
@@ -37,7 +37,7 @@ export default function SettingsHome() {
     <Page title="Settings" kind={android ? 'page' : 'first'} badge={unread} bottom={40}>
       {demo ? (
         <View style={[st.group, { marginBottom: android ? 12 : 24 }]}>
-          <NavRow icon="link" title="Connect your server" first onPress={() => (router.back(), signOut())} />
+          <NavRow icon="plus" title="Add environment" first onPress={addEnvironment} />
         </View>
       ) : null}
       {!data ? (
@@ -79,12 +79,12 @@ function NavRow({ icon, title, first, count, onPress }: { icon: string; title: s
     <Press onPress={() => (tap(), onPress())} accessibilityRole="button" style={[st.row, { gap: 16 }]} down={S.press}>
       {first ? null : <Rule left={56} />}
       <View style={st.lead}>
-        <Icon name={iconOf(icon)} size={android ? 24 : 22} color="#fff" />
+        <Icon name={iconOf(icon)} size={android ? 22 : 20} color={C.muted} />
       </View>
-      <T w="medium" size={Z.name.size} lh={Z.name.lh} color="#fff" style={{ flex: 1 }}>{title}</T>
+      <T w="medium" size={Z.name.size} lh={Z.name.lh} color={C.text} style={{ flex: 1 }}>{title}</T>
       {count ? (
         <View style={s.count}>
-          <T w="bold" size={12} lh={16} color={C.ink}>{String(count)}</T>
+          <T w="semibold" size={12} lh={16} color={C.ink}>{String(count)}</T>
         </View>
       ) : null}
       <Chevron />

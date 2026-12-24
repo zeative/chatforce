@@ -6,14 +6,14 @@ import { C, F } from '@/theme';
 export function AppTabs({ unread }: { unread: number }) {
   return (
     <NativeTabs
-      backgroundColor={C.surface}
-      indicatorColor="#404146"
+      backgroundColor={C.base}
+      indicatorColor={C.raised}
       rippleColor="rgba(255,255,255,0.1)"
-      iconColor={{ default: C.icon, selected: '#ffffff' }}
+      iconColor={{ default: C.icon, selected: C.text }}
       labelVisibilityMode="labeled"
-      labelStyle={{ default: { color: C.icon, fontFamily: F.semibold, fontSize: 12 }, selected: { color: '#ffffff', fontFamily: F.semibold, fontSize: 12 } }}
-      badgeBackgroundColor={C.red}
-      badgeTextColor="#ffffff"
+      labelStyle={{ default: { color: C.icon, fontFamily: F.semibold, fontSize: 12 }, selected: { color: C.text, fontFamily: F.semibold, fontSize: 12 } }}
+      badgeBackgroundColor={C.accent}
+      badgeTextColor={C.ink}
       backBehavior="initialRoute">
       <NativeTabs.Trigger name="index">
         <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>

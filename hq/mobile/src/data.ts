@@ -40,26 +40,29 @@ export type Channel = {
   id: ChannelId;
   name: string;
   kind: 'commands' | 'activity' | 'project';
-  title?: string;
+  // When something last happened in it.
+  at?: number;
   stats?: { done: number; total: number; blocked: number; queued: number };
   status?: 'active' | 'paused' | 'closed';
   // The workspace it's filed in.
   ws?: string;
 };
-// A named group of projects. The team, #commands and direct messages are the same in all of them.
+// A named group of projects. The team and direct messages are the same in all of them.
 export type Workspace = { id: string; name: string; color: string };
 export const channels: Record<ChannelId, Channel> = {
-  commands: { id: 'commands', name: 'commands', kind: 'commands' },
-  'team-activity': { id: 'team-activity', name: 'team-activity', kind: 'activity' },
-  'website-redesign': { id: 'website-redesign', name: 'website-redesign', kind: 'project', title: 'Website Redesign', stats: { done: 14, total: 19, blocked: 1, queued: 2 } },
-  'billing-api': { id: 'billing-api', name: 'billing-api', kind: 'project', title: 'Billing API', stats: { done: 9, total: 12, blocked: 0, queued: 2 } },
-  'onboarding-flow': { id: 'onboarding-flow', name: 'onboarding-flow', kind: 'project', title: 'Onboarding Flow', stats: { done: 5, total: 8, blocked: 0, queued: 3 } },
+  commands: { id: 'commands', name: 'Manager', kind: 'commands' },
+  'team-activity': { id: 'team-activity', name: 'Activity', kind: 'activity' },
+  'website-redesign': { id: 'website-redesign', name: 'Website Redesign', kind: 'project', stats: { done: 14, total: 19, blocked: 1, queued: 2 } },
+  'billing-api': { id: 'billing-api', name: 'Billing API', kind: 'project', stats: { done: 9, total: 12, blocked: 0, queued: 2 } },
+  'onboarding-flow': { id: 'onboarding-flow', name: 'Onboarding Flow', kind: 'project', stats: { done: 5, total: 8, blocked: 0, queued: 3 } },
 };
 export const projects: ChannelId[] = ['website-redesign', 'billing-api', 'onboarding-flow'];
 
 export type Reaction = { emoji: string; count: number; mine?: boolean };
 // A picture: a local file the owner picked, or an attachment on the server (with what the request needs).
 export type Src = string | { uri: string; headers?: Record<string, string> };
+export type ToolStep = { name: string; sum: string; desc: string; out: string | null; err: boolean };
+export type Piece = { project: string; id: string; title: string; kind: 'design' | 'page' | 'document' | 'slides' | 'model'; version: number; src: Src | null };
 export type Msg = {
   id: string;
   author: PersonId;
@@ -75,18 +78,23 @@ export type Msg = {
   quote?: { author: PersonId; name?: string; text: string };
   images?: ('dark-a' | 'dark-b' | 'light')[];
   reactions?: Reaction[];
-  tool?: { summary: string; steps: number; log?: string };
+  // Steps an agent took before it answered, as one line, with what is behind it.
+  tool?: { summary: string; steps: number; log?: string; ms?: number; bad?: boolean; live?: boolean; list?: ToolStep[] };
+  // Something the team made to be looked at: a design, a page, a document, slides, a 3D model.
+  piece?: Piece;
+  // A comment on a spot of one, instead of its technical first lines: what it's about.
+  spot?: { title: string; what?: string };
   thinking?: boolean;
   // Still streaming in.
   live?: boolean;
   // Who it went to, when the message is one agent writing to (or waking, with woke) another.
   wake?: PersonId[];
   woke?: boolean;
-  // #team-activity says which project a message is from.
+  // Activity says which project a message is from.
   where?: ChannelId;
   // Where the owner wrote it, when not here: Discord or WhatsApp.
   via?: string;
-  // #commands' own message id, for a reply.
+  // The id of a message in the Manager's channel, for a reply.
   cid?: string;
   // Not yet on the server.
   pending?: boolean;
@@ -127,16 +135,13 @@ export const seedMessages: Record<string, Msg[]> = {
     { id: 'q2', author: 'owner', time: '14:02', text: 'Can you re-run the invoice export tests on staging before DevOps ships billing-api?', day: 'Today' },
     { id: 'q3', author: 'qa', time: '14:26', text: 'All 22 invoice export tests pass on staging. The PDF step needed one retry, so I logged it as #44 to keep an eye on it.', tool: { summary: 'Ran 2 commands, read 3 files', steps: 5 }, reactions: [{ emoji: '✅', count: 1 }] },
   ],
-  'dm:manager': [
-    { id: 'm1', author: 'manager', time: '09:00', text: 'Morning. Three projects moving, one blocked.', day: 'Today' },
-  ],
   'dm:backend': [
     { id: 'k1', author: 'owner', time: '12:10', text: 'Can the Stripe webhook retry when it fails?', day: 'Today' },
     { id: 'k2', author: 'backend', time: '12:31', text: 'Done: the webhook now retries three times, with backoff.', tool: { summary: 'Edited 2 files, ran the tests', steps: 6 } },
   ],
 };
 
-export const dmOrder: PersonId[] = ['qa', 'manager', 'backend'];
+export const dmOrder: PersonId[] = ['qa', 'backend'];
 
 // Replies the demo agents give when you write to them.
 export const cannedReplies: Partial<Record<PersonId, string[]>> = {
@@ -173,6 +178,9 @@ export type WorkLog = {
   task?: { id: number; title: string; brief: string };
   wokeBy?: PersonId;
   at?: string;
+  // What a finished one did, in a line, and whether it failed.
+  did?: string;
+  bad?: boolean;
 };
 export const workLogs: WorkLog[] = [
   { id: 'l1', who: 'backend', channel: 'website-redesign', started: '14:36', day: 'Today', live: true, wokeBy: 'ceo', task: { id: 97, title: 'Rate limit the public API', brief: '60 requests a minute per API key. Over that, answer 429 with Retry-After.' } },
@@ -243,7 +251,8 @@ export function scriptFor(l: WorkLog): Script {
 
 export type Notif = {
   id: string;
-  kind: 'reply' | 'blocked' | 'finished';
+  // 'ask' is someone who can't go on without you.
+  kind: 'reply' | 'blocked' | 'finished' | 'ask';
   who?: PersonId;
   title: string;
   where?: string;
@@ -255,11 +264,11 @@ export type Notif = {
   at?: number;
 };
 export const notifications: Notif[] = [
-  { id: 'n1', kind: 'reply', who: 'manager', title: 'replied in', where: '#commands', ago: '1m', body: "Backend Dev needs the live keys to finish checkout. Put them in the server's .env as STRIPE_SECRET_KEY and tell me; I'll wake Backend Dev.", href: '/channel/commands' },
-  { id: 'n2', kind: 'blocked', title: '#98 Hook up Stripe checkout', where: 'is blocked', ago: '6m', body: 'Waiting on the live API keys from you.', meta: '#website-redesign · Backend Dev', href: '/tasks/website-redesign' },
-  { id: 'n3', kind: 'finished', who: 'qa', title: 'finished in', where: '#billing-api', ago: '12m', body: 'All 22 invoice export tests pass on staging.', href: '/channel/billing-api' },
+  { id: 'n1', kind: 'reply', who: 'manager', title: 'replied to you', ago: '1m', body: "Backend Dev needs the live keys to finish checkout. Put them in the server's .env as STRIPE_SECRET_KEY and tell me; I'll wake Backend Dev.", href: '/channel/commands' },
+  { id: 'n2', kind: 'blocked', title: '#98 Hook up Stripe checkout', where: 'is blocked', ago: '6m', body: 'Waiting on the live API keys from you.', meta: 'Website Redesign · Backend Dev', href: '/tasks/website-redesign' },
+  { id: 'n3', kind: 'finished', who: 'qa', title: 'finished in', where: 'Billing API', ago: '12m', body: 'All 22 invoice export tests pass on staging.', href: '/channel/billing-api' },
   { id: 'n4', kind: 'reply', who: 'backend', title: 'replied to you', ago: '1h', body: 'Done: the webhook now retries three times, with backoff.', earlier: true, href: '/dm/backend' },
-  { id: 'n5', kind: 'finished', who: 'devops', title: 'finished in', where: '#onboarding-flow', ago: '3h', body: 'Deployed v0.4.2 to staging.', earlier: true, href: '/channel/onboarding-flow' },
+  { id: 'n5', kind: 'finished', who: 'devops', title: 'finished in', where: 'Onboarding Flow', ago: '3h', body: 'Deployed v0.4.2 to staging.', earlier: true, href: '/channel/onboarding-flow' },
 ];
 
 export const seedPins: Record<string, { id: string; author: PersonId; when: string; text: string }[]> = {
@@ -274,6 +283,20 @@ export const hairStyles: number[] = [require('@/assets/avatars/hair-1.svg'), req
 
 export const server = 'chat.kitelabs.example';
 export const company = 'Kite Labs';
+
+// Someone at work: what they are doing, where, since when, and the log of it.
+export type Run = { who: PersonId; channel: ChannelId; step: string; icon: IconName; at?: number; log?: string };
+// What an agent waits for before it goes on: a yes or no to something it wants to do, or answers to its questions.
+export type Ask = {
+  id: string;
+  who: PersonId;
+  channel: ChannelId | null;
+  at?: number;
+  kind: 'approval' | 'question';
+  text: string;
+  reason: string;
+  questions: { id: string; question: string; multi: boolean; options: { label: string }[] }[];
+};
 
 // Everything a screen needs to know about the company, from the demo or from a real server.
 export type World = {
@@ -291,6 +314,9 @@ export type World = {
   projects: ChannelId[];
   everyProject: ChannelId[];
   dmOrder: PersonId[];
+  // In the order they started.
+  running: Run[];
+  asks: Ask[];
   notifications: Notif[];
   lead: PersonId | null;
   // Who works with whom, counted from who wakes and messages whom.
@@ -318,6 +344,11 @@ export const demo: World = {
   projects,
   everyProject: projects,
   dmOrder,
+  running: agents.flatMap((who): Run[] => {
+    const l = people[who].live;
+    return l ? [{ who, channel: l.channel, step: l.step, icon: l.icon, log: l.log }] : [];
+  }),
+  asks: [{ id: 'a1', who: 'devops', channel: 'billing-api', kind: 'approval', text: 'deploy production billing-api@0.4.3', reason: 'Staging passed all 22 checks', questions: [] }],
   notifications,
   lead: 'ceo',
   links: demoLinks,

@@ -24,7 +24,7 @@ export function TextField({ label, error, end, box, multiline, style, ref, ...re
       <View>
         <TextInput
           ref={ref}
-          placeholderTextColor={S.dim}
+          placeholderTextColor={S.muted}
           autoCorrect={false}
           autoCapitalize="none"
           keyboardAppearance="dark"
@@ -34,16 +34,16 @@ export function TextField({ label, error, end, box, multiline, style, ref, ...re
           multiline={multiline}
           accessibilityLabel={label}
           {...rest}
-          style={[s.box, multiline && { minHeight: 160, paddingTop: 13, paddingBottom: 13, lineHeight: 23, textAlignVertical: 'top' }, !!end && { paddingRight: 52 }, !!error && { borderColor: C.redText }, style]}
+          style={[s.box, multiline && { minHeight: 160, paddingTop: 13, paddingBottom: 13, lineHeight: 23, textAlignVertical: 'top' }, !!end && { paddingRight: 52 }, !!error && { borderColor: C.red }, style]}
         />
         {end ? <View style={s.end}>{end}</View> : null}
       </View>
-      {error ? <T size={13} lh={18} color={C.redText} style={st.foot} accessibilityLiveRegion="polite">{error}</T> : null}
+      {error ? <T size={13} lh={18} color={C.red} style={st.foot} accessibilityLiveRegion="polite">{error}</T> : null}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  box: { marginHorizontal: 16, minHeight: 50, paddingHorizontal: 14, borderRadius: 12, borderCurve: 'continuous', borderWidth: 1, borderColor: S.edge, backgroundColor: S.field, color: '#fff', fontFamily: F.regular, fontSize: 16 },
+  box: { marginHorizontal: 16, minHeight: 50, paddingHorizontal: 14, borderRadius: 12, borderCurve: 'continuous', borderWidth: 1, borderColor: S.edge, backgroundColor: S.field, color: C.text, fontFamily: F.regular, fontSize: 16 },
   end: { position: 'absolute', right: 18, top: 1, bottom: 1, minWidth: 48, maxHeight: 48, alignItems: 'center', justifyContent: 'center' },
 });

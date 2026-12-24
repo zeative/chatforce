@@ -68,14 +68,14 @@ export default function Report() {
         <View style={{ flex: 1 }}>
           <View style={{ flexDirection: 'row', gap: 12 }}>
             <T size={15} lh={20} color={C.sub} style={{ flex: 1 }}>
-              <T w="bold" size={15} lh={20} color="#fff">{m.name ?? p.name}</T>
+              <T w="semibold" size={15} lh={20} color={C.text}>{m.name ?? p.name}</T>
               {thread.startsWith('dm:') ? null : ' in '}
-              {thread.startsWith('dm:') ? null : <T w="bold" size={15} lh={20} color="#fff">{`#${ch?.name ?? thread}`}</T>}
+              {thread.startsWith('dm:') ? null : <T w="semibold" size={15} lh={20} color={C.text}>{`#${ch?.name ?? thread}`}</T>}
             </T>
             <T size={12} lh={20} color={android ? C.muted : S.muted}>{m.time}</T>
           </View>
           {m.text ? (
-            <View style={{ marginTop: 6, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 12, backgroundColor: android ? C.deep : S.field, opacity: quote ? 1 : 0.4 }}>
+            <View style={{ marginTop: 6, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 12, backgroundColor: android ? C.surface : S.field, opacity: quote ? 1 : 0.4 }}>
               <Rich text={m.text} size={14} lines={4} />
             </View>
           ) : null}
@@ -83,14 +83,14 @@ export default function Report() {
       </View>
       <View style={st.group}>
         <View style={st.row}>
-          <T w="medium" size={Z.name.size} lh={Z.name.lh} color="#fff" style={{ flex: 1 }}>Goes to</T>
+          <T w="medium" size={Z.name.size} lh={Z.name.lh} color={C.text} style={{ flex: 1 }}>Goes to</T>
           <T size={Z.value.size} lh={Z.value.lh} color={S.muted} style={{ flexShrink: 1, textAlign: 'right' }}>{to}</T>
         </View>
         {/* Your own server has the message already; only someone else can be spared it. */}
         {REPORT ? (
           <View style={st.row}>
             <Rule />
-            <T w="medium" size={Z.name.size} lh={Z.name.lh} color="#fff" style={{ flex: 1 }}>Include the message</T>
+            <T w="medium" size={Z.name.size} lh={Z.name.lh} color={C.text} style={{ flex: 1 }}>Include the message</T>
             <Toggle value={quote} label="Include the message" onChange={setQuote} />
           </View>
         ) : null}
@@ -104,7 +104,7 @@ export default function Report() {
             <Press key={label} onPress={() => (tap(), setReason(label))} accessibilityRole="radio" accessibilityState={{ checked: reason === label }} style={st.row} down={S.press}>
               {i ? <Rule /> : null}
               {android ? <Radio on={reason === label} /> : null}
-              <T w="medium" size={Z.name.size} lh={Z.name.lh} color="#fff" style={{ flex: 1 }}>{label}</T>
+              <T w="medium" size={Z.name.size} lh={Z.name.lh} color={C.text} style={{ flex: 1 }}>{label}</T>
               {android ? null : <Radio on={reason === label} />}
             </Press>
           ))}

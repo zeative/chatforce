@@ -18,7 +18,7 @@ const ROW = 58;
 const AV = 32;
 const STEP = 34;
 
-// Who leads whom, as a tree. The path from you to anyone at work glows green, like the web's graph.
+// Who leads whom, as a tree. The path from you to anyone at work is lit, like in the web's graph.
 function tree({ people }: World): Node[] {
   const out: Node[] = [];
   const kids = (id: PersonId) => Object.keys(people).filter((k) => people[k].parent === id && !people[k].gone);
@@ -54,7 +54,7 @@ export default function Team() {
             <Segmented options={['Graph', 'List'] as const} value={view} onChange={setView} style={{ width: 190, height: android ? 40 : 32 }} />
           </View>
         }
-        actions={[{ icon: 'search', label: 'Search', onPress: () => router.push('/jump') }]}
+        actions={[{ icon: 'message', label: 'Activity', onPress: () => router.push('/channel/team-activity') }]}
       />
       <ScrollView {...onScroll} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ paddingBottom: android ? insets.bottom + 16 : 40, paddingTop: 8 }}>
         {view === 'Graph' ? <Graph /> : <List />}
@@ -79,23 +79,19 @@ function Graph() {
             {n.depth > 0 ? (
               <>
                 {/* A rounded elbow into this person, then the trunk on top so it keeps its own colour. */}
-                <View style={[st.elbow, { left: px, width: x - px - 5, height: ROW / 2 + 1, borderColor: n.on ? C.green : LINE }]} />
-                <View style={[st.v, { left: px, top: 0, height: ROW / 2 - 8, backgroundColor: n.trunkIn ? C.green : LINE }]} />
-                {n.last ? null : <View style={[st.v, { left: px, top: ROW / 2 - 8, height: ROW / 2 + 8, backgroundColor: n.trunkOut ? C.green : LINE }]} />}
+                <View style={[st.elbow, { left: px, width: x - px - 5, height: ROW / 2 + 1, borderColor: n.on ? LIT : LINE }]} />
+                <View style={[st.v, { left: px, top: 0, height: ROW / 2 - 8, backgroundColor: n.trunkIn ? LIT : LINE }]} />
+                {n.last ? null : <View style={[st.v, { left: px, top: ROW / 2 - 8, height: ROW / 2 + 8, backgroundColor: n.trunkOut ? LIT : LINE }]} />}
               </>
             ) : null}
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: x, paddingRight: 16 }}>
-              <Avatar id={n.id} size={AV} ring={live} />
+              <Avatar id={n.id} size={AV} />
               <View style={{ flex: 1, minWidth: 0 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                  <T w="semibold" size={15.5} lh={20} color={live ? '#fff' : C.sub}>{p.name}</T>
-                  {p.owner ? <Icon name="crown" size={12} color="#f0b232" /> : null}
+                  <T w="semibold" size={15.5} lh={20} color={live ? C.text : C.sub}>{p.name}</T>
                 </View>
                 {live ? (
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                    <Icon name={p.live!.icon} size={11} color={C.green} />
-                    <Shimmer size={13} style={{ flex: 1 }}>{p.live!.step}</Shimmer>
-                  </View>
+                  <Shimmer size={13}>{p.live!.step}</Shimmer>
                 ) : (
                   <T size={13} lh={17} color={C.muted} numberOfLines={1}>{p.role}</T>
                 )}
@@ -107,7 +103,9 @@ function Graph() {
     </Animated.View>
   );
 }
-const LINE = '#45464d';
+// Work going on is light, not a colour. Solid, since the lines lie over each other.
+const LINE = '#333335';
+const LIT = C.muted;
 
 function List() {
   const { agents, people } = useWorld();
@@ -119,12 +117,12 @@ function List() {
         const p = people[id];
         return (
           <Row key={id} style={[st.lrow, i > 0 && st.rule]} onPress={() => { tap(); router.push(`/profile/${id}`); }}>
-            <Avatar id={id} size={android ? 40 : 36} status={!!p.live} ringColor={android ? C.raised : C.surface} />
+            <Avatar id={id} size={32} />
             <View style={{ flex: 1, minWidth: 0 }}>
-              <T w={android ? 'medium' : 'semibold'} size={16} lh={android ? 24 : 20} color={android ? '#fff' : C.text}>{p.name}</T>
-              {p.live ? <Shimmer size={android ? 14 : 13}>{`${p.live.step} · #${p.live.channel}`}</Shimmer> : <T size={android ? 14 : 13} lh={android ? 20 : 17} color={android ? '#b3b5bc' : C.muted} numberOfLines={1}>{p.role}</T>}
+              <T w={android ? 'medium' : 'semibold'} size={16} lh={android ? 24 : 20} color={C.text}>{p.name}</T>
+              {p.live ? <Shimmer size={android ? 14 : 13}>{p.live.step}</Shimmer> : <T size={android ? 14 : 13} lh={android ? 20 : 17} color={C.muted} numberOfLines={1}>{p.role}</T>}
             </View>
-            {android ? null : <Icon name="next" size={12} color={C.dim} weight="semibold" />}
+            {android ? null : <Icon name="next" size={12} color={C.muted} weight="semibold" />}
           </Row>
         );
       })}
@@ -132,8 +130,8 @@ function List() {
   );
   return (
     <Animated.View entering={FadeIn.duration(180)}>
-      <Section>{`At work · ${atWork.length}`}</Section>
-      {atWork.length ? group(atWork) : <T size={14} lh={19} color={C.muted} style={{ paddingHorizontal: 20 }}>Nobody is working right now.</T>}
+      <Section>{`Working · ${atWork.length}`}</Section>
+      {atWork.length ? group(atWork) : <T size={14} lh={20} color={C.muted} style={{ paddingHorizontal: 16 }}>Nobody</T>}
       <Section style={{ paddingTop: 22 }}>{`Standby · ${standby.length}`}</Section>
       {group(standby)}
     </Animated.View>
@@ -143,7 +141,7 @@ function List() {
 const st = StyleSheet.create({
   v: { position: 'absolute', width: 2, borderRadius: 1 },
   elbow: { position: 'absolute', top: 0, borderLeftWidth: 2, borderBottomWidth: 2, borderBottomLeftRadius: 10 },
-  group: { marginHorizontal: 16, borderRadius: 14, backgroundColor: C.surface, overflow: 'hidden', ...TILES.group },
+  group: { marginHorizontal: 16, ...TILES.group },
   lrow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: android ? 72 : 58, paddingHorizontal: 14, ...TILES.row },
-  rule: android ? {} : { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.1)' },
+  rule: android ? {} : { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line },
 });

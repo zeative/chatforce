@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle } from 'react-native-svg';
 
 import { TopBar } from '@/components/topbar';
-import { Icon, Press, Row, Section, Stack3, T, tap } from '@/components/ui';
+import { Faces, Icon, Press, Row, Section, T, tap } from '@/components/ui';
 import type { Channel } from '@/data';
 import { useScrolled } from '@/components/scrolled';
 import { android } from '@/platform';
@@ -35,7 +35,6 @@ export default function Overview() {
 }
 
 function Group({ label, list, open = true, onToggle }: { label: string; list: Channel[]; open?: boolean; onToggle?: () => void }) {
-  const stuck = open && list.some((c) => c.stats?.blocked);
   if (android)
     return (
       <View>
@@ -44,10 +43,10 @@ function Group({ label, list, open = true, onToggle }: { label: string; list: Ch
           {onToggle ? (
             <Press onPress={onToggle} accessibilityRole="button" accessibilityState={{ expanded: open }} style={[st.row, { minHeight: 56 }]}>
               <View style={{ width: 28, alignItems: 'center' }}>
-                <Icon name="closed" size={24} color="#b3b5bc" />
+                <Icon name="closed" size={24} color={C.muted} />
               </View>
-              <T w="medium" size={16} lh={24} color="#fff" style={{ flex: 1 }}>{list.length === 1 ? '1 project' : `${list.length} projects`}</T>
-              <Icon name={open ? 'up' : 'down'} size={20} color="#b3b5bc" />
+              <T w="medium" size={16} lh={24} color={C.text} style={{ flex: 1 }}>{list.length === 1 ? '1 project' : `${list.length} projects`}</T>
+              <Icon name={open ? 'up' : 'down'} size={20} color={C.muted} />
             </Press>
           ) : null}
           {open ? list.map((c) => <Project key={c.id} ch={c} first />) : null}
@@ -58,8 +57,7 @@ function Group({ label, list, open = true, onToggle }: { label: string; list: Ch
     <View>
       <Press disabled={!onToggle} onPress={() => { tap(); onToggle?.(); }} accessibilityRole={onToggle ? 'button' : 'header'} accessibilityState={onToggle ? { expanded: open } : undefined} style={st.head}>
         <T w="medium" size={14} lh={19} color={C.muted}>{label}</T>
-        <T size={14} lh={19} color={C.dim} style={{ flex: 1 }}>{String(list.length)}</T>
-        {stuck ? <T w="medium" size={13} lh={19} color={C.muted}>Blocked</T> : null}
+        <T size={14} lh={19} color={C.muted} style={{ flex: 1 }}>{String(list.length)}</T>
         {onToggle ? <Icon name={open ? 'up' : 'down'} size={12} color={C.muted} weight="semibold" /> : null}
       </Press>
       {open ? (
@@ -74,10 +72,11 @@ function Group({ label, list, open = true, onToggle }: { label: string; list: Ch
 }
 
 function Project({ ch, first }: { ch: Channel; first: boolean }) {
-  const { agents, people } = useWorld();
+  const { running, asks } = useWorld();
   const { done, total, blocked } = ch.stats ?? { done: 0, total: 0, blocked: 0 };
-  const here = agents.filter((a) => people[a]?.live?.channel === ch.id);
-  const name = ch.title ?? ch.name;
+  const here = [...new Set(running.filter((r) => r.channel === ch.id).map((r) => r.who))];
+  const needs = asks.some((a) => a.channel === ch.id) ? 'Needs you' : blocked ? `${blocked} blocked` : null;
+  const { name } = ch;
   return (
     <Row
       style={st.row}
@@ -91,21 +90,16 @@ function Project({ ch, first }: { ch: Channel; first: boolean }) {
       <Ring part={total ? done / total : 0} />
       {android ? (
         <View style={{ flex: 1, minWidth: 0 }}>
-          <T w="medium" size={16} lh={24} color="#fff" numberOfLines={1}>{name}</T>
-          <T size={14} lh={20} color="#b3b5bc" numberOfLines={1}>
+          <T w="medium" size={16} lh={24} color={C.text} numberOfLines={1}>{name}</T>
+          <T size={14} lh={20} color={C.muted} numberOfLines={1}>
             {total ? `${done} of ${total} done` : 'No tasks yet'}
-            {blocked ? <T size={14} lh={20} color={C.redText}>{` · ${blocked} blocked`}</T> : null}
           </T>
         </View>
       ) : (
-        <T w="medium" size={15} lh={20} color="#fff" numberOfLines={1} style={{ flex: 1 }}>{name}</T>
+        <T w="medium" size={15} lh={20} color={C.text} numberOfLines={1} style={{ flex: 1 }}>{name}</T>
       )}
-      {here.length ? <Stack3 ids={here.slice(0, 3)} size={android ? 26 : 22} ring={android ? C.raised : undefined} /> : null}
-      {blocked && !android ? (
-        <View style={st.badge}>
-          <T w="bold" size={12} lh={16} color="#fff" style={{ fontVariant: ['tabular-nums'] }}>{String(blocked)}</T>
-        </View>
-      ) : null}
+      {here.length ? <Faces ids={here.slice(0, 3)} size={20} ring={C.surface} /> : null}
+      {needs ? <T w="medium" size={13} lh={18} color={C.amber}>{needs}</T> : null}
     </Row>
   );
 }
@@ -116,8 +110,8 @@ function Ring({ part }: { part: number }) {
   if (android)
     return (
       <Svg width={28} height={28} viewBox="0 0 28 28">
-        <Circle cx={14} cy={14} r={11} stroke="#50525a" strokeWidth={3} fill="none" />
-        {part > 0 ? <Circle cx={14} cy={14} r={11} stroke="#5fd08d" strokeWidth={3} strokeLinecap="round" strokeDasharray={part >= 1 ? undefined : `${69.1 * part} 69.1`} transform="rotate(-90 14 14)" fill="none" /> : null}
+        <Circle cx={14} cy={14} r={11} stroke={C.edge} strokeWidth={2.5} fill="none" />
+        {part > 0 ? <Circle cx={14} cy={14} r={11} stroke={C.green} strokeWidth={2.5} strokeLinecap="round" strokeDasharray={part >= 1 ? undefined : `${69.1 * part} 69.1`} transform="rotate(-90 14 14)" fill="none" /> : null}
       </Svg>
     );
   if (part >= 1)
@@ -128,17 +122,16 @@ function Ring({ part }: { part: number }) {
     );
   return (
     <Svg width={24} height={24} viewBox="0 0 24 24">
-      <Circle cx={12} cy={12} r={R} stroke="#44454c" strokeWidth={3} fill="none" />
-      {part > 0 ? <Circle cx={12} cy={12} r={R} stroke={C.green} strokeWidth={3} strokeDasharray={`${LEN * part} ${LEN}`} transform="rotate(-90 12 12)" fill="none" /> : null}
+      <Circle cx={12} cy={12} r={R} stroke={C.edge} strokeWidth={2.5} fill="none" />
+      {part > 0 ? <Circle cx={12} cy={12} r={R} stroke={C.green} strokeWidth={2.5} strokeDasharray={`${LEN * part} ${LEN}`} transform="rotate(-90 12 12)" fill="none" /> : null}
     </Svg>
   );
 }
 
 const st = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 10 },
-  group: { marginHorizontal: 16, borderRadius: 14, borderCurve: 'continuous', backgroundColor: C.surface, overflow: 'hidden', ...TILES.group },
+  group: { marginHorizontal: 16, ...TILES.group },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: android ? 72 : 56, paddingHorizontal: 16, ...(android ? { paddingVertical: 6 } : {}), ...TILES.row },
-  rule: { position: 'absolute', top: 0, left: 54, right: 0, height: StyleSheet.hairlineWidth, backgroundColor: 'rgba(255,255,255,0.1)' },
+  rule: { position: 'absolute', top: 0, left: 54, right: 0, height: StyleSheet.hairlineWidth, backgroundColor: C.line },
   ring: { width: 24, height: 24, alignItems: 'center', justifyContent: 'center' },
-  badge: { minWidth: 22, height: 20, paddingHorizontal: 6, borderRadius: 10, backgroundColor: C.red, alignItems: 'center', justifyContent: 'center' },
 });
