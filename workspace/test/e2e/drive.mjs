@@ -2,7 +2,7 @@
 // writes changes to the outbox. Saves everything the catalog offers with made-up keys, runs a member on a provider of
 // our own, and checks what reached it.
 //   bun drive.mjs catalog | run
-import { readFileSync, writeFileSync, renameSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { PROVIDERS, TOOLS, fill } from "/e2e-catalog.mjs";
 
@@ -131,7 +131,24 @@ async function member() {
   check("#commands answers without Discord", commands().map((m) => m.from).join() === "owner,manager", JSON.stringify(commands()));
 }
 
-await (process.argv[2] === "catalog" ? catalog() : member());
+// A project's files and repository, the way hq/code.mjs asks for them.
+async function code() {
+  mkdirSync("/outbox/code", { recursive: true });
+  const ask = async (op, args = {}) => {
+    const id = randomUUID();
+    drop("code/", id, { op, slug: "demo", ...args, at: new Date().toISOString() }, 0o660);
+    return (await until(op, () => { const v = read(`agents/_code/${id}.json`); return v.done && v; }, 60_000)) ?? {};
+  };
+  check("a project's repository is there, clean", await ask("git").then((g) => g.is && g.branch === "main" && !g.files.length));
+  const saved = await ask("save", { path: "docs/note.md", text: "# Note\n", was: null });
+  const diff = await ask("diff", { of: "changes" });
+  check("a file is saved, and is a change", saved.hash && diff.files?.length === 1 && diff.patch.includes("+# Note"), JSON.stringify([saved, diff.files]));
+  const done = await ask("commit", { message: "Add a note", files: ["docs/note.md"] });
+  const [last] = (await ask("commits")).commits ?? [];
+  check("and is committed, in the owner's name", done.commit?.subject === "Add a note" && last?.subject === "Add a note" && last.by === "Owner", JSON.stringify([done, last]));
+}
+
+await { catalog, run: member, code }[process.argv[2]]();
 check("no upload or change is left in the outbox", !existsSync("/outbox/settings") || !(await Array.fromAsync(new Bun.Glob("**/*.json").scan("/outbox"))).length);
 console.log(failed ? `${failed} checks failed` : "all checks passed");
 process.exit(failed ? 1 : 0);

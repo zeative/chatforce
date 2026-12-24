@@ -23,6 +23,8 @@ dc exec -T ${NO_REAL_TOOLS:+-e NO_REAL_TOOLS=1} web bun /e2e/drive.mjs catalog
 # A Claude account that is signed in on the same machine: its token must never reach another provider.
 dc exec -T chatforce bash -c 'mkdir -p ~/.claude; umask 077; echo "{\"claudeAiOauth\":{\"accessToken\":\"sk-ant-oat01-decoy\",\"refreshToken\":\"sk-ant-ort01-decoy\",\"expiresAt\":9999999999999,\"scopes\":[\"user:inference\"]}}" > ~/.claude/.credentials.json'
 dc exec -T web bun /e2e/drive.mjs run
+dc exec -T chatforce bash -c 'cd ~/workspace && bun tools/board.mjs new demo "Demo" "A small test"'
+dc exec -T web bun /e2e/drive.mjs code
 
 # From inside: keys are only in secrets.env and in the engine's own store, and nothing crash-loops.
 dc exec -T chatforce bash -c '

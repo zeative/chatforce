@@ -330,9 +330,10 @@ export function createEngine({ dir, env = {}, log = console.log, progress = () =
   };
   const command = (type, thread, more = {}) => call("orchestration.dispatchCommand", { type, commandId: randomUUID(), threadId: thread, ...more });
 
-  // instances: { id: { driver, name, env, secrets, config } }, tools: { name: { type, url, headers, command, args, env } }.
+  // instances: { id: { driver, name, env, secrets, config } }, tools: { name: { type, url, headers, command, args, env } },
+  // writer: { instance, model } that writes commit messages, github: a token for pull requests.
   // The engine keeps secret values in its own store; they go in marked as such.
-  async function configure({ instances = {}, tools = {} }) {
+  async function configure({ instances = {}, tools = {}, writer = null, github = null }) {
     const vars = (o = {}, secret = false) => Object.entries(o).map(([name, value]) => ({ name, value: String(value), sensitive: secret }));
     const patch = {
       providerInstances: Object.fromEntries(
@@ -341,6 +342,8 @@ export function createEngine({ dir, env = {}, log = console.log, progress = () =
       mcpServers: Object.fromEntries(
         Object.entries(tools).map(([name, t]) => [name, { enabled: true, transport: t.url ? { type: "http", url: t.url, headers: vars(t.headers, true) } : { type: "stdio", command: t.command, args: t.args ?? [], env: vars(t.env, true) } }]),
       ),
+      ...(writer ? { textGenerationModelSelection: { instanceId: writer.instance, model: writer.model } } : {}),
+      sourceControlHosts: { github: { tokens: github ? { "github.com": github } : {} } },
       agentFeedback: { mode: "off" },
       enableAgentBrowserAccess: false,
       promptSuggestionsEnabled: false,
@@ -438,6 +441,7 @@ export function createEngine({ dir, env = {}, log = console.log, progress = () =
   // One turn and what followed it: messages that were said while it ran may add a turn of their own.
   function turn({ thread, messageId, onLine, onAsk }) {
     const runs = new Map(); // run id → status
+    const turns = new Set(); // their numbers in the conversation, for what changed in between (getTurnDiff)
     const items = new Map(); // tool id → { it, shown, over }: a tool is written down when it is clear what it does
     const texts = new Map(); // message id → { index, sent, open, over }
     const messageOf = new Map(); // item id → message id
@@ -449,6 +453,7 @@ export function createEngine({ dir, env = {}, log = console.log, progress = () =
     let failure = null;
     let stopped = null;
     let files = [];
+    let changed = null; // how much in all, when the list is only a part of it
     let tokens = null;
     let settle = null;
     const at = Date.now();
@@ -478,7 +483,7 @@ export function createEngine({ dir, env = {}, log = console.log, progress = () =
     }
     function item(it) {
       if (it.type === "assistant_message") return messageOf.set(it.id, it.messageId), grow(it.messageId, it.text ?? "", it.streaming || !ITEM_OVER.has(it.status));
-      if (it.type === "checkpoint") return void (files = it.files ?? []);
+      if (it.type === "checkpoint") return void ((files = it.files ?? []), (changed = it.filesTotal ?? null));
       if (it.type === "error" && !it.retry) return void (failure = it.failure);
       if (it.type === "approval_request" || it.type === "user_input_request") {
         if (it.status === "pending" || it.status === "running" || it.status === "waiting") {
@@ -510,9 +515,15 @@ export function createEngine({ dir, env = {}, log = console.log, progress = () =
       r.unfollow?.();
       if (live.get(thread) === r) live.delete(thread);
       for (const [id, t] of texts) if (!t.over) grow(id, t.sent, false);
-      const out = { ok: !failure && !stopped, stopped, text: last, failure, files, tokens, steps: items.size, ms: Date.now() - at, thread, ...more };
+      const sum = (k) => files.reduce((n, f) => n + (f[k] ?? 0), 0);
+      const out = { ok: !failure && !stopped, stopped, text: last, failure, files, changed: files.length ? { files: changed?.count ?? files.length, add: changed?.additions ?? sum("additions"), del: changed?.deletions ?? sum("deletions") } : null,
+        turn: turns.size ? { thread, from: Math.min(...turns) - 1, to: Math.max(...turns) } : null, tokens, steps: items.size, ms: Date.now() - at, thread, ...more };
       line({ type: "result", subtype: out.ok ? "success" : "error_during_execution", is_error: !out.ok, result: out.text || out.failure?.message || "", duration_ms: out.ms, num_turns: out.steps, session_id: thread });
       resolve(out);
+    }
+    function mark(run) {
+      runs.set(run.id, run.status);
+      if (Number.isInteger(run.ordinal)) turns.add(run.ordinal);
     }
     function checkOver() {
       clearTimeout(settle);
@@ -530,7 +541,7 @@ export function createEngine({ dir, env = {}, log = console.log, progress = () =
         if (v.sequence) r.sequence = v.sequence;
         if (v.kind === "snapshot") {
           r.sequence = v.snapshotSequence;
-          for (const x of v.projection?.runs ?? []) if (runs.has(x.id) || x.userMessageId === messageId) (began = true), runs.set(x.id, x.status);
+          for (const x of v.projection?.runs ?? []) if (runs.has(x.id) || x.userMessageId === messageId) (began = true), mark(x);
           if (began) for (const it of v.projection.turnItems ?? []) if (runs.has(it.runId)) item(it);
           return checkOver();
         }
@@ -544,7 +555,7 @@ export function createEngine({ dir, env = {}, log = console.log, progress = () =
         if (v.kind !== "event") return;
         const { type, payload: p } = v.event;
         if (type === "run.created" || type === "run.updated") {
-          if (p.userMessageId === messageId || began) (began = true), runs.set(p.id, p.status), checkOver();
+          if (p.userMessageId === messageId || began) (began = true), mark(p), checkOver();
         } else if (type === "turn-item.updated" && (runs.has(p.runId) || began)) item(p);
         else if (type === "provider-turn.updated" && p.tokenUsage) tokens = { used: p.tokenUsage.usedTokens, max: p.tokenUsage.maxTokens ?? null };
       },
@@ -584,7 +595,7 @@ export function createEngine({ dir, env = {}, log = console.log, progress = () =
   }
 
   return {
-    ready, call, configure, agents, run, close, install: () => install(dir, progress),
+    ready, call, configure, agents, run, project, instanceReady, close, install: () => install(dir, progress),
     forget: (thread) => command("thread.delete", thread),
     get pid() {
       return child?.pid ?? null;

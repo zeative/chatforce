@@ -38,7 +38,7 @@ function providers() {
 const send = (t, type, payload) => t.listeners.forEach((f) => f({ kind: "event", sequence: ++seq, event: { type, payload } }));
 function setRun(t, run, status) {
   run.status = status;
-  send(t, "run.updated", { id: run.id, userMessageId: run.message, status });
+  send(t, "run.updated", { id: run.id, ordinal: run.ordinal, userMessageId: run.message, status });
 }
 async function work(t, run, c) {
   const say = file("answer", "Hello!");
@@ -54,6 +54,7 @@ async function work(t, run, c) {
   const tool = { id, runId: run.id, type: "command_execution", input: "echo hi" };
   send(t, "turn-item.updated", { ...tool, status: "running" });
   send(t, "turn-item.updated", { ...tool, status: "completed", exitCode: 0, output: say });
+  send(t, "turn-item.updated", { id: `${run.id}-c`, runId: run.id, type: "checkpoint", status: "completed", files: [{ path: "a.txt", kind: "modified", additions: 3, deletions: 1 }], filesTotal: { count: 5, additions: 40, deletions: 2 } });
   const text = { id: `${run.id}-text`, runId: run.id, type: "assistant_message", messageId: `${run.id}-m` };
   let sent = "";
   for (const w of say.split(/(?<= )/)) {
@@ -92,9 +93,9 @@ const RPC = {
       else {
         const i = settings.providerInstances[c.modelSelection.instanceId];
         note({ instance: c.modelSelection.instanceId, driver: i.driver, model: c.modelSelection.model, thread: t.id, fresh: !!c.freshContext, mode: t.mode, cwd: projects.get(t.projectId), input: c.text, env: vars(i.environment), config: i.config, tools: Object.keys(settings.mcpServers).filter((n) => t.off[n] !== false) });
-        const run = { id: `run-${++seq}`, message: c.messageId, status: "starting" };
+        const run = { id: `run-${++seq}`, ordinal: t.runs.size + 1, message: c.messageId, status: "starting" };
         t.runs.set(run.id, run);
-        send(t, "run.created", { id: run.id, userMessageId: run.message, status: "starting" });
+        send(t, "run.created", { id: run.id, ordinal: run.ordinal, userMessageId: run.message, status: "starting" });
         setTimeout(work, 0, t, run, c);
       }
     }
@@ -106,7 +107,7 @@ const STREAMS = {
   "orchestration.subscribeThread": ({ threadId }, each) => {
     const t = threads.get(threadId);
     t.listeners.add(each);
-    each({ kind: "snapshot", snapshotSequence: seq, projection: { runs: [...t.runs.values()].map((r) => ({ id: r.id, userMessageId: r.message, status: r.status })), turnItems: [] } });
+    each({ kind: "snapshot", snapshotSequence: seq, projection: { runs: [...t.runs.values()].map((r) => ({ id: r.id, ordinal: r.ordinal, userMessageId: r.message, status: r.status })), turnItems: [] } });
     return () => t.listeners.delete(each);
   },
 };

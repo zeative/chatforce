@@ -37,6 +37,7 @@ import { HOME, ROOT as FOLDER, OUTBOX, TOOLS, WORKSPACE, AGENTS as ROOT, PROJECT
 import { NO_PROVIDER, writeAtomic } from "./manage.mjs";
 import { BUN, PATH, alive, browser, freeMb, leftBehind, load1, which } from "./os.mjs";
 import { createEngine } from "./engine.mjs";
+import { BOARD as BOARD_FILE, createDesk, gitEnv } from "./code.mjs";
 
 const QUEUE = join(ROOT, "_queue");
 const STATE = join(ROOT, "_state.json");
@@ -357,7 +358,7 @@ function putBack(run, error) {
 const engine = createEngine({
   dir: ENGINE,
   // Where an agent that is kept to its project's folder may write besides that: the boards and the messages.
-  env: { PATH, CHATFORCE_WRITABLE: [ROOT, PROJECTS, tmpdir()].join(delimiter) },
+  env: { PATH, CHATFORCE_WRITABLE: [ROOT, PROJECTS, tmpdir()].join(delimiter), ...(process.argv[2] === "daemon" ? gitEnv() : {}) },
   log: (m) => console.log(`[${new Date().toISOString()}] ${m}`),
   progress: (p) => sayEngine({ state: p < 1 ? "getting" : "starting", progress: Math.round(p * 100) }),
 });
@@ -386,8 +387,26 @@ let access = { tools: {}, off: () => [], skipped: [] };
 const watched = () => Object.fromEntries(Object.entries(CODERS).map(([driver, c]) => [driver, { driver, name: c.name }]));
 const configure = () => {
   access = manager().engineTools();
-  return engine.configure({ instances: { ...watched(), ...Object.fromEntries(instances) }, tools: access.tools });
+  const github = existsSync(GITHUB) ? (manager().secrets().GITHUB_PERSONAL_ACCESS_TOKEN ?? null) : null;
+  return engine.configure({ instances: { ...watched(), ...Object.fromEntries(instances) }, tools: access.tools, writer, github });
 };
+// What writes a commit message or a pull request when the owner leaves it empty: the model for light work.
+let writer = null;
+async function readyWriter() {
+  const mgr = manager();
+  const route = mgr.route(config().models.light);
+  if (!route.ok) return;
+  instances.set("writer", { driver: route.driver, name: "Chatforce", env: {}, secrets: mgr.envFor(route, {}), config: route.driver === "claudeAgent" && route.provider ? { customModels: [route.model] } : {} });
+  writer = { instance: "writer", model: route.model };
+  await configure();
+  await engine.instanceReady("writer");
+}
+// The owner's own look at a project's files and history (code.mjs).
+const desk = createDesk({
+  engine, writer: readyWriter, redact: (s) => manager().redact(String(s)),
+  busy: (slug) => [...running.values()].some((r) => r.project === slug),
+  ready: () => (engineNow.state === "ready" ? null : engineNow.state === "failed" ? "The agents' engine can't start." : "Just a moment, it is starting."),
+});
 // Codex keeps itself to the project with a sandbox of the system. Some Linux systems don't let it; then it either works
 // without one or not at all, and that is for the owner to say (see modeFor).
 let sandbox = null;
@@ -569,10 +588,17 @@ async function runAgent(run, retry = false) {
     res = { ok: false, text: "", files: [], steps: 0, thread, failure: { class: "engine", message: e.message } };
   }
   clearTimeout(timer);
+  // The board is not the agent's work, though it writes there with every task.
+  const board = project && res.files.find((f) => f.path === BOARD_FILE);
+  if (board) {
+    res.files = res.files.filter((f) => f !== board);
+    const c = { files: res.changed.files - 1, add: res.changed.add - (board.additions ?? 0), del: res.changed.del - (board.deletions ?? 0) };
+    res.changed = c.files > 0 ? c : null;
+  }
   running.delete(rk);
   saveRunning();
   saveAsks();
-  write([...mask.end(), JSON.stringify({ type: "cf_end", code: res.ok ? 0 : 1, at: new Date().toISOString(), ...(res.files.length ? { files: res.files.slice(0, 200) } : {}) })]);
+  write([...mask.end(), JSON.stringify({ type: "cf_end", code: res.ok ? 0 : 1, at: new Date().toISOString(), ...(res.files.length ? { files: res.files.slice(0, 200), changed: res.changed, turn: res.turn } : {}) })]);
   if (leaving) return; // the daemon is stopping, and has put the work back already
   if (!entry.spoke) answerFor(run, res, mgr);
   finishRun(run, retry, { res, route, m, sk, since, mgr, cfg });
@@ -903,6 +929,7 @@ async function daemon() {
     if (p.tasks.some((t) => t.status === "doing")) boardLib.updateProject(p.slug, (pp) => pp.tasks.forEach((t) => t.status === "doing" && (t.status = "todo")));
   saveRunning();
   writeJson(ASKS, []);
+  desk.open();
   startEngine();
   console.log(`[${new Date().toISOString()}] agent daemon running (max ${config().limits.maxParallel} in parallel)`);
   for (;;) {

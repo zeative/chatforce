@@ -368,6 +368,24 @@ describe("agents", () => {
     expect(Object.keys(s.mcpServers)).toEqual(["mine", "theirs"]);
     expect(s.providerInstances["designer--second"].environment.find((v) => v.name === "ANTHROPIC_API_KEY").sensitive).toBe(true);
   });
+  test("what a run changed is in its log, and Git gets the team's GitHub account", async () => {
+    h.put("signed-in", "1");
+    const m = manager(h);
+    await m.ops["secret.set"]({ name: "GITHUB_PERSONAL_ACCESS_TOKEN", value: "ghp-the-teams-account" });
+    h.put("agents/_github.json", { account: "kite-labs" });
+    order("designer", "Draw a logo", { project: "site" });
+    start("agent.mjs", ["daemon"]);
+    const end = await until("the end of the log", () => {
+      const last = lines(`agents/designer/live/${readdirSync(join(h.home, "agents/designer/live"))[0]}`).at(-1);
+      return last.type === "cf_end" && last;
+    }, 20_000);
+    expect(end).toMatchObject({ code: 0, files: [{ path: "a.txt" }], changed: { files: 5, add: 40, del: 2 }, turn: { thread: calls()[0].thread, from: 0, to: 1 } });
+    expect(h.json("engine-settings.json").sourceControlHosts.github.tokens).toEqual({ "github.com": "ghp-the-teams-account" });
+    // As Git asks for it, in the engine and in a member's commands.
+    const key = (host) => Bun.spawnSync([process.execPath, join(TOOLS, "github-key.mjs"), h.home, "0", "get"], { env: { PATH: process.env.PATH, HOME: h.home }, stdin: Buffer.from(`protocol=https\nhost=${host}\n\n`) }).stdout.toString();
+    expect(key("github.com")).toBe("username=x-access-token\npassword=ghp-the-teams-account\n");
+    expect(key("github.com.evil.example")).toBe("");
+  });
   test("nothing a run prints puts a key in its log, its result or the chat", async () => {
     h.put("signed-in", "1");
     const m = manager(h);

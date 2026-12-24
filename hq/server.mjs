@@ -20,6 +20,7 @@ import { createHmac, randomUUID } from "node:crypto";
 import { isIP } from "node:net";
 import { settingsModule, authModule } from "./settings.mjs";
 import { pieces, pieceOf } from "./pieces.mjs";
+import { codeDesk } from "./code.mjs";
 import { fromSupervisor, localAuth } from "./local.mjs";
 import { readBytes, readTail, readJson, replaceFile, parseJson, parseLines, plainText, cut, cutStart, clean, isObj, obj, objects, str, num, when } from "./files.mjs";
 
@@ -564,7 +565,7 @@ function runEnd(path) {
   const res = last("result");
   // A log without a last line stops when the file did.
   const end = last("end")?.at ?? (start && res?.ms ? when(start + res.ms) : null) ?? when(Number(st.split(":")[0]));
-  const v = c ? { end, ms: res?.ms ?? (start ? Math.max(0, Date.parse(end) - start) : null), ok: res ? res.ok : null, did: Object.fromEntries([...c.did].slice(0, 40)) } : {};
+  const v = c ? { end, ms: res?.ms ?? (start ? Math.max(0, Date.parse(end) - start) : null), ok: res ? res.ok : null, did: Object.fromEntries([...c.did].slice(0, 40)), ...(last("end")?.changed ? { changed: last("end").changed } : {}) } : {};
   endCache.set(path, { st, v });
   if (endCache.size > 1000) endCache.delete(endCache.keys().next().value);
   return v;
@@ -646,7 +647,7 @@ function runEvent(c, ev) {
       c.tools.delete(b.tool_use_id);
     }
   } else if (ev.type === "result") c.items.push({ t: "result", ok: ev.subtype === "success", ms: num(ev.duration_ms), turns: num(ev.num_turns), cost: num(ev.total_cost_usd) });
-  else if (ev.type === "cf_end" || ev.type === "zl_end") c.items.push({ t: "end", code: num(ev.code) ?? (str(ev.code, 40) || null), at: when(ev.at) });
+  else if (ev.type === "cf_end" || ev.type === "zl_end") c.items.push({ t: "end", code: num(ev.code) ?? (str(ev.code, 40) || null), at: when(ev.at), ...(num(ev.changed?.files) ? { changed: { files: num(ev.changed.files, 0), add: num(ev.changed.add, 0), del: num(ev.changed.del, 0) } } : {}) });
 }
 
 // Owner ⇄ agent chat, written by the chat bridge: whole messages; replies streamed as { stream, delta } chunks closed by
@@ -1072,6 +1073,7 @@ async function api(req, url, server) {
     if (r) return r;
   }
 
+  if (path.startsWith("/api/code/")) return (await code(req, url)) ?? json({ error: "Not found" }, 404);
   if (path === "/api/state" && req.method === "GET") {
     const chats = members()
       .filter((x) => x.agent)
@@ -1254,6 +1256,7 @@ async function api(req, url, server) {
   return json({ error: MSG.notFound }, 404);
 }
 
+const code = codeDesk({ DATA, OUTBOX, json, smallJson, sameOrigin, projects });
 settings = settingsModule({ DATA, OUTBOX, STATE, json, members, team: rawTeam, projects, meta: metaFull, auth, bridgeStatus, spoken, limiter, LOCAL });
 
 // Settings is a long answer (every catalog is in it) that is asked for again and again, so long answers travel compressed.

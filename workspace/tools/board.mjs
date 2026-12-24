@@ -28,6 +28,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { TOOLS, PROJECTS, config, team, parseArgs, die, usage, readJson, discord as discordOn } from "./lib.mjs";
 import { BUN, replaceFile } from "./os.mjs";
+import { hideBoard } from "./code.mjs";
 
 export { PROJECTS };
 const DISCORD = join(TOOLS, "discord.mjs");
@@ -191,6 +192,7 @@ Task board: \`bun ${join(TOOLS, "board.mjs")} show ${slug}\`
 
   const git = (...a) => spawnSync("git", ["-C", dir, ...a], { encoding: "utf8" });
   git("init", "-q", "-b", "main");
+  hideBoard(dir); // it changes with every task, which is no part of the project's history
   git("add", "-A");
   git("-c", "user.name=Manager", "-c", "user.email=manager@chatforce.local", "commit", "-q", "-m", `Start project ${name}`);
 
