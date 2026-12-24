@@ -48,6 +48,8 @@ export function Chat({ thread, list, placeholder, onSend, lead, mentions = true,
   const count = useRef(list.length);
   const atEnd = useRef(true);
   const { setReply } = useActions();
+  // The list of names above the box is open; what is asked makes room for it.
+  const [naming, setNaming] = useState(false);
   const loading = useSel((s) => s.mode === 'live' && !s.messages[thread]);
   const re = useSel((s) => s.replyTo[thread]);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
@@ -125,7 +127,8 @@ export function Chat({ thread, list, placeholder, onSend, lead, mentions = true,
           maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 120 }}
           contentContainerStyle={{ paddingTop: 14 }}
         />
-        <View>
+        {/* With the keys up there may be little room: what is asked gives way, the box never does. */}
+        <View style={{ flexShrink: 1 }}>
           {away ? (
             <Animated.View entering={FadeIn.duration(160)} exiting={FadeOut.duration(120)} style={st.jump} pointerEvents="box-none">
               <Press onPress={() => (tap(), setUnseen(0), toEnd())} accessibilityRole="button" style={st.latest} down={0.8}>
@@ -139,7 +142,7 @@ export function Chat({ thread, list, placeholder, onSend, lead, mentions = true,
               <T size={13} lh={18} color={C.amber}>{note}</T>
             </View>
           ) : null}
-          {asks?.length ? <AskCard key={asks[0].id} ask={asks[0]} of={asks.length} /> : null}
+          {asks?.length ? <AskCard key={asks[0].id} ask={asks[0]} of={asks.length} aside={naming} /> : null}
           {readOnly ? (
             <ReadOnly text={readOnly} />
           ) : (
@@ -150,6 +153,7 @@ export function Chat({ thread, list, placeholder, onSend, lead, mentions = true,
               lead={lead}
               placeholder={placeholder}
               mentions={mentions}
+              onNaming={setNaming}
               onSend={(text, photos, to, clear) => {
                 const send = () => {
                   clear();
@@ -206,14 +210,17 @@ function ReadOnly({ text }: { text: string }) {
   );
 }
 
-type ComposerProps = { thread: string; placeholder: string; mentions: boolean; lead?: PersonId | null; reply?: Msg; onCancelReply: () => void; onSend: (text: string, photos: string[], to: PersonId | undefined, clear: () => void) => void };
+type ComposerProps = { thread: string; placeholder: string; mentions: boolean; lead?: PersonId | null; reply?: Msg; onCancelReply: () => void; onNaming: (open: boolean) => void; onSend: (text: string, photos: string[], to: PersonId | undefined, clear: () => void) => void };
 
 // One card: the text, and under it what goes with it. What is typed is kept until it's sent, wherever you go.
-function Composer({ thread, placeholder, mentions, lead, reply, onCancelReply, onSend }: ComposerProps) {
+function Composer({ thread, placeholder, mentions, lead, reply, onCancelReply, onNaming, onSend }: ComposerProps) {
   const input = useRef<TextInputInstance>(null);
   const replying = reply?.id;
+  // Android's sheet with a message's actions takes the focus along when it goes, so the box asks for it after that.
   useEffect(() => {
-    if (replying) input.current?.focus();
+    if (!replying) return;
+    const tries = (android ? [350, 900] : [0]).map((after) => setTimeout(() => input.current?.isFocused() || input.current?.focus(), after));
+    return () => tries.forEach(clearTimeout);
   }, [replying]);
   const insets = useSafeAreaInsets();
   const { progress } = useReanimatedKeyboardAnimation();
@@ -231,6 +238,8 @@ function Composer({ thread, placeholder, mentions, lead, reply, onCancelReply, o
   const to = lead === undefined ? undefined : reply && !people[reply.author]?.owner ? reply.author : (picked ?? lead ?? undefined);
   const q = mentions ? /(?:^|\s)@(\w*)$/.exec(text)?.[1] : undefined;
   const matches = picking ? team : q === undefined ? [] : agents.filter((id) => people[id] && (people[id].name.toLowerCase().startsWith(q.toLowerCase()) || people[id].handle.startsWith(q.toLowerCase())));
+  const naming = matches.length > 0;
+  useEffect(() => onNaming(naming), [naming, onNaming]);
 
   const pick = async () => {
     tap();
@@ -248,8 +257,8 @@ function Composer({ thread, placeholder, mentions, lead, reply, onCancelReply, o
   const ready = text.trim().length > 0 || photos.length > 0;
 
   return (
-    <Animated.View style={[st.bar, pad]}>
-      {matches.length ? (
+    <Animated.View style={[st.bar, naming && { flexShrink: 1 }, pad]}>
+      {naming ? (
         <View style={st.pop}>
           <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 5 * 44 }}>
             {matches.map((id) => (
@@ -346,7 +355,7 @@ const st = StyleSheet.create({
   note: { marginHorizontal: 8, marginTop: 8, paddingHorizontal: 14, paddingVertical: 9, borderRadius: 12, backgroundColor: C.amberWash },
   readOnly: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20, paddingTop: 12, borderTopWidth: 1, borderTopColor: C.line },
   reply: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 34, paddingHorizontal: 14 },
-  pop: { marginBottom: 6, borderRadius: 12, borderCurve: 'continuous', borderWidth: 1, borderColor: C.line, backgroundColor: C.pop, paddingVertical: 4, overflow: 'hidden' },
+  pop: { flexShrink: 1, marginBottom: 6, borderRadius: 12, borderCurve: 'continuous', borderWidth: 1, borderColor: C.line, backgroundColor: C.pop, paddingVertical: 4, overflow: 'hidden' },
   popRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingHorizontal: 12 },
   tray: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 4 },
   thumb: { width: 64, height: 64, borderRadius: 8, backgroundColor: C.raised },

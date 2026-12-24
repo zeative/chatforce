@@ -3,12 +3,13 @@
 //   CF_HOME=<home> CF_OUTBOX=<outbox> bun desk.mjs [slug of a project an agent works in]
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, readdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { createDesk } from "../../workspace/tools/code.mjs";
 
 const busy = process.argv[2];
+let index = null; // another index than the repository's own, to look without changing it
 function git(cwd, ...args) {
-  const r = spawnSync("git", ["-c", "core.quotepath=off", ...args], { cwd, encoding: "utf8", windowsHide: true, maxBuffer: 64e6 });
+  const r = spawnSync("git", ["-c", "core.quotepath=off", ...args], { cwd, env: { ...process.env, ...(index ? { GIT_INDEX_FILE: index } : {}) }, encoding: "utf8", windowsHide: true, maxBuffer: 64e6 });
   if (r.status !== 0 && !args.includes("--no-index")) throw new Error(r.stderr || r.stdout || "git failed");
   return r.stdout;
 }
@@ -33,18 +34,28 @@ const local = (cwd) => git(cwd, "for-each-ref", "--format=%(refname:short)", "re
 const branch = (cwd) => spawnSync("git", ["symbolic-ref", "--short", "-q", "HEAD"], { cwd, encoding: "utf8" }).stdout.trim() || null;
 const CALL = {
   "vcs.refreshStatus": ({ cwd }) => ({ isRepo: true, refName: branch(cwd), isDefaultRef: branch(cwd) === "main", headSha: has(cwd, "HEAD") ? git(cwd, "rev-parse", "HEAD").trim() : undefined, pr: null }),
-  "review.getDiffPreview": ({ cwd, sourceKind, commitSha, ignoreWhitespace }) => {
+  // Like the engine: a patch is cut after so many characters, a single file is asked for by its name, and with too many
+  // new files (here: a file called "too many") there is no list at all.
+  "review.getDiffPreview": (q) => {
+    const { sources: [s] } = CALL.compared(q);
+    if (q.file) return { sources: [{ ...s, files: undefined, diff: s.diff.split(/^(?=diff --git )/m).filter((p) => p.includes(` b/${q.file.path}\n`)).join("") }] };
+    const most = Number(process.env.PATCH_MAX) || 120_000;
+    return { sources: [{ ...s, ...(existsSync(join(q.cwd, "too many")) ? { files: undefined, truncated: true } : {}), ...(s.diff.length > most ? { diff: `${s.diff.slice(0, most)}\n\n[truncated]`, truncated: true } : {}) }] };
+  },
+  compared: ({ cwd, sourceKind, commitSha, ignoreWhitespace }) => {
     if (commitSha) return { sources: [{ kind: "commit", title: "Commit", commitSubject: git(cwd, "log", "-1", "--format=%s", commitSha).trim(), baseRef: null, headRef: commitSha, ...compare(cwd, has(cwd, `${commitSha}^`) ? `${commitSha}^` : EMPTY, [commitSha], ignoreWhitespace) }] };
     const base = sourceKind === "branch-range" ? "main" : "HEAD";
     // New files are compared as well, on a list of their own: the repository's stays as it is.
     const own = join(git(cwd, "rev-parse", "--absolute-git-dir").trim(), "index");
     if (existsSync(own)) copyFileSync(own, `${own}.look`);
-    process.env.GIT_INDEX_FILE = `${own}.look`;
+    index = `${own}.look`;
     try {
-      git(cwd, "add", "--intent-to-add", "--all");
+      // The engine leaves out a repository without a commit further down, and shows one with a commit.
+      const bare = readdirSync(cwd, { recursive: true }).map(String).filter((p) => p.endsWith(`${sep}.git`)).map((p) => dirname(p).replaceAll("\\", "/")).filter((p) => !has(join(cwd, p), "HEAD"));
+      git(cwd, "add", "--intent-to-add", "--all", "--", ".", ...bare.map((p) => `:(exclude)${p}`));
       return look();
     } finally {
-      delete process.env.GIT_INDEX_FILE;
+      index = null;
       rmSync(`${own}.look`, { force: true });
     }
     function look() {

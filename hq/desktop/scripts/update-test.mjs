@@ -68,7 +68,9 @@ if (mode === "release") {
     await within(20, () => !supervisors().length);
   }
   await step(`it became ${now}`, 5, () => version(known) === now);
-  if (!apps().length) start(APP);
+  // On Windows the installer puts the program itself in place first, then the rest, and starts it when it is done.
+  if (os === "win32") await step("the installer starts it", 90, () => apps().length >= 1);
+  else if (!apps().length) start(APP);
 } else {
   const [older, newer, v, programs] = rest;
   now = v;

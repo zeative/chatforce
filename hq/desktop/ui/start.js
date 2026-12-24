@@ -2,7 +2,7 @@
 // (`boot` in src-tauri/src/lib.rs).
 const $ = (id) => document.getElementById(id);
 const call = (name, args) => window.__TAURI_INTERNALS__.invoke(name, args);
-let line = 0, retry = 0;
+let line = 0, retry = 0, again = 0;
 
 function show(id) {
   for (const x of ["opening", "away"]) $(x).hidden = x !== id;
@@ -24,12 +24,14 @@ async function boot() {
   $("why").textContent = local ? why : "";
   $("retry").disabled = false;
   show("away");
-  // A computer elsewhere may be back any moment. This one says what is wrong, and that doesn't go away by waiting.
-  if (!local) retry = setTimeout(boot, 5000);
+  // A computer elsewhere may be back any moment. This one is tried a few times more: on Windows it can be opened while
+  // an update is still putting its files in place.
+  if (!local || again++ < 6) retry = setTimeout(boot, 5000);
 }
 
 $("list").addEventListener("click", () => call("environments_page"));
 $("retry").addEventListener("click", () => {
+  again = 0;
   $("retry").disabled = true;
   $("state").hidden = true;
   show("opening");

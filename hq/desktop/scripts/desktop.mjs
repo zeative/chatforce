@@ -6,7 +6,8 @@ import { join } from "node:path";
 const os = process.platform;
 
 export const run = (cmd, ...args) => {
-  const r = Bun.spawnSync([cmd, ...args], { stdout: "pipe", stderr: "pipe" });
+  // The environment as it is now: left out, Bun passes on the one this program was started with.
+  const r = Bun.spawnSync([cmd, ...args], { env: process.env, stdout: "pipe", stderr: "pipe" });
   const out = `${r.stdout}${r.stderr}`.trim();
   if (r.exitCode) console.log(`${cmd} → ${r.exitCode} ${out}`);
   return out;

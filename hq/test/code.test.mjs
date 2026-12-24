@@ -2,7 +2,7 @@
 // the agents' side (workspace/tools/code.mjs) and real repositories. Only the engine is a stand-in (desk.mjs).
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { make } from "./demo-home/make.mjs";
@@ -73,6 +73,17 @@ afterAll(async () => {
 });
 
 describe("files", () => {
+  test("agents of an older Chatforce, that don't have this", async () => {
+    const there = join(home, "agents/_code"), away = join(home, "agents/_code-away");
+    renameSync(there, away);
+    try {
+      expect((await ask(`${P}/git`)).status).toBe(404);
+      expect((await act("push")).status).toBe(404);
+      expect(readdirSync(join(dir, "outbox/code"))).toEqual([]);
+    } finally {
+      renameSync(away, there);
+    }
+  });
   test("a folder, names and text", async () => {
     put(".env", "KEY=1\n");
     const top = await get("files?path=");
@@ -149,6 +160,7 @@ describe("changes", () => {
     expect(await get(`diff?of=run:frontend/${file}`)).toMatchObject({ files: [{ path: "café.txt", from: null, kind: "new", add: 2, del: 0 }], cut: false });
     expect((await ask(`${P}/diff?of=run:frontend/${file.replace("2026-01-02", "2026-01-03")}`)).status).toBe(404);
     expect((await ask(`${P}/diff?of=${encodeURIComponent("run:../../x/y.jsonl")}`)).status).toBe(404);
+    expect(await get(`diff?of=run:frontend/${file}&path=${encodeURIComponent("café.txt")}`)).toMatchObject({ path: "café.txt", cut: false, patch: expect.stringContaining("+one") });
     const run = async () => (await ask("/api/runs")).j;
     let seen;
     for (let i = 0; i < 20 && !seen; i++) seen = JSON.stringify(await run()).includes('"changed":{"files":1,"add":2,"del":0}');
@@ -195,6 +207,41 @@ describe("the repository", () => {
     expect((await get("branches")).branches.map((b) => [b.name, b.current])).toEqual([["feature/x", true], ["main", false]]);
     expect(await act("switch", { name: "main" })).toMatchObject({ branch: "main" });
     expect(await act("pull")).toMatchObject({ ok: true, pulled: false });
+  });
+  test("others in its folder are left alone, and don't stop it", async () => {
+    // One with a commit and one without: Git would add a bare reference to the first and refuse because of the second.
+    for (const d of ["apps/one", "two"]) mkdirSync(join(root, d), { recursive: true }), git(join(root, d), "init", "-q", "-b", "main"), put(`${d}/index.html`, "hi\n");
+    git(join(root, "apps/one"), "add", "."), git(join(root, "apps/one"), "commit", "-qm", "One");
+    // A newer project, whose board Git was told to ignore from the start.
+    git(root, "rm", "-q", "--cached", "project.json"), git(root, "commit", "-qm", "No board");
+    put("a.txt", "again\n"), put("more.txt", "more\n");
+    const changed = async () => (await get("git")).files.map((f) => f.path);
+    expect(await changed()).toEqual(["a.txt", "more.txt"]);
+    expect((await get("diff?of=changes")).patch).not.toContain("Subproject");
+    const all = await act("discard", { files: null });
+    expect([all.status, await changed(), git(root, "stash", "list").split("\n").length]).toEqual([200, [], 2]);
+    expect(await act("undo", { id: all.undo })).toMatchObject({ ok: true });
+    expect(await act("commit", { message: "Without them", files: null })).toMatchObject({ ok: true, commit: { subject: "Without them" } });
+    expect(git(root, "show", "--name-only", "--format=", "HEAD").trim().split("\n")).toEqual(["a.txt", "more.txt"]);
+    expect([await changed(), readFileSync(join(root, "project.json"), "utf8") === board, existsSync(join(root, "two/index.html")), git(join(root, "apps/one"), "status", "--short")]).toEqual([[], true, true, ""]);
+    for (const d of ["apps", "two"]) rmSync(join(root, d), { recursive: true });
+  });
+  test("more than one patch or one list has room for", async () => {
+    // The engine cuts a long patch in the middle of a file, and says nothing about files when there are too many new ones.
+    const long = (c) => `${`${c}\n`.repeat(45_000)}`;
+    git(root, "mv", "made.txt", "z moved.txt"), put("a.txt", "3\n"), put("b.txt", long("b")), put("c.txt", long("c")), put("too many", "\n");
+    expect((await get("git")).files.map((f) => [f.path, f.from, f.kind, f.add, f.del])).toEqual([["a.txt", null, "change", 1, 1], ["z moved.txt", "made.txt", "rename-pure", 0, 0], ["b.txt", null, "new", 0, 0], ["c.txt", null, "new", 0, 0], ["too many", null, "new", 0, 0]]);
+    rmSync(join(root, "too many"));
+    const g = await get("git");
+    expect([g.count, g.files.length, g.add]).toEqual([4, 4, 90_001]);
+    const d = await get("diff?of=changes");
+    expect([d.cut, d.count, d.add, d.files.map((f) => f.path)]).toEqual([true, 4, 90_001, ["a.txt", "b.txt", "c.txt", "z moved.txt"]]);
+    expect(d.patch.match(/^diff --git .*$/gm)).toEqual(["diff --git a/a.txt b/a.txt"]); // no half of a file
+    const one = await get("diff?of=changes&path=b.txt");
+    expect([one.path, one.cut, one.patch.match(/^\+b$/gm).length]).toEqual(["b.txt", false, 45_000]);
+    expect(await get("diff?of=changes&path=nope.txt")).toMatchObject({ patch: "", cut: false });
+    for (const path of ["../field-app/x", ".git/config"]) expect((await ask(`${P}/diff?of=changes&path=${encodeURIComponent(path)}`)).status).toBe(400);
+    await act("discard", { files: null });
   });
   test("a second one further down, and a project without any", async () => {
     mkdirSync(join(root, "site"));

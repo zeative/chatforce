@@ -2,7 +2,7 @@
 // Chatforce client. No framework: versioned polling against /api, re-rendering only when data changes.
 // A sidebar (projects, direct messages), the open conversation, and a panel beside it. This file has the shell, the
 // conversations and what every part uses; runs.js draws the agents' work, home.js the page a new order starts on,
-// panel.js the panel on the right. They share one global scope, in the order index.html loads them.
+// panel.js the panel on the right, code.js a project's files and changes in it. They share one global scope, in the order index.html loads them.
 
 const $ = (s, r = document) => r.querySelector(s);
 function el(tag, props, ...kids) {
@@ -25,6 +25,8 @@ const ICONS = {
   hash: '<path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18"/>', // the server's lists of projects
   compose: '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.4 2.6a2 2 0 0 1 2.9 2.9l-9 9a2 2 0 0 1-.9.5l-2.9.8.8-2.9a2 2 0 0 1 .5-.9z"/>',
   panel: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/>',
+  expand: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
+  shrink: '<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>',
   terminal: '<path d="m4 17 6-6-6-6M12 19h8"/>',
   volume: '<path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6a1.4 1.4 0 0 1-1 .4H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"/><path d="M16 9a5 5 0 0 1 0 6M19.4 18.4a9 9 0 0 0 0-12.8"/>',
   users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
@@ -367,7 +369,7 @@ async function api(path, opts) {
     throw new Error("401");
   }
   const j = await r.json().catch(r.ok ? lost : () => ({}));
-  if (!r.ok) throw Object.assign(new Error(j.error || tr(L.serverReplied, { status: r.status })), { status: r.status });
+  if (!r.ok) throw Object.assign(new Error(j.error || tr(L.serverReplied, { status: r.status })), { status: r.status, data: j });
   return j;
 }
 function loginError(msg) {
@@ -489,7 +491,7 @@ function showSetup() {
 }
 
 // ---------- routing ----------
-// #/ (a new order) · #/p/<slug>, #/p/<slug>/<panel tab>, #/p/<slug>/run/<agent>/<file> · #/commands · #/dm/<key> ·
+// #/ (a new order) · #/p/<slug>, #/p/<slug>/<panel tab>[/<what in it>], #/p/<slug>/run/<agent>/<file> · #/commands · #/dm/<key> ·
 // #/team, #/team/list, #/team/activity, #/team/work · #/home/run/<agent>/<file> for work outside the projects.
 // A message's link is its conversation's plus its id: #/p/slug/chat/<id>, #/team/activity/<id>, #/dm/key/<id>.
 function parseRoute() {
@@ -497,7 +499,7 @@ function parseRoute() {
   if (p[0] === "p" && p[1]) {
     const at = { server: p[1], view: "chat" };
     if (p[2] === "run" && p[4]) return { ...at, tab: "work", run: { agent: p[3], file: p[4] } };
-    if (p[2] && p[2] !== "chat") return { ...at, tab: p[2] === "logs" ? "work" : p[2] };
+    if (p[2] && p[2] !== "chat") return { ...at, tab: p[2] === "logs" ? "work" : p[2], ...(p[3] ? { rest: p.slice(3) } : {}) };
     return { ...at, m: p[3] };
   }
   if (p[0] === "settings") return S.route || { server: "hq", view: "home" }; // settings.js draws it over the current view
@@ -513,11 +515,11 @@ function parseRoute() {
   return { server: "hq", view: "home" };
 }
 const HOME_HREF = "#/";
-function href(server, view, a, b) {
+function href(server, view, a, b, c) {
   const at = (...xs) => `#/${xs.filter(Boolean).map(encodeURIComponent).join("/")}`;
   if (server === "dm") return view === "dm" && a ? at("dm", a) : at("team");
   if (server === "hq") return { home: HOME_HREF, commands: CMD_HREF, activity: at("team", "activity"), logs: at("team", "work") }[view] ?? at("home", view, a, b);
-  return view === "chat" ? at("p", server) : at("p", server, view, a, b);
+  return view === "chat" ? at("p", server) : at("p", server, view, a, b, c);
 }
 // A run of a project opens in the panel beside its chat; anything else has a page of its own.
 const runHref = (x) => href(project(x.project) ? x.project : "hq", "run", x.agent, x.file);
@@ -543,6 +545,7 @@ window.addEventListener("hashchange", () => {
   panelRoute();
   if (viewKey() === was) return renderAll(), jumpPending(), loadPanel();
   remember(location.hash);
+  PANEL.full = false;
   S.chV = null;
   S.ch = null;
   S.hot = false;
@@ -1238,6 +1241,8 @@ function outgoing(p, files) {
 const released = (files) => setTimeout(() => files.forEach((x) => x.url && URL.revokeObjectURL(x.url)), 120_000);
 // A message that didn't go: its words, its reply and its files go back to its composer. A cancelled upload just says so.
 function unsent(ck, err, typed, reply, files) {
+  const code = readSpots(typed);
+  if (code) (typed = code.note), (S.spots[ck] = code.spots);
   if (COMP.key !== ck) COMP.drafts.get(ck) || COMP.drafts.set(ck, typed);
   else if (!COMP.ta.value) (COMP.ta.value = typed), autosize(COMP.ta);
   if (reply) S.reply[ck] = reply;
@@ -1305,7 +1310,8 @@ function renderFeed(list, slug) {
     // The owner's reply quotes what it answers on its first line ("> @key: …"); that line becomes the reference above it.
     const rq = own ? parseReply(String(e.text ?? "")) : null;
     const spot = own ? window.Pieces?.comment(e.text, e.project) : null; // a comment on something the team made
-    const raw = spot ? spot.note : rq ? rq.body : String(e.text ?? "");
+    const code = own && !spot ? readSpots(rq ? rq.body : e.text) : null; // … or on lines of its code
+    const raw = spot ? spot.note : code ? code.note : rq ? rq.body : String(e.text ?? "");
     // Who it is for, unless the text says so itself, it answers them, or it goes where an order goes anyway.
     const aim = post ? to.filter((k) => !new RegExp(`@${k}\\b`).test(raw) && k !== rq?.key && !(own && k === S.st.lead)) : to;
     const head = !(prev && prev.from === e.from && (slug || prev.project === e.project) && t - prev.t < GROUP_MS);
@@ -1330,6 +1336,7 @@ function renderFeed(list, slug) {
           typed ? streamed(id, raw, { live: !!e.live, fresh }) : raw ? el("div", { class: "txt" }, el("span", { html: md(text) }), !post && raw.length >= CLIP ? el("span", { class: "clip", "data-tip": L.clipped }, "…") : null) : null,
           attachedOf(e, { key: e.from, at: e.at }),
           e.piece ? window.Pieces?.card(e.piece) : (spot?.chip ?? null),
+          code ? el("div", { class: "spots" }, code.spots.map((x) => spotChip(e.project ?? slug, x))) : null,
         ],
         data: e.pending ? null : { text, canReply: agent && !!member(e.from).agent, sid: feedSid(e), conv: slug ? feedKey(slug) : feedKey(project(e.project) ? e.project : null) },
       }),
@@ -2111,9 +2118,9 @@ function autosize(ta) {
 // One composer per conversation, kept across repaints so the caret and an open @ list survive new messages. A draft
 // stays with its conversation when you switch away and back: its words and its files. Files come from the + button, a
 // paste (a screenshot, a copied file, or text too long for one message) or a drop anywhere on the window; they wait in
-// a tray on top. `left` and `right` are the controls of the conversation (see home.js), drawn anew with it.
-const TEXT_MAX = 1880;
-const COMP = { key: null, node: null, ta: null, btn: null, plus: null, opts: null, rbar: null, tray: null, left: null, right: null, send: null, files: [], drafts: new Map(), fileDrafts: new Map() };
+// a tray on top, and so do the lines of code the message points at (code.js). `left` and `right` are the controls of the conversation (see home.js), drawn anew with it.
+const TEXT_MAX = 8000; // as the server has it
+const COMP = { key: null, node: null, ta: null, btn: null, plus: null, opts: null, rbar: null, spots: null, tray: null, left: null, right: null, send: null, files: [], drafts: new Map(), fileDrafts: new Map() };
 function composer(opts) {
   if (COMP.key !== opts.key || !COMP.node) {
     if (COMP.ta) COMP.drafts.set(COMP.key, COMP.ta.value);
@@ -2124,15 +2131,20 @@ function composer(opts) {
     const btn = el("button", { class: "send", type: "submit", "aria-label": L.send, "data-tip": L.send }, icon("arrowUp", "ico-18"));
     const picker = opts.mentions ? mentionPicker(ta) : null;
     const rbar = el("div", { class: "reply-bar", hidden: true });
+    const spots = el("div", { class: "spots", hidden: true });
     const tray = el("div", { class: "att-tray", hidden: true, role: "list", "aria-label": L.upload.attached });
     const pick = el("input", { type: "file", multiple: true, hidden: true, tabindex: "-1", onchange: (e) => (addFiles(e.target.files), (e.target.value = "")) });
     const plus = el("button", { class: "icon-btn", type: "button", "aria-label": L.upload.attach, "data-tip": L.upload.attach, onclick: () => pick.click() }, icon("plus", "ico-18"));
     const left = el("div", { class: "ctls" });
     const right = el("div", { class: "ctls" });
     const send = () => {
-      const text = ta.value.trim();
+      const typed = ta.value.trim();
       const files = COMP.files.slice();
-      if ((!text && !files.length) || COMP.opts.disabled) return;
+      if ((!typed && !files.length) || COMP.opts.disabled) return;
+      const code = spotsOf(COMP.key);
+      const text = code.length ? spotsText(code, typed, TEXT_MAX) : typed;
+      if (code.length) S.spots[COMP.key] = [];
+      paintSpots();
       const reply = S.reply[COMP.key] ?? null;
       delete S.reply[COMP.key];
       paintReply();
@@ -2174,10 +2186,10 @@ function composer(opts) {
       }
     });
     const mic = dictateButton(ta, autosize);
-    const form = el("form", { class: "composer", onsubmit: (e) => (e.preventDefault(), send()) }, rbar, tray, ta, el("div", { class: "comp-row" }, plus, left, right, mic, btn));
+    const form = el("form", { class: "composer", onsubmit: (e) => (e.preventDefault(), send()) }, rbar, tray, spots, ta, el("div", { class: "comp-row" }, plus, left, right, mic, btn));
     // A click anywhere on the card is a click on the text.
     form.addEventListener("mousedown", (e) => e.target.matches(".composer, .comp-row, .ctls") && (e.preventDefault(), ta.focus()));
-    Object.assign(COMP, { key: opts.key, ta, btn, plus, rbar, tray, left, right, send, ready, node: el("div", { class: "composer-wrap" }, picker?.box, form, pick) });
+    Object.assign(COMP, { key: opts.key, ta, btn, plus, rbar, spots, tray, left, right, send, ready, node: el("div", { class: "composer-wrap" }, picker?.box, form, pick) });
     ta.value = COMP.drafts.get(opts.key) ?? "";
     paintTray();
     requestAnimationFrame(() => autosize(ta));
@@ -2190,6 +2202,7 @@ function composer(opts) {
   patchKids(COMP.right, [opts.right]);
   COMP.ready();
   paintReply();
+  paintSpots();
   return COMP.node;
 }
 const MAX_FILES = 10;
@@ -2833,14 +2846,15 @@ function revealStep(id, r) {
 // ---------- copying, and the toast that confirms it ----------
 const TOAST = el("div", { class: "toast", role: "status", "aria-live": "polite", hidden: true });
 let toastTimer = 0;
-function toast(text, ic = "check") {
-  fill(TOAST, icon(ic, "ico-16"), el("span", {}, text));
+// `act` is one thing to do about it: { label, run }. It then stays long enough to reach.
+function toast(text, ic = "check", act) {
+  fill(TOAST, icon(ic, "ico-16"), el("span", {}, text), act ? el("button", { type: "button", onclick: () => ((TOAST.hidden = true), act.run()) }, act.label) : null);
   TOAST.hidden = false;
   TOAST.style.animation = "none";
   void TOAST.offsetWidth;
   TOAST.style.animation = "";
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (TOAST.hidden = true), 1800);
+  toastTimer = setTimeout(() => (TOAST.hidden = true), act ? 10_000 : 1800);
 }
 async function copyText(text, done = L.act.copiedText) {
   try {
@@ -3007,7 +3021,7 @@ function menuItem(x) {
         x.run();
       },
     },
-    "on" in x ? icon("check", `ico-16 ${x.on ? "" : "off"}`) : x.icon ? icon(x.icon, "ico-16") : null,
+    "on" in x ? icon("check", `ico-16 ${x.on ? "" : "off"}`) : x.logo ? logo(x.logo, "ico-16") : x.icon ? icon(x.icon, "ico-16") : null,
     el("span", {}, x.label),
     x.dot ? unreadDot() : null,
     x.sub ? icon("chevR", "ico-16 sub-arrow") : null,
@@ -3188,10 +3202,13 @@ function markUnread(sk, at) {
   paintChannel();
   renderSidebar();
 }
+const ROWMENU = new WeakMap(); // rows that bring their own menu: node → () => items
 // What a right-click on this element offers, or null for the browser's own menu.
 function ctxFor(t) {
   if (!t.closest("#app") || t.closest("input, textarea, [contenteditable], .txt a, .attach-img, .attach-file, pre, #ctx, #ctx-sub")) return null;
   if (String(getSelection() ?? "").trim() && t.closest(".txt, .step-body")) return null;
+  const own = t.closest(".cf, .fx-row, .fx-hit");
+  if (own && ROWMENU.has(own) && !t.closest(".cx-body")) return String(getSelection() ?? "").trim() ? null : { items: ROWMENU.get(own)(), from: own };
   const tool = t.closest(".step");
   if (tool && TOOLDATA.has(tool)) return { items: toolItems(TOOLDATA.get(tool)), from: tool };
   const dm = t.closest(".ch.dm");

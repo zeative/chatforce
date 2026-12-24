@@ -12,7 +12,8 @@ type Answers = Record<string, string | string[]>;
 
 // What an agent waits for, right above the composer: a yes or no to something it wants to do, or its questions. One at a
 // time; the next one takes its place.
-export function AskCard({ ask, of }: { ask: Ask; of: number }) {
+// `aside`: out of sight for a moment, with what was already filled in.
+export function AskCard({ ask, of, aside }: { ask: Ask; of: number; aside?: boolean }) {
   const { answer } = useActions();
   const [busy, setBusy] = useState(false);
   const send = async (a: Parameters<typeof answer>[1]) => {
@@ -29,31 +30,33 @@ export function AskCard({ ask, of }: { ask: Ask; of: number }) {
     }
   };
   return (
-    <View style={[st.card, busy && { opacity: 0.6 }]} pointerEvents={busy ? 'none' : 'auto'} accessibilityLabel={`${personOf(ask.who).name} needs you`}>
-      <View style={st.head}>
-        <Avatar id={ask.who} size={20} />
-        <T size={14} lh={20} color={C.muted} style={{ flex: 1 }}>
-          <T w="semibold" size={14} lh={20} color={C.text}>{personOf(ask.who).name}</T>
-          {ask.kind === 'approval' && ask.reason ? `  ${ask.reason}` : ''}
-        </T>
-        {of > 1 ? <T size={13} lh={20} color={C.muted}>{`1 of ${of}`}</T> : null}
-      </View>
-      {ask.kind === 'question' ? (
-        <Questions ask={ask} onAnswer={(answers) => send({ answers })} />
-      ) : (
-        <>
-          {ask.text ? (
-            <ScrollView style={st.what} nestedScrollEnabled>
-              <T size={13} lh={18} color={C.sub} style={{ fontFamily: F.mono }}>{ask.text}</T>
-            </ScrollView>
-          ) : null}
-          <View style={st.foot}>
-            <Button label="Decline" kind="plain" onPress={() => send({ ok: false })} />
-            <Button label="Always allow" kind="quiet" onPress={() => send({ ok: true, always: true })} />
-            <Button label="Allow" onPress={() => send({ ok: true })} />
-          </View>
-        </>
-      )}
+    <View style={[st.card, busy && { opacity: 0.6 }, aside && { display: 'none' }]} pointerEvents={busy ? 'none' : 'auto'} accessibilityLabel={`${personOf(ask.who).name} needs you`}>
+      <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ padding: 12 }} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+        <View style={st.head}>
+          <Avatar id={ask.who} size={20} />
+          <T size={14} lh={20} color={C.muted} style={{ flex: 1 }}>
+            <T w="semibold" size={14} lh={20} color={C.text}>{personOf(ask.who).name}</T>
+            {ask.kind === 'approval' && ask.reason ? `  ${ask.reason}` : ''}
+          </T>
+          {of > 1 ? <T size={13} lh={20} color={C.muted}>{`1 of ${of}`}</T> : null}
+        </View>
+        {ask.kind === 'question' ? (
+          <Questions ask={ask} onAnswer={(answers) => send({ answers })} />
+        ) : (
+          <>
+            {ask.text ? (
+              <ScrollView style={st.what} nestedScrollEnabled>
+                <T size={13} lh={18} color={C.sub} style={{ fontFamily: F.mono }}>{ask.text}</T>
+              </ScrollView>
+            ) : null}
+            <View style={st.foot}>
+              <Button label="Decline" kind="plain" onPress={() => send({ ok: false })} />
+              <Button label="Always allow" kind="quiet" onPress={() => send({ ok: true, always: true })} />
+              <Button label="Allow" onPress={() => send({ ok: true })} />
+            </View>
+          </>
+        )}
+      </ScrollView>
     </View>
   );
 }
@@ -120,7 +123,7 @@ function Questions({ ask, onAnswer }: { ask: Ask; onAnswer: (a: Answers) => void
 }
 
 const st = StyleSheet.create({
-  card: { marginHorizontal: 8, marginTop: 8, padding: 12, borderRadius: 16, borderCurve: 'continuous', borderWidth: 1, borderColor: C.amberLine, backgroundColor: C.surface },
+  card: { flexShrink: 1, marginHorizontal: 8, marginTop: 8, overflow: 'hidden', borderRadius: 16, borderCurve: 'continuous', borderWidth: 1, borderColor: C.amberLine, backgroundColor: C.surface },
   head: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   what: { maxHeight: 160, marginTop: 10, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, backgroundColor: C.base },
   foot: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, marginTop: 12 },

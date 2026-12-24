@@ -618,9 +618,9 @@ describe("chat", () => {
     expect(job).toMatchObject({ target: "ceo", kind: "owner", hq: { commands: true } });
     expect(job.content).toContain("Build a site");
     expect(job.content).toContain(join(h.home, "agents/_commands-files", FILE));
-    const now = commands().messages;
+    // The order is written first, and right after it the last piece of the answer.
+    const now = await until("the whole answer", () => commands().messages[3]?.text === "On it." && commands().messages);
     expect(now[2]).toMatchObject({ reply: { id: m[1].id, from: "manager" }, files: [{ file: FILE, name: "Sketch.png", type: "image", size: 3 }] });
-    expect(now[3].text).toBe("On it.");
 
     const p = await run("webchat.mjs", ["post", "commands", "The site is live."], { CF_AGENT: "ceo" });
     expect(p.out).toContain("posted in #commands");

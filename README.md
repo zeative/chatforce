@@ -45,6 +45,7 @@ Want it on a server instead, or open it from your phone? See [On a server](#on-a
 | **Work that is proven** | A task can carry a check, a command that has to pass. It only counts as done when it does, and the next tasks only start on work that passed |
 | **A word at any time** | Write to someone while they work. It reaches them in the middle of it, and nothing they did is thrown away |
 | **Things to look at** | Designs, pages, documents, slides and 3D models open beside the chat. Click a spot, write "bigger", and it comes back changed. [More](docs/pieces.md) |
+| **The code beside the chat** | What every agent changed, all files, and Git: commit, push, open a pull request. Pick lines, write a comment, and it goes to the team. [More](docs/code.md) |
 | **Any model for anyone** | The designer on Claude, the developers on Codex, QA on a cheaper one. When one reaches its limit, its work waits until the limit resets |
 | **You decide** | Risky steps are reviewed or asked about. Settings → Runs has the choice: Auto, Ask first or Full access |
 

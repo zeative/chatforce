@@ -905,7 +905,7 @@
     return { note: pin ? note.trim() : `${T.restore} version ${v}`, chip: h("button", { type: "button", class: "pc-chip", onclick: () => show(project, id, pin ? { pin } : { version: Number(v) }) }, ico(pin ? "comment" : "back", 13), h("span", {}, title), what ? h("small", {}, what) : null) };
   }
 
-  const tab = { id: "made", title: T.tab, order: 5, has: (p) => of(p.slug).length > 0, render };
+  const tab = { id: "made", title: T.tab, order: 5, wide: () => !!open, has: (p) => of(p.slug).length > 0, render };
   window.Pieces = { card, comment, open: show, tab, poll };
   if (![...document.styleSheets].some((s) => s.href?.includes("/pieces.css"))) document.head.append(h("link", { rel: "stylesheet", href: "/pieces.css" }));
   window.__cf?.panelTab?.(tab);

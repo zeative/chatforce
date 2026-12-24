@@ -15,15 +15,17 @@ function workRow(w) {
   n.w = w; // the button may be from an earlier paint
   const open = !!w.steps && S.open.has(k);
   n.className = `run ${w.alone ? "alone" : ""} ${w.bad ? "bad" : ""}`;
+  // What it changed is a way of its own, to the diff of this run.
+  const ch = w.run?.changed?.files ? w.run.changed : null;
   patchKids(n, [
-    el(
+    el("div", { class: "run-line" }, el(
       w.steps ? "button" : "div",
       { class: "run-head", type: w.steps ? "button" : null, "aria-expanded": w.steps ? String(open) : null, onclick: w.steps && (() => (open ? S.open.delete(k) : S.open.add(k), workRow(n.w), pollRuns())) },
       w.alone ? null : [avatar(w.key, 20), el("span", { class: "run-name" }, member(w.key).name)],
       w.live ? shimmer(w.what, "run-what") : el("span", { class: "run-what" }, w.what),
       w.since ? elapsed(w.since) : w.ms ? el("span", { class: "run-took" }, dur(w.ms)) : null,
       w.steps ? icon("chevR", "ico-12 chev") : null,
-    ),
+    ), ch ? el("a", { class: "run-diff", href: sourceHref(w.run.project, `run:${runId(w.run)}`) }, el("span", {}, tr(L.code.nFiles, { n: ch.files })), plusMinus(ch.add, ch.del)) : null),
     open ? (n.box ??= el("div", { class: "steps" })) : null,
   ]);
   if (open) tailing(n.box, () => patchKids(n.box, w.steps()));
@@ -98,11 +100,11 @@ const KIND = (n) =>
               : n === "TodoWrite"
                 ? "plans"
                 : "other";
-function didText({ did, ok }) {
+function didText({ did, ok, changed }) {
   const c = {};
   for (const [name, n] of Object.entries(did ?? {})) c[KIND(name)] = (c[KIND(name)] || 0) + n;
   const parts = Object.keys(L.did)
-    .filter((k) => c[k])
+    .filter((k) => c[k] && !(k === "edits" && changed?.files)) // how many files, it says already
     .map((k) => tr(L.did[k], { n: c[k] }));
   const text = parts.slice(0, 3).join(", ") || L.worked;
   return ok === false ? `${L.failed} · ${text}` : text.charAt(0).toUpperCase() + text.slice(1);

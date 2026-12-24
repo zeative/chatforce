@@ -132,14 +132,11 @@
 .pc-chip:hover { background: var(--line-2); }
 .pc-say { position: fixed; left: 50%; bottom: 28px; z-index: 120; padding: 8px 14px; border-radius: 9px; background: var(--pop, #1b1b1f); box-shadow: 0 0 0 1px var(--line-2), var(--lift); color: var(--strong); transform: translateX(-50%); }
 
-/* ---------- the panel makes room for it ---------- */
-.panel:has(.pc-view) { width: max(420px, min(calc(100vw - var(--side, 256px) - 470px), 1240px)); }
+/* ---------- in the panel ---------- */
 .panel-body:has(.pc-view) { overflow: hidden; padding: 0; }
 .panel-body:has(.pc-view) > div { height: 100%; }
 .panel-head:has(~ .panel-body .pc-view) { border-bottom: 0; }
-@media (max-width: 1180px) { .panel:has(.pc-view) { width: min(780px, 100%); } }
 @media (max-width: 760px) {
-  .panel:has(.pc-view) { width: 100%; }
   .pc-comment { padding: 0 9px; }
   .pc-bubble { width: min(300px, calc(100% - 20px)); }
   .pc-write textarea { font-size: 16px; }

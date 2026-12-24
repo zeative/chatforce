@@ -4,7 +4,7 @@
 // that run when Git reads it. So every question goes to the agents' side as a file in the outbox, and the answer comes back
 // as a file (workspace/tools/code.mjs). What comes back was written by programs a model drives: it is passed on as data,
 // and the page puts it in as text.
-import { mkdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { basename, join } from "node:path";
 import { clean, isObj, readBytes, readText, replaceFile, cut } from "./files.mjs";
@@ -13,7 +13,7 @@ const LOOK_MS = 25_000; // how long one request waits for its answer
 const WORK_MS = 1500; // a commit or a push says after this what it is doing, and is asked about again
 const LOST_MS = 10 * 60_000;
 const MAX_SAVE = 4_500_000; // a file's text as JSON
-const READS = { git: ["repo", "fresh"], diff: ["repo", "of", "space"], commits: ["repo"], branches: ["repo", "q"], files: ["path"], find: ["q", "in"], file: ["path"], raw: ["path"] };
+const READS = { git: ["repo", "fresh"], diff: ["repo", "of", "space", "path", "from"], commits: ["repo"], branches: ["repo", "q"], files: ["path"], find: ["q", "in"], file: ["path"], raw: ["path"] };
 const WORK = { commit: ["message", "files", "push", "pr", "branch"], push: [], pr: ["branch"], pull: [], branch: ["name"], switch: ["name"], init: [], publish: ["name", "private"], discard: ["files"], undo: ["undo"], save: ["path", "text", "was", "force"] };
 const SHOWN = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/svg+xml", "application/pdf"]);
 // A picture or a PDF opened by its own address runs nothing and loads nothing.
@@ -79,6 +79,8 @@ export function codeDesk({ DATA, OUTBOX, json, smallJson, sameOrigin, projects }
   return async function handle(req, url) {
     const m = url.pathname.match(/^\/api\/code\/([^/]+)(?:\/([a-z]+))?$/);
     if (!m) return null;
+    // Agents of an older Chatforce, which don't answer this: then the page shows no such tabs, and nothing is asked.
+    if (!existsSync(ANSWERS)) return json({ error: "The agents here are of a version without this." }, 404);
     let slug;
     try {
       slug = decodeURIComponent(m[1]);
