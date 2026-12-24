@@ -86,6 +86,8 @@ export function Chat({ thread, list, placeholder, onSend, lead, mentions = true,
       <AboveKeyboard>
         <FlatList
           ref={ref}
+          // What is left, however much is in it; so what's under it only gives way when nothing is left.
+          style={{ flex: 1 }}
           data={data}
           inverted
           keyExtractor={(l) => l.id}
