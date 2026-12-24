@@ -13,7 +13,7 @@ QA and so on) on a server of their own. The owner gives the orders; the agents d
 
 Two moments matter equally:
 
-- **A stranger who just ran `docker compose up`.** They found the repository, may not be a programmer, and have no one to
+- **A stranger who just opened the app or ran `docker compose up`.** They found the repository, may not be a programmer, and have no one to
   ask. On every screen they must see what to do next, and it must work. Nothing asks them to edit a file.
 - **An owner months later**, with Chatforce open in a tab all day on a laptop and a phone for quick checks away from the desk,
   usually in a dim room.
@@ -28,12 +28,13 @@ The web app is where the owner sets the team up, watches it work without reading
 1. See who is working on what right now (which agent is running, in which project, since when).
 2. Read the conversation between agents (orders, reports, blockers).
 3. See each project's task board, blocked tasks first.
-4. Talk to the team: write in `#commands`, a project's channel or `#team-activity`, or message one agent directly.
+4. Give orders and talk to the team: to the Manager, in a project's chat, or to one agent directly; and answer what an agent
+   waits for.
 5. Shape the team: add a model provider, a tool, a skill or a member, connect Discord, GitHub and a phone, all in
    Settings and all without a terminal, except for signing in to Claude.
 
-Success: a stranger gives their first order within minutes of `docker compose up`, and later knows within a few seconds
-what the team's state is and what needs a decision.
+Success: a stranger gives their first order within minutes of opening Chatforce for the first time, and later knows within a
+few seconds what the team's state is and what needs a decision.
 
 ## Positioning
 
@@ -49,7 +50,7 @@ model's text, the tools it called and their results) next to the team's conversa
 - Changes to the agents go out as requests in the same outbox and come back as a result; what a server can do is in its
   own snapshot (`agents/_settings.json`), so the page never offers what would be refused.
 - Discord is optional. When it is connected, what agents say in a project's Discord channel is copied into that project's
-  channel in Chatforce, and `#commands` is one conversation on both sides.
+  chat in Chatforce, and the Manager's channel is one conversation on both sides.
 - The web app's own state is small: the password and sessions, avatars, reactions and pins, workspaces, voice settings.
 - Interface language: English only, written as native English.
 
@@ -69,32 +70,30 @@ model's text, the tools it called and their results) next to the team's conversa
 
 ## Brand Commitments
 
-Name: Chatforce. The home server carries the company name from `workspace/config.json`.
+Name: Chatforce. A new install carries that name; the owner can give it their company's.
 
-Binding: exactly like Discord, but with a character of its own. It follows the Discord desktop client's look and density:
-title bar, channel sidebar with categories, cozy messages, member list, user panel, composer.
+Binding, in the owner's words: "I want Chatforce to be really clean. I really want it like T3 Code," and "even with nothing
+set up yet, open straight into the main page, no login." So: the structure of a calm agent app, one composer to start from,
+work folded into single lines, and a sign-in only for a Chatforce reached over the network. It replaces the earlier rule to
+look exactly like Discord; don't go back to that.
 
-Layout: designed from the point of view of the people who use it, programmers or not. Discord's server rail is gone.
-With one company it only held two-letter project codes and a second copy of the logo. Projects are channels in one
-sidebar, the company's own places sit above them, direct messages below, and a channel's views (chat, tasks, work logs)
-are tabs in its header, like Discord's Friends page. Navigation is two levels deep instead of three.
+Its own, and to be kept: named team members with faces, projects as rooms where several agents talk, the task board, direct
+messages. T3 Code's name, logo, wordmark, icons and its look as a whole are not ours to use (its `TRADEMARK.md` claims trade
+dress); layout ideas are.
 
-No redundancy: one thing appears in one place. One logo, no name repeated next to itself, no count shown twice, no
-"nobody is working" said in several places at once. Character comes from Chatforce's own mark and accent, and from
-agent-native mappings (live runs as voice rooms and streams, tasks as a forum channel, tool calls as slash-command
-rows), never from Discord's logo, name or proprietary font.
+A team is not one agent, and that is where the two differ: it always says who speaks; it shows a line per person at work, not
+one timer; whom you ask comes before which model; projects and people stay in their place instead of being settled and
+gone; and a round is over when the lead has reported, not when a run ends.
 
-Small, compact text: it matches a Discord client at roughly 82% scale.
+No redundancy: one thing appears in one place. One mark, no name repeated next to itself, no count shown twice.
 
-Rejected: a first Discord clone with robot avatars, emoji in names, rainbow name colors and badges everywhere. Don't go
-back to that visual language.
+Small, compact text. Titles only: no description under a title, no uninformative text; a second line is a fact about that
+row. Nothing grows on hover. Transitions matter, and nothing that is already open plays its entrance again.
 
-Clean and calm: comfortable to use for days, tidy, consistent. Titles only, no description under a title and no
-uninformative text; a second line is a fact about that row. A little texture and structure so it has its own character.
-Nothing grows on hover. Transitions matter, and nothing that is already open plays its entrance again.
+Rejected: robot avatars, emoji in names, rainbow name colors, badges everywhere, letter tiles or icons for workspaces.
 
-Settings: tidy like Discord's. Every row has one shape, name left, value or button right; anything that needs typing or
-choosing opens its own dialog. Every named service wears its real logo.
+Settings: every row has one shape, name left, value or button right; anything that needs typing or choosing opens its own
+dialog. Every named service wears its real logo.
 
 Avatars: every member gets an Open Peeps face (DiceBear, CC0) on a bright background, chosen over Facehash, Critters,
 Notionists and Boring Avatars. Each member's look can be edited in the app. Avatars carry identity; names stay in the

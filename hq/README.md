@@ -1,17 +1,17 @@
 # The web app
 
-Where you talk to your Chatforce team and set it up. It looks and feels like a chat app: one sidebar with the company, its projects and your conversations; the channel in the middle; the team on the right.
+Where you talk to your Chatforce team and set it up: your projects and the people you talk to on the left, one conversation in the middle, and a panel on the right when you want it.
 
-- **The sidebar**: Overview, Team, `#commands` and `#team-activity` at the top, then one channel per active project, then your direct messages. Whoever is working shows up under the project they work in, like someone in a voice channel; click them to watch.
-- **`#commands`**: your line to the Manager, for any order about any project. With Discord connected it is the same conversation as the Manager's channel there, so what you write on either side shows on both, voice messages and files included. You can reply to a message to quote it. While the Manager works, the line under the composer says so. The channel shows up once the bridge writes `agents/_commands.json` (see below).
-- **`#team-activity`**: every message and order between agents, across all projects. What you write here goes to the team lead.
-- **Project channels**: each has three tabs: **Chat** (the project's conversation), **Tasks** (owners and dependencies, blocked tasks first) and **Work logs** (every run in the project, newest first). What you write in Chat goes to the agents you @mention (type `@` to pick), or to the team lead if you mention no one. A quick reply comes back in seconds; real work is handed to the agents, who answer in the channel.
-- **Work log**: every step of an agent's run (its text, tool calls and results), live while it runs.
-- **Overview**: each project's progress, what is blocked and who is working right now.
-- **Team**: everyone, as a graph of who leads whom or as a list grouped by who is working.
+- **New order**: the page it opens on. Write what the team should do. It goes to the Manager, or to whoever you pick; with a project picked, into that project's chat. The model whoever gets it runs on is next to the send button.
+- **The sidebar**: the projects, each with who is at work in it or how much of it is done; then your direct messages, the Manager first. Settings and the team are at the foot.
+- **A project's chat**: what the agents write each other and you. Their work shows as one line per run: what an agent is doing now, and afterwards what it did and how long it took; click it for every step. Once an order is done, everything between it and the last word on it folds into one line. What you write goes to the team lead, or to whoever you pick or @mention.
+- **The panel**: a project's **Tasks** (blocked first), **Work** (every run with its log, live while it runs) and **Files**. Next to a direct message, the profile.
+- **When an agent needs you**: its question, or what it wants permission for, stands above the composer, and the project says "Needs you" in the sidebar.
+- **The Manager**: your line for any order about any project. With Discord connected it is the same conversation as the Manager's channel there, so what you write on either side shows on both, voice messages and files included. It shows up once the bridge writes `agents/_commands.json` (see below).
+- **Team**: everyone as a graph of who leads whom or as a list, everything the team says across all projects (**Activity**), and all of its work.
 - **Direct messages**: chat with an agent. A quick answer comes back in seconds; real work is handed to the agent and shows up as a run.
-- **Jump to**: press `Ctrl K` (`⌘K` on a Mac) or click the search field in the title bar to go to any project, channel or person by typing. Start with `#` for channels or `@` for people.
-- **Files**: every composer takes up to 10 files of any kind with a message (25 MB each, 50 MB together): from the + button, pasted (a screenshot, a copied file, or text too long for one message, which comes along as `message.txt`) or dropped anywhere on the window. They wait in a tray above the composer, stay with their conversation's draft, and upload with a progress bar you can cancel. In messages, images show inline (several as a mosaic) and open in a viewer (arrow keys for the channel's other images, zoom, open the original, download); video and sound play in place; anything else is a card that downloads under its own name.
+- **Search**: `Ctrl K` (`⌘K` on a Mac) goes to any project or person by typing; start with `@` for people. `Ctrl F` filters what is open.
+- **Files**: every composer takes up to 10 files of any kind with a message (25 MB each, 50 MB together): from the + button, pasted (a screenshot, a copied file, or text too long for one message, which comes along as `message.txt`) or dropped anywhere on the window. They wait on the composer, stay with their conversation's draft, and upload with a progress bar you can cancel. In messages, images show inline (several as a mosaic) and open in a viewer (arrow keys for the conversation's other images, zoom, open the original, download); video and sound play in place; anything else is a card that downloads under its own name.
 - **Avatars**: every member has an illustrated face, and you can restyle anyone's from their profile (see below).
 - **Settings**: add a model provider, a tool, a skill or a team member, connect Discord, GitHub or a phone, without editing a file (see below).
 
