@@ -14,8 +14,7 @@ appId: app.chatforce.mobile
 - tapOn: "Edit"
 - waitForAnimationToEnd: { timeout: 2000 }
 - takeScreenshot: 72-edit
-- tapOn: { text: "Name", index: 0 }
-- eraseText
+- doubleTapOn: { text: "Name", index: 0 }
 - inputText: "Side project"
 - waitForAnimationToEnd: { timeout: 2000 }
 - takeScreenshot: 73-edit-keyboard

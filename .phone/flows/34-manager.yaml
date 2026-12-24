@@ -10,8 +10,7 @@ appId: app.chatforce.mobile
 - inputText: "What is next?"
 - tapOn: "Send"
 - waitForAnimationToEnd: { timeout: 2000 }
-- hideKeyboard
-- extendedWaitUntil: { visible: ".*Demo.*|.*", timeout: 5000 }
+- back
 - waitForAnimationToEnd: { timeout: 2000 }
 - takeScreenshot: 55-manager-asked
 - back

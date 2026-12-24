@@ -24,7 +24,7 @@ appId: app.chatforce.mobile
 - waitForAnimationToEnd: { timeout: 2000 }
 - stopRecording
 - takeScreenshot: 35-sent-keyboard
-- hideKeyboard
+- back
 - waitForAnimationToEnd: { timeout: 2000 }
 - takeScreenshot: 36-sent
 - tapOn: "Allow"

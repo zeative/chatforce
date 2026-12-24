@@ -13,7 +13,7 @@ appId: app.chatforce.mobile
 - inputText: "front"
 - waitForAnimationToEnd: { timeout: 2000 }
 - takeScreenshot: 92-search-hit
-- hideKeyboard
+- back
 - back
 - extendedWaitUntil: { visible: "Direct messages", timeout: 60000 }
 - tapOn: { text: "Notifications", index: 0 }

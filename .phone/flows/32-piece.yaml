@@ -22,6 +22,8 @@ appId: app.chatforce.mobile
 - takeScreenshot: 48-after-share
 - tapOn: { text: "Close", optional: true }
 - waitForAnimationToEnd: { timeout: 2000 }
+- extendedWaitUntil: { visible: "Message Brand Refresh", timeout: 10000 }
+- takeScreenshot: 48b-closed
 - longPressOn: "Three boards of the landing page.*"
 - waitForAnimationToEnd: { timeout: 2000 }
 - takeScreenshot: 49-message-menu

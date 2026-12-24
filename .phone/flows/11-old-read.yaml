@@ -1,9 +1,9 @@
 appId: app.chatforce.mobile
 ---
 - launchApp
-- extendedWaitUntil: { visible: "Kite Store", timeout: 60000 }
-- tapOn: "Kite Store"
-- extendedWaitUntil: { visible: "Message #Kite Store", timeout: 60000 }
+- extendedWaitUntil: { visible: "Overview", timeout: 60000 }
+- scrollUntilVisible: { element: "kite-store", direction: DOWN, timeout: 20000 }
+- tapOn: "kite-store"
 - waitForAnimationToEnd: { timeout: 2000 }
 - takeScreenshot: 13-old-project
 - back

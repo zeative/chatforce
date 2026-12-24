@@ -5,7 +5,7 @@ appId: app.chatforce.mobile
 - takeScreenshot: 16-old-finds-newest
 - stopApp
 - launchApp
-- extendedWaitUntil: { visible: "Kite Store", timeout: 60000 }
+- extendedWaitUntil: { visible: "Overview", timeout: 60000 }
 - tapOn: { text: "You", index: 0 }
 - scrollUntilVisible: { element: "Privacy policy", direction: DOWN, timeout: 20000 }
 - assertVisible: "Check for updates, version 1\\.0\\.14"

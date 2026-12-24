@@ -18,7 +18,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - { which: old, ref: main }
+          - { which: old, ref: 68bdd7f9cdcb13636bd3ae5ac9ebe7a2c131597c }
           - { which: new, ref: phone-check }
     steps:
       - uses: actions/checkout@v4
@@ -49,16 +49,17 @@ jobs:
         with: { name: "js-${{ matrix.which }}", path: out, retention-days: 2 }
 
   phone:
-    name: On Android
+    name: On Android (${{ matrix.part }})
     needs: js
+    strategy: { fail-fast: false, matrix: { part: [update, rest] } }
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    env: { MAESTRO_CLI_NO_ANALYTICS: "1", MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: "true" }
+    env: { PART: "${{ matrix.part }}", MAESTRO_CLI_NO_ANALYTICS: "1", MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: "true" }
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
       - uses: actions/checkout@v4
-        with: { ref: main, path: old-tree, persist-credentials: false }
+        with: { ref: 68bdd7f9cdcb13636bd3ae5ac9ebe7a2c131597c, path: old-tree, persist-credentials: false }
       - uses: actions/download-artifact@v4
         with: { path: js }
       - uses: oven-sh/setup-bun@v2
@@ -80,4 +81,4 @@ jobs:
           script: bash .phone/run.sh
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: pictures, path: out, retention-days: 5 }
+        with: { name: "pictures-${{ matrix.part }}", path: out, retention-days: 5 }

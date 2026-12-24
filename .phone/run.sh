@@ -4,9 +4,13 @@ set -u
 R="$(pwd)"; O=$R/out; S=$O/shots; mkdir -p "$S"; PKG=app.chatforce.mobile; D=/data/data/$PKG
 sum() { echo "$*" | tee -a "$O/summary.txt"; }
 flow() {
-  local t=$SECONDS
-  if (cd "$S" && timeout 420 maestro test "$R/.phone/flows/$1.yaml" > "$O/$1.log" 2>&1); then sum "ok   $1 ($((SECONDS-t)) s)"
-  else sum "FAIL $1 ($((SECONDS-t)) s): $(grep -aE "FAILED|not visible|not found|Error|rror:" "$O/$1.log" | head -3 | tr '\n' ' ' | cut -c1-300)"; adb exec-out screencap -p > "$S/FAIL-$1.png"; timeout 60 maestro hierarchy > "$O/$1.tree.txt" 2>/dev/null; fi
+  local t=$SECONDS ok=0; rm -rf ~/.maestro/tests
+  (cd "$S" && timeout 420 maestro test "$R/.phone/flows/$1.yaml" > "$O/$1.log" 2>&1) && ok=1
+  if [ $ok = 1 ]; then sum "ok   $1 ($((SECONDS-t)) s)"
+  else sum "FAIL $1 ($((SECONDS-t)) s): $(grep -aE "FAILED|rror:" "$O/$1.log" | head -3 | tr '\n' ' ' | cut -c1-300)"; adb exec-out screencap -p > "$S/FAIL-$1.png"; timeout 60 maestro hierarchy > "$O/$1.tree.txt" 2>/dev/null; fi
+  # Wherever this version of Maestro puts them.
+  find ~/.maestro/tests \( -name '*.png' -o -name '*.mp4' \) ! -name 'screenshot-*' -exec cp -n {} "$S/" \;
+  find ~/.maestro/tests -name maestro.log -exec cp {} "$O/$1.maestro.log" \;
 }
 now() { echo "$1" > .phone/current; }
 stop() { adb shell am force-stop $PKG; }
@@ -29,6 +33,7 @@ adb shell settings put system screen_off_timeout 1800000
 adb install -r app.apk; sleep 20
 adb logcat -c; adb logcat -v time ReactNativeJS:V ReactNative:W AndroidRuntime:E dev.expo.updates:V expo.modules.updates:V '*:S' > "$O/logcat.txt" 2>&1 &
 
+if [ "$PART" = update ]; then
 flow 10-old-sign-in
 flow 11-old-read
 now old; flow 12-old-newest
@@ -51,16 +56,20 @@ serve stop one; flow 44-offline; serve start one 4030 "Kite Labs" "$R"; flow 45-
 serve forget one; serve start one 4030 "Kite Labs" "$R"; flow 46-signed-out
 flow 47-remove
 stop; kept end
+else
+# The new JavaScript first, then nothing set up.
+now new; adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1; sleep 45
+clear_app; flow 60-fresh
 flow 50-around
 adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1; flow 51-turned; adb shell settings put system user_rotation 0
 adb shell settings put system font_scale 1.3; flow 52-large-type; adb shell settings put system font_scale 1.0
 adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton; sleep 3; flow 53-three-buttons; adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural; sleep 3
-clear_app; flow 60-fresh
 clear_app; link "chatforce://pair?u=http%3A%2F%2F10.0.2.2%3A4030&c=$(serve code 4030)"; flow 61-link
 clear_app; flow 62-demo
 clear_app; link "chatforce://channel/kite-store"; flow 63-link-without
 clear_app; flow 64-older-server
 flow 70-first-install
+fi
 
 grep -aE "AndroidRuntime|E/ReactNative|FATAL|(E|W)/ReactNativeJS" "$O/logcat.txt" | cut -c1-300 | sort | uniq -c | sort -rn | head -40 > "$O/errors.txt"; sum "script errors: $(wc -l < "$O/errors.txt") kinds"
 cp /tmp/cf-*/server.log "$O/" 2>/dev/null

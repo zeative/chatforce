@@ -11,6 +11,6 @@ appId: app.chatforce.mobile
 - inputText: "demo-password-1"
 - takeScreenshot: 11-old-address
 - tapOn: "Sign in"
-- extendedWaitUntil: { visible: "Kite Store", timeout: 60000 }
+- extendedWaitUntil: { visible: "Overview", timeout: 60000 }
 - waitForAnimationToEnd: { timeout: 2000 }
 - takeScreenshot: 12-old-home

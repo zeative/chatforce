@@ -15,7 +15,7 @@ appId: app.chatforce.mobile
 - inputText: "B, but with the tail of A"
 - waitForAnimationToEnd: { timeout: 2000 }
 - takeScreenshot: 42-question-typed
-- hideKeyboard
+- back
 - waitForAnimationToEnd: { timeout: 2000 }
 - tapOn: "A, the fol.*"
 - extendedWaitUntil: { notVisible: "Which direction should I take further.*", timeout: 40000 }
