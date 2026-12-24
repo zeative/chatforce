@@ -104,8 +104,8 @@ export function enqueue(job) {
 // The feed draws who talked to whom. Queue files disappear once served, so keep a small log.
 function logEdge(job) {
   try {
-    if (job.edge === false) return; // from the web app: the DM or channel already shows them
-    const from = job.fromKey ?? (job.kind === "owner" ? "owner" : job.kind === "manager" || job.kind === "system" ? "manager" : null);
+    if (job.edge === false || job.kind === "system") return; // from the web app: the DM or channel already shows them; notices are nobody's words
+    const from = job.fromKey ?? (job.kind === "owner" ? "owner" : job.kind === "manager" ? "manager" : null);
     if (!from || from === job.target) return;
     if (existsSync(EDGES) && statSync(EDGES).size > 1_000_000) writeFileSync(EDGES, readFileSync(EDGES, "utf8").slice(-200_000).replace(/^[^\n]*\n/, ""));
     const text = String(job.content ?? "").replace(/\s+/g, " ").trim().replace(/[A-Za-z0-9_\-]{28,}/g, "…").slice(0, 140);
@@ -542,7 +542,7 @@ async function runAgent(run, retry = false) {
   const heard = (l) => {
     if (!l.includes("tool_")) return;
     const c = JSON.parse(l).message?.content?.[0];
-    if (c?.type === "tool_use" && /webchat\.mjs["']* +(post|reply)|discord\.mjs["']* +say/.test(c.input?.command ?? "")) speaking.add(c.id);
+    if (c?.type === "tool_use" && /webchat\.mjs[\\"']* +(post|reply)|discord\.mjs[\\"']* +say/.test(c.input?.command ?? "")) speaking.add(c.id);
     else if (c?.type === "tool_result" && speaking.has(c.tool_use_id) && !c.is_error) entry.spoke = true;
   };
   const entry = { run, agent, project, since, live: `${agent}/live/${liveName}`, file: liveFile, turn: null, ending: null };
@@ -644,8 +644,8 @@ function finishRun(run, retry, { res, route, m, sk, since, mgr, cfg }) {
 
   const mins = ((Date.now() - since) / 60000).toFixed(1);
   const what = project ? `${project}${tasks.length ? ` #${tasks.map((t) => t.id).join(",#")}` : ""}` : budgetKey;
-  if (res.ok) post(`✅ **${m.name}** · ${what} · ${mins} min`);
-  else post(`⚠️ **${m.name}** ${res.stopped ? "stopped" : "failed"} · ${what}${res.stopped === "time" ? " · it took too long" : ""}. Log: ~/agents/${agent}/logs/${stamp}.json`, "alerts");
+  if (res.ok) discord() && post(`✅ **${m.name}** · ${what} · ${mins} min`); // Chatforce shows every run itself
+  else post(`${discord() ? "⚠️ " : ""}**${m.name}** ${res.stopped ? "stopped" : "failed"} · ${what}${res.stopped === "time" ? " · it took too long" : ""}. Log: ~/agents/${agent}/logs/${stamp}.json`, "alerts");
 }
 
 // ---------- scheduler ----------
@@ -682,7 +682,7 @@ async function joinTurn(live, job) {
   }
 }
 const URGENT = /block|bug|error|fail|broken|down|urgent|deadline|reopen/i;
-const mergeMsOf = (job) => (BOSS.has(job.kind) || URGENT.test(String(job.content ?? "").slice(0, 400)) ? MERGE_MS : config().limits.routineMergeSeconds * 1000);
+const mergeMsOf = (job) => (job.soon || BOSS.has(job.kind) || URGENT.test(String(job.content ?? "").slice(0, 400)) ? MERGE_MS : config().limits.routineMergeSeconds * 1000);
 
 // A message from the queue. Every agent can write there, so one that nobody could do anything with is dropped.
 function readJob(f) {
@@ -819,9 +819,10 @@ function serveBoard(p, members, cfg) {
     enqueue({
       target: cfg.lead,
       kind: "system",
+      soon: true, // someone is waiting for this result
       from: "Manager (system)",
       project: p.slug,
-      content: `All ${p.tasks.length} tasks of ${p.name} are done. Check the result (board show), add tasks if something is missing, or close it: summarize for the ${cfg.owner.title}, then \`board close ${p.slug} "<summary>"\`.`,
+      content: `All tasks of ${p.name} are done. Check the result (board show), add tasks if something is missing, or close it: summarize for the ${cfg.owner.title}, then \`board close ${p.slug} "<summary>"\`.`,
     });
   }
 }

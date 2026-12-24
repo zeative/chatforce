@@ -324,7 +324,8 @@ function face(key, look = lookOf(key)) {
   }
   return el("span", { class: "av-img" }, el("img", { src: peepSrc(key, look), alt: "", draggable: "false", decoding: "async" }));
 }
-const avatar = (key, size = 24) => el("span", { class: `av av-${size}`, "data-key": key, style: `--hue:${hueOf(key)}`, "aria-hidden": "true" }, face(key));
+// Chatforce itself speaks with its mark, not with somebody's face.
+const avatar = (key, size = 24) => key === "chatforce" ? el("span", { class: `av av-${size} av-mark`, "aria-hidden": "true" }, el("img", { src: "/favicon.svg", alt: "", draggable: "false" })) : el("span", { class: `av av-${size}`, "data-key": key, style: `--hue:${hueOf(key)}`, "aria-hidden": "true" }, face(key));
 // The big avatar on a profile opens the avatar editor. Opened from a popout, focus returns to what opened the popout,
 // since the popout itself closes.
 let popAnchor = null;
@@ -1510,7 +1511,7 @@ function renderCommands(list) {
     const head = !!e.reply || !(prev && prev.from === e.from && prev.name === name && prev.via === e.via && t - prev.t < GROUP_MS);
     const fresh = arrived(id);
     const row = msgRow({
-      key: sys ? "system" : e.from,
+      key: sys ? (name === "Chatforce" ? "chatforce" : "system") : e.from,
       name,
       at: e.at,
       head,

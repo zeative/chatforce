@@ -997,6 +997,8 @@ async function api(req, url, server) {
       if (!cookie) return json({ error: "Open Chatforce again." }, 403);
       return new Response(null, { status: 302, headers: { ...HEADERS, Location: "/", "Set-Cookie": cookie, "Cache-Control": "no-store" } });
     }
+    // For the app, before it puts a new version in place: is anybody at work?
+    if (path === "/api/local/busy" && req.method === "GET") return json({ busy: running().length > 0 });
     if (path === "/api/local/proof" && req.method === "GET") return json({ proof: auth.proof(url.searchParams.get("c")) });
     if (/^\/api\/(setup|login|logout|pair)\b/.test(path)) return json({ error: MSG.notFound }, 404);
   }

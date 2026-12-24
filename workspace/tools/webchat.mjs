@@ -27,7 +27,7 @@
 
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, unlinkSync, appendFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { ROOT, TOOLS, AGENTS, OUTBOX, CHANNEL_LOG, HQ_FILES, COMMAND_FILES, LOCAL, claude, config, team, nameOf, manager, readJson, parseArgs, die, usage, channelPost, commandPost, keepAttachment, takeUploads, filesNote, sayOnce, forgetNotices } from "./lib.mjs";
+import { ROOT, TOOLS, AGENTS, OUTBOX, CHANNEL_LOG, HQ_FILES, COMMAND_FILES, LOCAL, claude, engineState, config, team, nameOf, manager, readJson, parseArgs, die, usage, channelPost, commandPost, keepAttachment, takeUploads, filesNote, sayOnce, forgetNotices } from "./lib.mjs";
 import { baseEnv } from "./os.mjs";
 
 const LOG = join(AGENTS, "webchat.log");
@@ -188,7 +188,8 @@ async function fastReply({ key, text, history, where, more, id, put, place }) {
   const member = team()[key] ?? { name: "Manager", role: "Takes the owner's orders and hands them to the team" };
   const route = manager().route(config().models.chat);
   if (!route.ok) {
-    sayOnce(place, route.error);
+    // Which agents this computer has is only known once the engine is up: until then the order waits without a word.
+    if (["ready", "failed", undefined].includes(engineState().state)) sayOnce(place, route.error);
     return { text: "", escalate: true, ok: false, blocked: route.error, err: route.error };
   }
   // Only Claude Code answers this way. With another agent the message goes straight to the member, who answers in full.

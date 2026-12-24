@@ -116,6 +116,8 @@ kbd { font: 500 var(--fs-xs) / 16px var(--font); color: var(--muted); white-spac
 .av-64 { width: 64px; height: 64px; font-size: 21px; }
 .av-96 { width: 96px; height: 96px; font-size: 30px; }
 .av-img { position: absolute; inset: 0; border-radius: 50%; overflow: hidden; }
+.av-mark { border-radius: 28%; background: none; cursor: default; }
+.av-mark img { width: 100%; height: 100%; }
 .av-img img { display: block; width: 100%; height: 100%; }
 .av.pop .av-img img { animation: cf-swap 0.32s var(--ease); }
 @keyframes cf-swap { from { opacity: 0; filter: blur(3px); } }

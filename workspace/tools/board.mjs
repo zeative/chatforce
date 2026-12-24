@@ -118,6 +118,8 @@ function shortNote(note) {
   return (end > 80 ? cut.slice(0, end + 1) : cut.replace(/\s+\S*$/, "") + "…").trim();
 }
 
+// Discord has nothing but the text to tell messages apart by; Chatforce shows a task's state itself.
+const sign = (emoji) => (discordOn() ? `${emoji} ` : "");
 function announce(p, who, text) {
   discord(["say", who, text, "--channel", p.channel ?? p.slug], who);
 }
@@ -287,7 +289,7 @@ if (import.meta.main) {
       const summary = typeof flags.summary === "string" && flags.summary.trim() ? flags.summary.trim() : "";
       const t = setStatus(slug, id, "done", note ?? "", { files, nudged: false, ...(summary ? { summary } : {}) });
       // The channel is read by people: post the plain summary, keep the full technical note on the board.
-      announce(p, t.owner, `✅ **#${t.id} ${t.title}** done\n${summary || shortNote(note ?? "")}`);
+      announce(p, t.owner, `${sign("✅")}**#${t.id} ${t.title}** done\n${summary || shortNote(note ?? "")}`);
       console.log(`OK: #${id} done. Tasks waiting for it start automatically.`);
     } else if (cmd === "block") {
       const p = need(loadProject(slug));
@@ -303,7 +305,7 @@ if (import.meta.main) {
         );
       const to = typeof flags.to === "string" ? flags.to : config().lead;
       const t = setStatus(slug, id, "blocked", note, { needs: to });
-      announce(p, t.owner, `🚫 **#${t.id} ${t.title}** is blocked, needs ${team()[to]?.name ?? to}: ${note}`);
+      announce(p, t.owner, `${sign("🚫")}**#${t.id} ${t.title}** is blocked, needs ${team()[to]?.name ?? to}: ${note}`);
       const { enqueue } = await import("./agent.mjs");
       enqueue({
         target: to,
@@ -335,7 +337,7 @@ if (import.meta.main) {
       const [id, note] = rest;
       if (!note) die(`Usage: ${cmd} <slug> <id> "<note>"`);
       const t = setStatus(slug, id, "todo", `${cmd === "reopen" ? "Reopened" : "Answer"} from ${me}: ${note}`, { nudged: false, failed: 0, needs: undefined });
-      announce(p, me, `↩️ **#${t.id} ${t.title}** ${cmd === "reopen" ? "reopened" : "continues"}: ${note}`);
+      announce(p, me, `${sign("↩️")}**#${t.id} ${t.title}** ${cmd === "reopen" ? "reopened" : "continues"}: ${note}`);
       console.log(`OK: #${id} is back in ${t.owner}'s queue.`);
     } else if (cmd === "assign") {
       need(loadProject(slug));
@@ -356,8 +358,8 @@ if (import.meta.main) {
       updateProject(slug, (x) => (x.status = "closed"));
       refreshBoard(slug);
       if (rest[0]) {
-        announce(p, me, `🏁 Project finished: ${rest[0]}`);
-        discord(["say", me, `🏁 **${p.name}** is finished: ${rest[0]}`, "--channel", config().channels.reports], me);
+        announce(p, me, `${sign("🏁")}Project finished: ${rest[0]}`);
+        discord(["say", me, `${sign("🏁")}**${p.name}** is finished: ${rest[0]}`, "--channel", config().channels.reports], me);
       }
       console.log(`OK: project ${slug} closed.`);
     } else console.log(usage(import.meta.url));
