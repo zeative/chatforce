@@ -29,7 +29,7 @@ export function pageHeaders(host, base) {
   return {
     "Content-Security-Policy": [
       "sandbox allow-scripts", "default-src 'none'", `script-src ${own} 'unsafe-inline' 'unsafe-eval' data: blob:`, `style-src ${own} 'unsafe-inline' data: blob:`, `img-src ${own} data: blob:`, `font-src ${own} data: blob:`,
-      `media-src ${own} data: blob:`, `connect-src ${own} data: blob:`, "worker-src blob: data:", "frame-src 'none'", "object-src 'none'", "form-action 'none'", "base-uri 'none'", `frame-ancestors http://${host} https://${host}`, "webrtc 'block'",
+      `media-src ${own} data: blob:`, `connect-src ${own} data: blob:`, "worker-src blob: data:", "frame-src 'none'", "object-src 'none'", "form-action 'none'", "base-uri 'none'", `frame-ancestors http://${host} https://${host}`,
     ].join("; "),
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",

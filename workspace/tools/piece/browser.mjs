@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { spawn } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { WINDOWS, alive, baseEnv, endProcess, which } from "../os.mjs";
+import { WINDOWS, alive, baseEnv, which } from "../os.mjs";
 
 const HOME = homedir();
 const MAC = process.platform === "darwin";
@@ -48,6 +48,12 @@ export function findBrowser({ engine } = {}) {
   return null;
 }
 
+// Waits for a promise, but no longer than ms. Its timer goes as well, or the program would stay until it rings.
+function within(ms, promise) {
+  let timer;
+  return Promise.race([promise, new Promise((r) => (timer = setTimeout(r, ms)))]).finally(() => clearTimeout(timer));
+}
+
 // ---------- one at a time ----------
 // `dir` is the lock: a folder that says who holds it and where the browser's own folder is. One whose process is gone is
 // taken over, and the browser it may have left behind is asked to close.
@@ -87,7 +93,7 @@ async function closeLeft(profile) {
   if (!at) return;
   try {
     const c = await connect(at);
-    await Promise.race([c.send("Browser.close"), Bun.sleep(1500)]);
+    await within(1500, c.send("Browser.close"));
     c.close();
   } catch {}
   rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
@@ -141,14 +147,19 @@ async function start(exe, more) {
   // A Chromium from the Snap store can only write in its own folder.
   const snap = join(HOME, "snap", "chromium", "common");
   const profile = mkdtempSync(join(/\/snap\//.test(exe) && existsSync(snap) ? snap : tmpdir(), "chatforce-look-"));
-  const child = spawn(exe, [...ARGS, ...more, `--user-data-dir=${profile}`, "about:blank"], { stdio: ["ignore", "ignore", "pipe"], windowsHide: true, env: baseEnv() });
+  const child = spawn(exe, [...ARGS, ...more, `--user-data-dir=${profile}`, "about:blank"], { stdio: ["ignore", "ignore", "pipe"], windowsHide: true, env: { ...baseEnv(), ...(process.platform === "linux" ? { TMPDIR: profile } : {}) } });
   let said = "";
   child.stderr.on("data", (d) => (said = (said + d).slice(-4000)));
   child.on("error", (e) => (said += e.message));
   const kill = () => child.kill("SIGKILL");
   process.on("exit", kill);
   const stop = async () => {
-    await endProcess(child, 3000).catch(() => {});
+    if (child.exitCode === null && child.signalCode === null && child.pid) {
+      const gone = new Promise((r) => child.once("exit", r));
+      await within(2500, gone); // it was asked to close
+      kill();
+      await within(2500, gone);
+    }
     process.off("exit", kill);
     rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   };
@@ -161,6 +172,7 @@ async function start(exe, more) {
     }
     await Bun.sleep(50);
   }
+  kill();
   await stop();
   throw new Error(`${exe} didn't start${said ? `: ${said.trim().split("\n").at(-1).slice(0, 300)}` : ""}`);
 }
@@ -171,7 +183,7 @@ export async function withBrowser({ exe, lock, wait = 90_000, limit = 120_000 },
   let b;
   const stopAll = async () => {
     if (b) {
-      await Promise.race([b.cdp.send("Browser.close").catch(() => {}), Bun.sleep(1000)]);
+      await within(1000, b.cdp.send("Browser.close").catch(() => {}));
       b.cdp.close();
       await b.stop();
     }
@@ -230,7 +242,7 @@ async function openPage(cdp, url, { width = 1440, height = 900, scale = 1, touch
   if (touch) await send("Emulation.setTouchEmulationEnabled", { enabled: true });
   const nav = await send("Page.navigate", { url });
   if (nav.errorText) throw new Error(`the page didn't open: ${nav.errorText}`);
-  await Promise.race([load, Bun.sleep(15_000)]);
+  await within(15_000, load);
   await ready();
   return {
     said, run, size, ready, send, on: (f) => cdp.on((m) => m.sessionId === sessionId && f(m)),

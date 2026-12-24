@@ -113,7 +113,7 @@ function sheet(items, W, H, { cover = false, columns = 0 } = {}) {
     let x = pad;
     for (const i of items) (html += box(i, x, pad, i.w * k, i.h * k)), (x += i.w * k + gap);
   }
-  return { height: Math.round(height), html: `<!DOCTYPE html><meta charset="utf-8"><style>body{margin:0;background:#1f1f23;overflow:hidden}figure{position:absolute;margin:0;overflow:hidden;border-radius:${cover ? 0 : 8}px;background:#fff}img{display:block;width:100%}figcaption{position:absolute;font:500 14px system-ui,sans-serif;color:#b9b9c2;white-space:nowrap;overflow:hidden}</style>${html}` };
+  return { height: Math.round(height), html: `<!DOCTYPE html><meta charset="utf-8"><style>body{margin:0;background:#1f1f23;overflow:hidden}figure{position:absolute;margin:0;overflow:hidden;border-radius:${cover ? 0 : 8}px;background:#fff}img{display:block;width:100%;min-height:100%}figcaption{position:absolute;font:500 14px system-ui,sans-serif;color:#b9b9c2;white-space:nowrap;overflow:hidden}</style>${html}` };
 }
 
 export async function look(p, { exe }) {
