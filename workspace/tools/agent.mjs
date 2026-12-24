@@ -356,7 +356,7 @@ function putBack(run, error) {
 
 const engine = createEngine({
   dir: ENGINE,
-  env: { PATH, ...(LOCAL ? { GIT_CONFIG_GLOBAL: join(WORKSPACE, "..", "gitconfig"), GH_CONFIG_DIR: join(WORKSPACE, "..", "gh") } : {}) },
+  env: { PATH },
   log: (m) => console.log(`[${new Date().toISOString()}] ${m}`),
   progress: (p) => sayEngine({ state: p < 1 ? "getting" : "starting", progress: Math.round(p * 100) }),
 });
@@ -365,12 +365,9 @@ const CODERS = {
   claudeAgent: { id: "claude", name: "Claude Code", auto: true },
   codex: { id: "codex", name: "Codex", auto: true },
   opencode: { id: "opencode", name: "OpenCode" },
-  cursor: { id: "cursor", name: "Cursor", auto: true },
+  cursor: { id: "grok", name: "Grok Build", auto: true },
   antigravity: { id: "antigravity", name: "Antigravity", auto: true },
   kiro: { id: "kiro", name: "Kiro" },
-  pi: { id: "pi", name: "Pi" },
-  muse: { id: "muse", name: "Muse Code", auto: true },
-  fx: { id: "fx", name: "fx", auto: true },
 };
 let engineNow = {};
 function sayEngine(more) {

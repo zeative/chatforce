@@ -59,7 +59,7 @@ const DEFAULTS = {
     projectWakes: 150,
     contextRotateTokens: 120000,
     routineMergeSeconds: 120,
-    chatPerDay: 80,
+    chatPerDay: 1000,
   },
 };
 

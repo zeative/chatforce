@@ -149,7 +149,7 @@ async function reply(msg) {
 // ---------- the owner writes in the web app ----------
 // m = { text, reply?: the id of the message it answers, files?: [{ file, name }] in outbox/att }
 export async function fromHq(m) {
-  const text = String(m.text ?? "").trim().slice(0, 2000);
+  const text = String(m.text ?? "").trim().slice(0, 8000);
   const files = takeUploads(m.files, FILES, (f, why) => log("COMMANDS", "file skipped", f, why));
   if (!text && !files.length) throw new Error("empty message");
   const replyTo = /^\d{15,25}$/.test(String(m.reply ?? "")) ? quoteOf(String(m.reply)) : null;

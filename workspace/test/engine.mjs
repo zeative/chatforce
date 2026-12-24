@@ -18,6 +18,8 @@ if (cmd === "auth") {
 const file = (name, fallback) => (existsSync(join(ROOT, name)) ? readFileSync(join(ROOT, name), "utf8") : fallback);
 const note = (v) => appendFileSync(join(ROOT, "calls.jsonl"), JSON.stringify(v) + "\n");
 mkdirSync(DATA, { recursive: true });
+const parent = process.ppid;
+setInterval(() => process.ppid !== parent && setTimeout(process.exit, 20_000, 0), 2000); // a test that is over leaves nothing behind
 let settings = { providerInstances: {}, mcpServers: {} };
 let seq = 0;
 const threads = new Map(existsSync(join(DATA, "threads.json")) ? JSON.parse(readFileSync(join(DATA, "threads.json"), "utf8")).map((t) => [t.id, { ...t, runs: new Map(), listeners: new Set() }]) : []);

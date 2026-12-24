@@ -13,13 +13,14 @@
 // The protocol is Effect RPC over a WebSocket, as JSON: { _tag: "Request", id, tag, payload } goes out, Chunk and Exit
 // come back. Only what Chatforce needs of it is here.
 
-import { existsSync, mkdirSync, readFileSync, rmSync, chmodSync, renameSync, readdirSync, createWriteStream, openSync, closeSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, chmodSync, renameSync, readdirSync, createWriteStream, openSync, closeSync } from "node:fs";
 import { join, dirname, basename } from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 import { once } from "node:events";
+import { WINDOWS, alive } from "./os.mjs";
 
 const PROTOCOL = "2";
 const START_MS = 90_000; // a first start sets its database up
@@ -85,6 +86,20 @@ export async function install(dir, progress = () => {}) {
   for (const v of readdirSync(versions)) if (v !== version && !v.startsWith(".")) rmSync(join(versions, v), { recursive: true, force: true });
   progress(1);
   return exe;
+}
+
+// What a process was started with, to be sure a number still means the same program.
+function commandLine(pid) {
+  const [cmd, args] = WINDOWS ? ["tasklist", ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"]] : ["ps", ["-p", String(pid), "-o", "command="]];
+  return spawnSync(cmd, args, { encoding: "utf8", windowsHide: true }).stdout ?? "";
+}
+// An engine whose daemon was killed runs on, and holds the data the next one needs.
+async function endLeftover(file, exe) {
+  const pid = Number(existsSync(file) ? readFileSync(file, "utf8") : 0);
+  if (!pid || !alive(pid) || !commandLine(pid).includes(basename(exe))) return;
+  process.kill(pid, "SIGTERM");
+  for (let i = 0; i < 60 && alive(pid); i++) await sleep(100);
+  if (alive(pid)) process.kill(pid, "SIGKILL");
 }
 
 const freePort = () =>
@@ -238,11 +253,14 @@ export function createEngine({ dir, env = {}, log = console.log, progress = () =
     if (server) return;
     const exe = await install(dir, progress);
     mkdirSync(home, { recursive: true, mode: 0o700 });
+    const pidFile = join(dir, "engine.pid");
+    await endLeftover(pidFile, exe);
     const port = await freePort();
     const out = openSync(join(dir, "engine.log"), "w", 0o600);
     const p = spawn(exe, ["serve", "--host", "127.0.0.1", "--port", String(port)], { cwd: home, env: base(), stdio: ["ignore", out, out], windowsHide: true });
     closeSync(out);
     child = p;
+    if (p.pid) writeFileSync(pidFile, String(p.pid));
     p.once("error", (e) => log(`the engine can't start: ${e.message}`));
     p.once("exit", (code, signal) => {
       if (child !== p) return;

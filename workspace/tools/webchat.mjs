@@ -397,10 +397,10 @@ async function loop() {
     for (const { f } of ready) {
       const path = join(OUTBOX, f);
       try {
-        if (statSync(path).size > 16_384) throw new Error("file too large");
+        if (statSync(path).size > 65_536) throw new Error("file too large");
         const m = JSON.parse(readFileSync(path, "utf8"));
         const text = String(m.text ?? "").trim();
-        if ((!text && !(Array.isArray(m.files) && m.files.length)) || text.length > 2000) throw new Error("empty or too long");
+        if ((!text && !(Array.isArray(m.files) && m.files.length)) || text.length > 8000) throw new Error("empty or too long");
         // To the Manager. One at a time and in order, without holding up the rest; it doesn't count for the daily limit.
         if (m.type === "commands") {
           commands = commands.then(() => fromHq(m)).catch((e) => log("REFUSED", f, e.message));

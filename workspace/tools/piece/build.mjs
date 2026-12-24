@@ -80,6 +80,8 @@ function inject(html, more) {
   return m ? m[0] + more + html.slice(m[0].length) : `<!DOCTYPE html>${more}${html}`;
 }
 // A board that is as tall as its content has no window whose height "100vh" could mean; there it means the usual screen.
+const SCREENS = (w) => (w < 600 ? 844 : w < 1000 ? 1112 : 900);
+const SCREEN = `<script>if (location.search === "?auto") document.documentElement.style.setProperty("--piece-vh", (${SCREENS})(innerWidth) / 100 + "px")</script>`;
 const vh = (css) => css.replace(/(?<![\w-])(\d*\.?\d+)[sld]?vh\b/g, "calc($1 * var(--piece-vh, 1vh))");
 const vhInPage = (html) => html.replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gi, (_, a, css, b) => a + vh(css) + b).replace(/(\sstyle\s*=\s*)("[^"]*"|'[^']*')/gi, (_, a, v) => a + vh(v));
 
@@ -114,6 +116,7 @@ ${body}
 </html>
 `;
 
+export const viewKey = (v) => (v.w ? `${v.file}@${v.w}` : v.file);
 const text = (v, max = 80) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, max) : "");
 const number = (v, min, max) => (Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : null);
 const titleOf = (path) => {
@@ -139,6 +142,7 @@ export async function build(dir) {
   const plain = new Map();
   let views = [];
   const downloads = [];
+  // A page that adapts to its width can be on several boards, so a view is its file and its width.
   const need = (path, what) => {
     if (typeof path !== "string" || !files.has(path)) throw new Error(`${what}: there is no ${path || "such file"} in the folder`);
     return path;
@@ -154,8 +158,8 @@ export async function build(dir) {
       const file = need(b?.file, "piece.json, boards");
       const w = number(b.w, 120, 4000) ?? 1440;
       const h = number(b.h, 80, 12000);
-      const screen = w < 600 ? 844 : w < 1000 ? 1112 : 900;
-      views.push({ file, title: text(b.title) || titleOf(file), x: number(b.x, -40000, 40000) ?? x, y: number(b.y, -40000, 40000) ?? 0, w, h: h ?? screen, ...(h ? {} : { auto: true }) });
+      const screen = SCREENS(w);
+      views.push({ file, title: text(b.title) || titleOf(file), x: number(b.x, -40000, 40000) ?? x, y: number(b.y, -40000, 40000) ?? 0, w, h: h ?? screen, ...(h ? {} : { auto: true, query: "?auto" }) });
       x = views.at(-1).x + w + 120;
     }
     for (const [path, body] of files) if (ext(path) === "css") built.set(path, Buffer.from(vh(body.toString("utf8"))));
@@ -211,12 +215,14 @@ export async function build(dir) {
   for (const [path, body] of files)
     if (isPage(path) && !built.has(path)) {
       const html = body.toString("utf8");
-      const board = kind === "design" && views.find((v) => v.file === path);
-      put(path, kind === "design" ? vhInPage(html) : html, board ? `<style>:root{--piece-vh:${board.h / 100}px}</style>` : "");
+      put(path, kind === "design" ? vhInPage(html) : html, kind === "design" ? SCREEN : "");
     }
   // One file that opens anywhere.
   if (kind === "slides") downloads.push({ id: "html", name: "HTML", body: Buffer.from(deck(title, views.map((v) => alone(v.file, files, plain, built)))) });
-  else if (kind !== "model") for (const v of views) downloads.push({ id: views.length > 1 ? `html-${views.indexOf(v) + 1}` : "html", name: views.length > 1 ? `HTML, ${v.title}` : "HTML", body: Buffer.from(alone(v.file, files, plain, built)) });
+  else if (kind !== "model") {
+    const pages = views.filter((v, i) => views.findIndex((o) => o.file === v.file) === i);
+    pages.forEach((v, i) => downloads.push({ id: pages.length > 1 ? `html-${i + 1}` : "html", name: pages.length > 1 ? `HTML, ${v.title}` : "HTML", body: Buffer.from(alone(v.file, files, plain, built)) }));
+  }
   return { kind, title, files, built, plain, views, downloads, notes: [...new Set(notes)] };
 }
 

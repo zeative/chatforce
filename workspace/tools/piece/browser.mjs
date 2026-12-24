@@ -137,6 +137,7 @@ async function connect(url) {
 const ARGS = [
   "--headless=new", "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", "--mute-audio", "--disable-extensions",
   "--disable-background-networking", "--disable-component-update", "--disable-sync", "--disable-default-apps", "--password-store=basic", "--use-mock-keychain",
+  ...(process.platform === "linux" ? ["--disable-dev-shm-usage"] : []), // a container has little of it, and big pictures need a lot
   "--force-color-profile=srgb", "--disable-features=Translate,MediaRouter,OptimizationHints",
   // 3D without a graphics card, the same picture everywhere.
   "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist",

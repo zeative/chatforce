@@ -13,7 +13,8 @@
 //   (--project <slug> when the command doesn't run in the project's folder)
 //
 // piece.json: { "kind", "title" } and
-//   design     "boards": [{ "file", "title", "w", "h"?, "x"?, "y"? }]; without h a board is as tall as its content
+//   design     "boards": [{ "file", "title", "w", "h"?, "x"?, "y"? }]; without h a board is as tall as its content.
+//                                          One page that adapts can be on several boards, each with its own w
 //   page       "entry": "index.html"         document   "entry": "document.md" (Markdown; --- is a new page on paper)
 //   slides     01.html, 02.html …: one <section> of 1280 x 720 each, all with deck.css
 //   model      "entry": model.js (JSCAD) or a .glb; "camera": "35deg 65deg auto", "background": "#18181b"
@@ -27,7 +28,7 @@ import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { AGENTS, CHANNEL_LOG, ENGINE, PROJECTS, TOOLS, channelPost, die, discord, parseArgs, readJson, team, usage, whoami, writeJson } from "./lib.mjs";
 import { BUN, replaceFile } from "./os.mjs";
-import { KINDS, SLIDE, build, pageHeaders, readFolder, typeOf } from "./piece/build.mjs";
+import { KINDS, SLIDE, build, pageHeaders, readFolder, typeOf, viewKey } from "./piece/build.mjs";
 import { findBrowser, withBrowser } from "./piece/browser.mjs";
 
 export const STORE = join(AGENTS, "_pieces");
@@ -143,7 +144,8 @@ export async function look(p, { exe }) {
     },
   });
   const url = (v) => `http://127.0.0.1:${server.port}${base}${v.file.split("/").map(encodeURIComponent).join("/")}${v.query ?? ""}`;
-  const name = (v, more = "") => `${(v.source ?? v.file).replace(/\.[^.]+$/, "").replace(/[^\w-]+/g, "-")}${more}.png`;
+  const twice = new Set(views.map((v) => v.file)).size < views.length;
+  const name = (v, more = "") => `${(twice ? v.title.toLowerCase() : (v.source ?? v.file).replace(/\.[^.]+$/, "")).replace(/[^\w-]+/g, "-")}${more}.png`;
   try {
     await withBrowser({ exe, lock: join(STORE, ".browser") }, async ({ open }) => {
       const compose = async (file, items, w, h, o = {}) => {
@@ -155,7 +157,7 @@ export async function look(p, { exe }) {
         return at;
       };
       const tell = (page, v, facts, fixed) => {
-        const at = v.source ?? v.file;
+        const at = twice ? `${v.file}, ${v.title}` : (v.source ?? v.file);
         for (const s of page.said) out.notes.push(`${at}: ${s}`);
         for (const s of facts?.images ?? []) out.notes.push(`${at}: the image ${s} doesn't load.`);
         for (const s of facts?.wide ?? []) out.notes.push(`${at}: too wide, ${s} of ${fixed?.w}.`);
@@ -168,12 +170,12 @@ export async function look(p, { exe }) {
           const facts = await page.run(FACTS);
           let h = v.h;
           if (v.auto) {
-            h = out.sizes[v.file] = Math.min(12000, Math.max(120, facts.h));
+            h = out.sizes[viewKey(v)] = Math.min(12000, Math.max(120, facts.h));
             await page.size(v.w, h);
             await page.ready();
           }
           pics.push({ src: name(v), w: v.w, h, label: v.title });
-          out.lines.push([`${v.file}  ${v.w} x ${h}`, keep(name(v), await page.shot())]);
+          out.lines.push([`${twice ? v.title : v.file}  ${v.w} x ${h}`, keep(name(v), await page.shot())]);
           tell(page, v, facts, { w: v.w, h: v.auto ? 0 : v.h });
           await page.close();
         }
@@ -326,7 +328,7 @@ export async function show(p, me, note, { ids = [], exe } = {}) {
   const thumb = pic("thumb.webp");
   const x = {
     by: me, kind: made.kind, title: made.title, note: said(note),
-    views: made.views.map((v) => (looked && seen.sizes?.[v.file] ? { ...v, h: seen.sizes[v.file] } : v)),
+    views: made.views.map((v) => (looked && seen.sizes?.[viewKey(v)] ? { ...v, h: seen.sizes[viewKey(v)] } : v)),
     files: put(made.files), built: put(made.built),
     downloads: [...(pdf ? [{ id: "pdf", name: "PDF", body: pdf }] : []), ...made.downloads].map((d) => ({ id: d.id, name: d.name, file: keepFile(p, d.body), size: d.body.length })),
     ...(thumb ? { thumb: keepFile(p, thumb) } : {}), ...(looked && seen.pages ? { pages: seen.pages } : {}), ...(ids.length ? { fixes: ids } : {}),
@@ -372,9 +374,9 @@ ${body}
 `;
 const STARTS = {
   design: (t) => ({
-    "piece.json": { kind: "design", title: t, boards: [{ file: "desktop.html", title: "Desktop", w: 1440 }, { file: "phone.html", title: "Phone", w: 390 }] },
+    "piece.json": { kind: "design", title: t, boards: [{ file: "index.html", title: "Desktop", w: 1440 }, { file: "index.html", title: "Tablet", w: 834 }, { file: "index.html", title: "Phone", w: 390 }] },
     "styles.css": "* { box-sizing: border-box; }\nbody { margin: 0; font: 16px/1.5 system-ui, sans-serif; }\n",
-    "desktop.html": page(t, `<h1>${escape(t)}</h1>`), "phone.html": page(t, `<h1>${escape(t)}</h1>`),
+    "index.html": page(t, `<h1>${escape(t)}</h1>`),
   }),
   page: (t) => ({ "piece.json": { kind: "page", title: t }, "styles.css": "* { box-sizing: border-box; }\nbody { margin: 0; font: 16px/1.5 system-ui, sans-serif; }\n", "index.html": page(t, `<h1>${escape(t)}</h1>`) }),
   document: (t) => ({ "piece.json": { kind: "document", title: t }, "document.md": `# ${t}\n\nOne sentence that says what this is about.\n\n## First heading\n\nText.\n` }),

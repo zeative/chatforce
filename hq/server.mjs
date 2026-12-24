@@ -13,13 +13,15 @@
 //   CHATFORCE_INSECURE_COOKIE=1   for a client that doesn't say how it got here, assume plain http (a browser says)
 //   CHATFORCE_TRUST_CLOUDFLARE=1  only Cloudflare can reach this server, so its CF-Connecting-IP header says who is asking
 //   PORT          default 3000
-import { readFileSync, statSync, readdirSync, writeFileSync, renameSync, unlinkSync, existsSync, mkdirSync, chmodSync } from "node:fs";
+//   CF_LOCAL=1    on someone's own computer, started by workspace/tools/local.mjs (docs/local.md)
+import { readFileSync, statSync, readdirSync, writeFileSync, unlinkSync, existsSync, mkdirSync, chmodSync } from "node:fs";
 import { join, extname } from "node:path";
 import { createHmac, randomUUID } from "node:crypto";
 import { isIP } from "node:net";
 import { settingsModule, authModule } from "./settings.mjs";
 import { pieces } from "./pieces.mjs";
-import { readBytes, readTail, readJson, parseJson, parseLines, plainText, cut, cutStart, clean, isObj, obj, objects, str, num, when } from "./files.mjs";
+import { fromSupervisor, localAuth } from "./local.mjs";
+import { readBytes, readTail, readJson, replaceFile, parseJson, parseLines, plainText, cut, cutStart, clean, isObj, obj, objects, str, num, when } from "./files.mjs";
 
 const DATA = process.env.DATA_DIR || "/data";
 const OUTBOX = process.env.OUTBOX_DIR || "/outbox";
@@ -28,6 +30,8 @@ const STATE = process.env.STATE_DIR || "/state";
 const env = (name) => process.env[`CHATFORCE_${name}`] || process.env[`HQ_${name}`] || "";
 const PASSWORD = env("PASSWORD");
 const PORT = Number(process.env.PORT) || 3000;
+const LOCAL = process.env.CF_LOCAL === "1";
+const HOST = `127.0.0.1:${PORT}`; // the one name the local server answers to
 // The session cookie may only travel over https, unless the browser itself says it came over plain http (a first
 // run on localhost or a home network): a Secure cookie would be dropped there and signing in would seem to do nothing.
 const secure = (req) => {
@@ -52,9 +56,10 @@ const RUNNING = join(AGENTS, "_running.json");
 const AVATARS = join(STATE, "avatars.json");
 const MARKS = join(STATE, "marks.json"); // the owner's reactions and pinned messages
 const SESSION_DAYS = 7;
-const CHAT_PER_HOUR = 10; // to one member in a direct message
-const CHANNEL_PER_HOUR = 20; // in one channel
-const CHAT_PER_DAY = 80; // everything together
+const CHAT_PER_HOUR = 120; // to one member in a direct message
+const CHANNEL_PER_HOUR = 120; // in one channel
+const CHAT_PER_DAY = 1000; // everything together
+const TEXT_MAX = 8000; // characters in a message
 const MAX_MENTIONS = 5;
 const COMMANDS_PER_HOUR = 60; // to the Manager; doesn't count toward CHAT_PER_DAY (it wakes no agent by itself)
 // Attachments, as on Discord: up to ten files of any kind with a message.
@@ -79,7 +84,7 @@ const MSG = {
   noMember: "member not found",
   badOrigin: "Invalid origin.",
   noWebChat: (n) => `${n} doesn't take messages from the web.`,
-  length: "A message must be 1–2000 characters, or have a file attached.",
+  length: "A message must be 1–8000 characters, or have a file attached.",
   hourLimit: `Limit of ${CHAT_PER_HOUR} messages per hour to this member reached.`,
   channelHourLimit: `Limit of ${CHANNEL_PER_HOUR} messages per hour in this channel reached.`,
   noChannel: "That channel doesn't take messages.",
@@ -134,10 +139,28 @@ const teamFile = () => TEAM.find((f) => existsSync(f)) ?? TEAM[0];
 
 // ---------- data ----------
 let settings = null; // settings.mjs, set up once the helpers below exist
+// Which Chatforce this is, for apps that know several: random, and the same for as long as its state is.
+let myId = null;
+function environmentId() {
+  if (myId) return myId;
+  const file = join(STATE, "id");
+  try {
+    myId = readFileSync(file, "utf8").trim();
+  } catch {}
+  if (/^[0-9a-f-]{36}$/.test(myId ?? "")) return myId;
+  myId = randomUUID();
+  try {
+    writeFileSync(file, `${myId}\n`);
+  } catch {}
+  return myId;
+}
 function meta() {
   const c = obj(readJSON(CONFIG));
   const brand = env("BRAND") || "Chatforce";
   return {
+    app: "chatforce",
+    id: environmentId(),
+    local: LOCAL,
     brand,
     lang: "en",
     company: settings?.overrides().company || env("COMPANY") || str(c.company, 60) || brand,
@@ -207,7 +230,7 @@ function writeState(file, data) {
   const tmp = join(STATE, `.${randomUUID()}.tmp`);
   try {
     writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o640 });
-    renameSync(tmp, file);
+    replaceFile(tmp, file);
     return true;
   } catch {
     try {
@@ -489,6 +512,10 @@ function activity() {
   return { all, projects, dms, commands: commandsAt };
 }
 
+// A project's runs, the ones at work first, then the newest finished ones. A finished run says how it went in numbers
+// ({ end, ms, ok, did }), so a chat can show it as one line without its log. Reading a long log takes a moment, so a
+// request reads only a few it hasn't seen; the rest come without numbers and follow with the next request.
+const NEW_LOGS = 8;
 function runsOf(project, limit = 12) {
   const all = [];
   const act = running();
@@ -503,8 +530,32 @@ function runsOf(project, limit = 12) {
   all.sort((a, b) => (a.file < b.file ? 1 : -1));
   const isRunning = (r) => act.some((x) => x.agent === r.agent && x.file === r.file);
   const live = all.filter(isRunning).map((r) => ({ ...r, running: true }));
-  const done = all.filter((r) => !isRunning(r)).slice(0, limit).map((r) => ({ ...r, running: false }));
+  let left = NEW_LOGS;
+  const done = all.filter((r) => !isRunning(r)).slice(0, limit).map((r) => {
+    const path = runPath(r.agent, r.file);
+    if (!endCache.has(path) && left-- <= 0) return { ...r, running: false };
+    return { ...r, running: false, ...runEnd(path) };
+  });
   return [...live, ...done];
+}
+// How a finished run went: when it ended, how long it took, whether it worked, and its tool calls counted by name.
+const endCache = new Map(); // path → { st, v }
+function runEnd(path) {
+  const st = stamp(path);
+  const hit = endCache.get(path);
+  if (hit?.st === st) return hit.v;
+  const open = runCache.has(path);
+  const c = parseRun(path);
+  if (!open) runCache.delete(path); // only its numbers are wanted; the log itself is kept for whoever opens it
+  const last = (t) => c?.items.findLast((x) => x.t === t);
+  const start = Date.parse(c?.meta.at ?? "");
+  const res = last("result");
+  // A log without a last line stops when the file did.
+  const end = last("end")?.at ?? (start && res?.ms ? when(start + res.ms) : null) ?? when(Number(st.split(":")[0]));
+  const v = c ? { end, ms: res?.ms ?? (start ? Math.max(0, Date.parse(end) - start) : null), ok: res ? res.ok : null, did: Object.fromEntries([...c.did].slice(0, 40)) } : {};
+  endCache.set(path, { st, v });
+  if (endCache.size > 1000) endCache.delete(endCache.keys().next().value);
+  return v;
 }
 
 // A run's stream-json log becomes a list of compact items, parsed incrementally (a log can be several MB).
@@ -522,7 +573,7 @@ const toolDesc = (input) => (typeof input?.description === "string" ? cut(input.
 function liveStep(c) {
   if (!c) return null;
   let n = 0;
-  for (const it of c.items) if (it.t === "tool") n++;
+  for (const x of c.did.values()) n += x;
   if (c.partial) return { kind: "write", n };
   for (let i = c.items.length - 1; i >= 0; i--) {
     const it = c.items[i];
@@ -540,7 +591,7 @@ function parseRun(path) {
   } catch {
     return null;
   }
-  if (!c || size < c.offset) c = { offset: 0, items: [], tools: new Map(), partial: "", meta: {} };
+  if (!c || size < c.offset) c = { offset: 0, items: [], tools: new Map(), did: new Map(), partial: "", meta: {} };
   if (size > c.offset) {
     const from = Math.max(c.offset, size - MAX_NEW);
     const buf = readBytes(path, from, size);
@@ -570,6 +621,7 @@ function runEvent(c, ev) {
       else if (b.type === "tool_use") {
         const item = { t: "tool", name: str(b.name, 80) || "tool", sum: toolSummary(b.input), desc: toolDesc(b.input), input: clip(asText(b.input), 3000), out: null, err: false };
         c.tools.set(b.id, item);
+        c.did.set(item.name, (c.did.get(item.name) ?? 0) + 1);
         c.items.push(item);
       }
     }
@@ -639,7 +691,7 @@ function chatOf(key) {
         if (step) (step.out = clip(x[2], 2500)), (step.err = x[1] === "✖");
         continue;
       }
-      if ((x = t.match(/^■ \S+ \(([^,]*), (\d+) [^,]+, (\d+) [^)]+\)/))) {
+      if ((x = t.match(/^■ \S+ \(([^,]*), (\d+) [^,]+, (\d+) ?[^)]+\)/))) {
         out.push({ id: idOf(at, from), from, at, kind: "done", ok: x[1] === "success", turns: Number(x[2]), ms: Number(x[3]) * 1000 });
         waiting.delete(from);
         continue;
@@ -677,7 +729,7 @@ function bridgeStatus() {
 // ---------- auth ----------
 // Password and sessions live in settings.mjs: CHATFORCE_PASSWORD until the password is changed in Settings, one session
 // per signed-in device so each can be listed and signed out.
-const auth = authModule({ STATE, PASSWORD, SESSION_DAYS, secure, createHmac });
+const auth = LOCAL ? localAuth({ STATE, secret: await fromSupervisor(), port: PORT }) : authModule({ STATE, PASSWORD, SESSION_DAYS, secure, createHmac });
 const validSession = (req) => !!auth.valid(req);
 // Wrong passwords and codes: five from one address, and that way in is closed to it for 15 minutes. Each way in counts its
 // own, so guessing pairing codes can't lock the owner out of the login page. There is no count over all addresses: anyone
@@ -796,7 +848,7 @@ function drop(msg) {
   const tmp = join(OUTBOX, `.${id}.tmp`);
   try {
     writeFileSync(tmp, JSON.stringify({ ...msg, at: new Date().toISOString() }), { mode: 0o660 });
-    renameSync(tmp, join(OUTBOX, `${id}.json`));
+    replaceFile(tmp, join(OUTBOX, `${id}.json`));
     return id;
   } catch {
     try {
@@ -889,7 +941,7 @@ function keepFiles(files) {
       const file = `${randomUUID()}.${ext}`;
       const tmp = join(dir, `.${file}.tmp`);
       writeFileSync(tmp, buf, { mode: 0o660 });
-      renameSync(tmp, join(dir, file));
+      replaceFile(tmp, join(dir, file));
       kept.push({ file, name });
     }
     return kept;
@@ -928,6 +980,15 @@ async function api(req, url, server) {
   const post = req.method === "POST";
 
   if (path === "/api/meta" && req.method === "GET") return json(meta());
+  if (LOCAL) {
+    if (path === "/api/local/enter" && req.method === "GET") {
+      const cookie = auth.enter(url.searchParams.get("t"));
+      if (!cookie) return json({ error: "Open Chatforce again." }, 403);
+      return new Response(null, { status: 302, headers: { ...HEADERS, Location: "/", "Set-Cookie": cookie, "Cache-Control": "no-store" } });
+    }
+    if (path === "/api/local/proof" && req.method === "GET") return json({ proof: auth.proof(url.searchParams.get("c")) });
+    if (/^\/api\/(setup|login|logout|pair)\b/.test(path)) return json({ error: MSG.notFound }, 404);
+  }
   // The first visit: no password anywhere yet. The code in the log shows that whoever sets one runs this server.
   if (path === "/api/setup" && req.method === "GET") {
     const m = meta();
@@ -1030,7 +1091,7 @@ async function api(req, url, server) {
     const p = url.searchParams.get("project");
     if (p && !SLUG.test(p)) return json({ error: MSG.badProject }, 400);
     const runs = runsOf(p, p ? 30 : 40);
-    return versioned(req, `${stamp(RUNNING)}|${runs.map((r) => r.file).join(",")}`, () => runs);
+    return versioned(req, `${stamp(RUNNING)}|${runs.map((r) => `${r.file}${r.end || r.running ? "" : "?"}`).join(",")}`, () => runs);
   }
   m = path.match(/^\/api\/run\/([a-z0-9-]+)\/([^/]+)$/);
   if (m && req.method === "GET") {
@@ -1083,8 +1144,8 @@ async function api(req, url, server) {
       if (!who.agent) return json({ error: MSG.noWebChat(who.name) }, 400);
       const msg = await readMessage(req);
       if (msg.error) return json({ error: msg.error }, msg.status ?? 400);
-      const text = plainText(str(msg.body?.text, 4000)).trim();
-      if ((!text && !msg.files.length) || text.length > 2000) return json({ error: MSG.length }, 400);
+      const text = plainText(str(msg.body?.text, TEXT_MAX + 1)).trim();
+      if ((!text && !msg.files.length) || text.length > TEXT_MAX) return json({ error: MSG.length }, 400);
       const limit = overLimit(who.key, CHAT_PER_HOUR, MSG.hourLimit);
       if (limit) return json({ error: limit }, 429);
       const files = keepFiles(msg.files);
@@ -1104,8 +1165,8 @@ async function api(req, url, server) {
     const body = msg.body;
     const project = body?.project == null ? null : str(body.project, 80);
     if (project !== null && !projects().some((p) => p.slug === project && p.status === "active")) return json({ error: MSG.noChannel }, 400);
-    const text = plainText(str(body?.text, 4000)).trim();
-    if ((!text && !msg.files.length) || text.length > 2000) return json({ error: MSG.length }, 400);
+    const text = plainText(str(body?.text, TEXT_MAX + 1)).trim();
+    if ((!text && !msg.files.length) || text.length > TEXT_MAX) return json({ error: MSG.length }, 400);
     const agents = new Set(members().filter((x) => x.agent).map((x) => x.key));
     const to = [...new Set(Array.isArray(body?.to) ? body.to.filter((k) => agents.has(k)) : [])].slice(0, MAX_MENTIONS);
     if (!to.length && !lead()) return json({ error: MSG.noChannel }, 400);
@@ -1135,9 +1196,9 @@ async function api(req, url, server) {
     if (!commands()) return json({ error: MSG.noCommands }, 400);
     const msg = await readMessage(req);
     if (msg.error) return json({ error: msg.error }, msg.status ?? 400);
-    const text = plainText(str(msg.body?.text, 4000)).trim();
+    const text = plainText(str(msg.body?.text, TEXT_MAX + 1)).trim();
     const reply = msg.body?.reply;
-    if (text.length > 2000 || (!text && !msg.files.length)) return json({ error: MSG.length }, 400);
+    if (text.length > TEXT_MAX || (!text && !msg.files.length)) return json({ error: MSG.length }, 400);
     const now = Date.now();
     const recent = (sent.get("@commands") || []).filter((t) => now - t < 3_600_000);
     sent.set("@commands", recent);
@@ -1179,7 +1240,7 @@ async function api(req, url, server) {
   return json({ error: MSG.notFound }, 404);
 }
 
-settings = settingsModule({ DATA, OUTBOX, STATE, json, members, team: rawTeam, projects, meta: metaFull, auth, bridgeStatus, spoken, limiter });
+settings = settingsModule({ DATA, OUTBOX, STATE, json, members, team: rawTeam, projects, meta: metaFull, auth, bridgeStatus, spoken, limiter, LOCAL });
 
 // Settings is a long answer (every catalog is in it) that is asked for again and again, so long answers travel compressed.
 async function squeeze(req, r) {
@@ -1194,6 +1255,7 @@ async function squeeze(req, r) {
 
 Bun.serve({
   port: PORT,
+  hostname: LOCAL ? "127.0.0.1" : "0.0.0.0",
   idleTimeout: 30,
   maxRequestBodySize: MAX_UPLOAD + 2 * 1024 * 1024,
   async fetch(req, server) {
@@ -1203,6 +1265,8 @@ Bun.serve({
     } catch {
       return new Response("Bad request", { status: 400 });
     }
+    // A page on the internet can point a name of its own at this computer. It would send that name.
+    if (LOCAL && req.headers.get("host") !== HOST) return new Response("Not here", { status: 421 });
     if (url.pathname === "/healthz") return new Response("ok");
     if (/^\/(p|api\/pieces)\//.test(`${url.pathname}/`)) return pieces(req, url, { DATA, STATE, json, listDir, projects, members, lead, validSession, sameOrigin, smallJson, overLimit, countSent, drop });
     if (url.pathname.startsWith("/api/")) {

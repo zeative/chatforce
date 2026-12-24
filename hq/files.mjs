@@ -1,12 +1,23 @@
 // Reading the agents' files. Programs that a model drives write them, so anything can be in there: half a line, a number
 // where a name should be, control characters, half an emoji, a pipe or a folder where a file should be. Nothing here
 // throws or waits, and what comes out is safe to show: plain text without control characters, and values of the type asked for.
-import { openSync, closeSync, fstatSync, readSync, constants } from "node:fs";
+import { openSync, closeSync, fstatSync, readSync, renameSync, constants } from "node:fs";
 
 const MAX_FILE = 64 * 1024 * 1024;
 const DEEPEST = 32;
 
 // ---------- files ----------
+// Windows refuses to replace a file that another program has open; it lets go in a moment.
+export function replaceFile(from, to) {
+  for (let i = 0; ; i++) {
+    try {
+      return renameSync(from, to);
+    } catch (e) {
+      if (process.platform !== "win32" || i >= 40) throw e;
+      Bun.sleepSync(25);
+    }
+  }
+}
 // Without O_NONBLOCK, opening a pipe that nobody writes to would hold the whole server. Only ordinary files are read.
 function openFile(path) {
   let fd;

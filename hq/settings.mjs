@@ -22,21 +22,30 @@
 //   note.button                                      the one thing to do about it
 //   option.group                                     a heading the option goes under; option.avatar a member's face
 //   toggle.actions                                   what else can be done with something that has a switch
-import { existsSync, mkdirSync, writeFileSync, renameSync, statSync, lstatSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync, statSync, lstatSync, realpathSync } from "node:fs";
 import { join, sep } from "node:path";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { randomUUID, scrypt, scryptSync, randomBytes, randomInt, timingSafeEqual, createHash } from "node:crypto";
 import { PROVIDERS, TOOLS, ROLES, SERVICES, brand, fill } from "./catalog.mjs";
-import { readText, readJson, parseLines, plainText, cut, clean, isObj, obj, objects as list, str, num, when } from "./files.mjs";
+import { readText, readJson, replaceFile, parseLines, plainText, cut, clean, isObj, obj, objects as list, str, num, when } from "./files.mjs";
 
 const SECRET_NAME = /^[A-Z][A-Z0-9_]{1,63}$/;
 const ID = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 // Claude subscription sign-ins belong to Claude Code itself (`claude auth login` in the container), never to the web app.
 const CLAUDE_LOGIN = /^CLAUDE(_CODE)?_?(OAUTH|SETUP)/;
 const CLAUDE_TOKEN = /^\s*sk-ant-o[ar]t/;
-const LOGIN_COMMAND = "docker compose exec chatforce claude auth login";
+const IN_DOCKER = "docker compose exec chatforce ";
 const START_COMMAND = "docker compose up -d";
+// How each coding agent is signed in to, and where it comes from. They keep their own accounts; Chatforce never sees them.
+const AGENTS = {
+  claude: { login: "claude auth login", href: "https://code.claude.com/docs/en/setup" },
+  codex: { login: "codex login", href: "https://developers.openai.com/codex/cli" },
+  opencode: { login: "opencode auth login", href: "https://opencode.ai/docs" },
+  grok: { login: "grok login", href: "https://docs.x.ai/build/overview" },
+  antigravity: { login: "agy login", href: "https://antigravity.google/docs" },
+  kiro: { login: "kiro-cli login", href: "https://kiro.dev/docs/cli" },
+};
 const MAX_SECRET = 16_384;
 const LANGUAGES = [["ar", "Arabic"], ["bn", "Bengali"], ["zh", "Chinese"], ["cs", "Czech"], ["da", "Danish"], ["nl", "Dutch"], ["en", "English"], ["tl", "Filipino"], ["fi", "Finnish"], ["fr", "French"], ["de", "German"], ["el", "Greek"], ["he", "Hebrew"], ["hi", "Hindi"], ["hu", "Hungarian"], ["id", "Indonesian"], ["it", "Italian"], ["ja", "Japanese"], ["ko", "Korean"], ["ms", "Malay"], ["no", "Norwegian"], ["fa", "Persian"], ["pl", "Polish"], ["pt", "Portuguese"], ["ro", "Romanian"], ["ru", "Russian"], ["es", "Spanish"], ["sv", "Swedish"], ["ta", "Tamil"], ["th", "Thai"], ["tr", "Turkish"], ["uk", "Ukrainian"], ["ur", "Urdu"], ["vi", "Vietnamese"]];
 // What the agent server accepted before it listed its own ops.
@@ -212,10 +221,11 @@ export async function reachable(address) {
 }
 
 export function settingsModule(ctx) {
-  const { DATA, OUTBOX, STATE, json, members, team, projects, meta, auth, bridgeStatus, spoken, limiter } = ctx;
+  const { DATA, OUTBOX, STATE, json, members, team, projects, meta, auth, bridgeStatus, spoken, limiter, LOCAL = false } = ctx;
+  const loginCommand = (id) => `${LOCAL ? "" : IN_DOCKER}${AGENTS[id].login}`;
   const SNAP = join(DATA, "agents", "_settings.json");
   const SECRET_FILES = [join(DATA, ".config", "chatforce", "secrets.env"), join(DATA, ".config", "zlabs", "secrets.env")];
-  const SKILL_DIRS = [join(DATA, ".claude", "skills"), join(DATA, ".claude", "skills-off"), join(DATA, "workspace", ".claude", "skills")];
+  const SKILL_DIRS = [...(LOCAL ? [join(DATA, "skills", ".claude", "skills"), join(DATA, "skills", ".claude", "skills-off")] : []), join(DATA, ".claude", "skills"), join(DATA, ".claude", "skills-off"), join(DATA, "workspace", ".claude", "skills")];
   const VOICE = join(DATA, "workspace", "layouts", "voice.json");
   const PROJECT_MODELS = join(DATA, "agents", "project-models.json");
   const HQSET = join(STATE, "settings.json");
@@ -274,6 +284,10 @@ export function settingsModule(ctx) {
         : null,
       claude: isObj(s.claude) ? { login: ["account", "key"].includes(s.claude.login) ? s.claude.login : null } : null,
       company,
+      engine: isObj(s.engine) ? { state: str(s.engine.state, 20) || null, progress: num(s.engine.progress), error: str(s.engine.error, 300) || null } : null,
+      agents: list(s.agents)
+        .filter((a) => Object.hasOwn(AGENTS, str(a.id)))
+        .map((a) => ({ id: a.id, name: str(a.name, 40) || a.id, logo: a.id, state: ["ready", "signed_out", "missing", "checking"].includes(a.state) ? a.state : "missing", version: str(a.version, 40) || null, models: list(a.models).filter((m) => typeof m.id === "string").map((m) => ({ id: m.id, label: str(m.label, 120) || m.id })) })),
       github: isObj(s.github) ? { ...texts(s.github, "account", "scopes"), ok: s.github.ok === true } : null,
       discord: isObj(s.discord) ? texts(s.discord, "state", "server", "bot", "error") : null,
       versions: isObj(s.versions) ? texts(s.versions, "claude", "codex", "bun", "node", "gh") : null,
@@ -289,7 +303,7 @@ export function settingsModule(ctx) {
   function save(file, v) {
     const tmp = join(STATE, `.${randomUUID()}.tmp`);
     writeFileSync(tmp, `${JSON.stringify(v, null, 2)}\n`, { mode: 0o600 });
-    renameSync(tmp, file);
+    replaceFile(tmp, file);
   }
   const saveHq = (v) => save(HQSET, v);
 
@@ -357,7 +371,7 @@ export function settingsModule(ctx) {
     const id = randomUUID();
     const tmp = join(INBOX, `.${id}.tmp`);
     writeFileSync(tmp, JSON.stringify({ id, op, args, at: new Date().toISOString() }), { mode: 0o600 });
-    renameSync(tmp, join(INBOX, `${id}.json`));
+    replaceFile(tmp, join(INBOX, `${id}.json`));
     pending.set(id, { id, op, target: String(args?.name ?? args?.id ?? args?.key ?? args?.slug ?? args?.field ?? "").slice(0, 64), at: Date.now() });
     return id;
   }
@@ -388,6 +402,8 @@ export function settingsModule(ctx) {
   function model(ref, s) {
     const slash = String(ref ?? "").indexOf("/");
     const p = slash > 0 ? s?.providers.find((x) => x.id === ref.slice(0, slash)) : null;
+    const a = slash > 0 && !p ? s?.agents.find((x) => x.id === ref.slice(0, slash)) : null;
+    if (a) return { label: a.models.find((m) => m.id === ref.slice(slash + 1))?.label ?? ref.slice(slash + 1), logo: a.logo, group: a.name };
     if (!p) return { label: claudeName(ref) ?? String(ref ?? ""), logo: brand(ref) ?? "claude", group: "Claude Code" };
     const id = ref.slice(slash + 1);
     return { label: p.models.find((m) => m.id === id)?.label || claudeName(id.split("/").pop()) || id, logo: brand(id) ?? logoOf(providerOf(p.catalog), p.name, p.base), group: p.name };
@@ -396,20 +412,22 @@ export function settingsModule(ctx) {
   function unusable(ref, s) {
     const p = s.providers.find((x) => String(ref).startsWith(`${x.id}/`));
     if (p) return p.missing.length ? "No key" : null;
+    const a = s.agents.find((x) => String(ref).startsWith(`${x.id}/`));
+    if (a) return a.state === "ready" ? null : a.state === "signed_out" ? "Not signed in" : "Not installed";
     return s.claude && !s.claude.login ? "Not signed in" : null;
   }
   function modelOptions(s, def) {
     const all = s.models.map((m) => {
       const x = model(m, s);
       const why = unusable(m, s);
-      return { value: m, label: x.label, ...(x.logo ? { logo: x.logo } : { icon: "server" }), ...(s.providers.length ? { group: x.group } : {}), ...(why ? { off: true, hint: why } : {}) };
+      return { value: m, label: x.label, ...(x.logo ? { logo: x.logo } : { icon: "server" }), ...(s.providers.length || s.agents.some((a) => a.id !== "claude" && a.models.length) ? { group: x.group } : {}), ...(why ? { off: true, hint: why } : {}) };
     });
     const d = def ? model(def, s) : null;
     return [{ value: "", label: d ? `Default (${d.label})` : "Default", ...(d?.logo ? { logo: d.logo } : {}) }, ...all];
   }
   const activeTeam = () => members().filter((m) => m.agent && !m.merged && !m.gone);
   const teamKeys = () => new Set(activeTeam().map((m) => m.key));
-  const startNote = () => ({ kind: "note", tone: "warn", text: "The agent server isn't running", button: { label: "Start it", title: "Start the agent server", command: START_COMMAND } });
+  const startNote = () => (LOCAL ? { kind: "note", tone: "warn", text: "The team is starting" } : { kind: "note", tone: "warn", text: "The agent server isn't running", button: { label: "Start it", title: "Start the agent server", command: START_COMMAND } });
   const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
   const danger = (label, op, args, confirm) => ({ label, op, args, danger: true, ...(confirm ? { confirm } : {}) });
 
@@ -419,7 +437,7 @@ export function settingsModule(ctx) {
     { heading: "Preferences", hidden: true, items: [["general", "General", "gear"], ["appearance", "Appearance", "paint", { local: true }], ["chat", "Chat", "chat", { local: true }], ["notifications", "Notifications", "bell", { local: true }], ["keybindings", "Keybindings", "keyboard", { local: true }], ["voice", "Voice", "mic"]] },
     { heading: "Agents", items: [["team", "Team", "users"], ["providers", "Providers", "cpu"], ["models", "Models", "sparkle"], ["tools", "Tools", "wrench"], ["runs", "Runs", "play"], ["services", "Services", "clock"]] },
     { heading: "Code", items: [["projects", "Projects", "folder"], ["source-control", "Source control", "branch"]] },
-    { heading: "Connections", items: [["connections", "Discord & GitHub", "plug"], ["phone", "Connect a phone", "phone", { only: "web" }], ["desktop", "Desktop app", "monitor", { local: true, only: "web" }], ["environments", "Environments", "server"], ["access", "Sharing & access", "lock"], ["secrets", "Secrets", "key"]] },
+    { heading: "Connections", items: [["connections", "Discord & GitHub", "plug"], ["phone", "Connect a phone", "phone", { only: "web" }], ["desktop", "Desktop app", "monitor", { local: true, only: "web" }], ["environments", "Status", "server"], ["access", "Sharing & access", "lock"], ["secrets", "Secrets", "key"]] },
     { heading: "System", items: [["maintenance", "Maintenance", "tool"], ["about", "About", "info"], ["archive", "Archive", "archive"]] },
   ].map((g) => ({ heading: g.heading, hidden: !!g.hidden, items: g.items.map(([id, title, icon, x]) => ({ id, title, icon, local: !!x?.local, ...(x?.only ? { only: x.only } : {}) })) }));
 
@@ -780,10 +798,18 @@ export function settingsModule(ctx) {
     if (!s.claude) return { ...row, status: "ok" };
     const keyed = known.has("ANTHROPIC_API_KEY");
     const key = (label) => ({ label, title: "Claude Code", op: "secret.set", args: { name: "ANTHROPIC_API_KEY" }, inputs: [{ key: "value", label: "Anthropic API key", type: "secret", placeholder: "sk-ant-api03-…" }], link: { label: "Get a key", href: "https://platform.claude.com/settings/keys" } });
-    const signIn = { label: "Sign in", title: "Sign in to Claude Code", command: LOGIN_COMMAND };
+    const signIn = { label: "Sign in", title: "Sign in to Claude Code", command: loginCommand("claude") };
     if (s.claude.login === "account") return { ...row, detail: "Signed in", status: "ok", actions: [] };
     if (s.claude.login === "key") return { ...row, detail: "API key", status: "ok", actions: [key("Replace key"), signIn, keyed ? danger("Remove key", "secret.delete", { name: "ANTHROPIC_API_KEY" }, "Remove the Anthropic API key? Agents on Claude stop until you sign in or add a key.") : null].filter(Boolean) };
     return { ...row, detail: "Not signed in", status: "warn", actions: [signIn, key("Use an API key")] };
+  }
+  // The other coding agents. One that isn't there is only worth a row where it can be installed.
+  function agentRows(s) {
+    const looks = { ready: (a) => ({ detail: plural(a.models.length, "model"), status: "ok" }), signed_out: () => ({ detail: "Not signed in", status: "warn" }), checking: () => ({ detail: "Checking", status: "off" }), missing: () => ({ detail: "Not installed", status: "off" }) };
+    const does = { signed_out: (a) => [{ label: "Sign in", title: `Sign in to ${a.name}`, command: loginCommand(a.id) }], missing: (a) => [{ label: "Install", href: AGENTS[a.id].href }] };
+    return s.agents
+      .filter((a) => a.id !== "claude" && (LOCAL || a.state !== "missing"))
+      .map((a) => ({ kind: "item", id: `agent.${a.id}`, logo: a.logo, label: a.name, agents: true, ...looks[a.state](a), actions: does[a.state]?.(a) ?? [] }));
   }
   // Keys of AI services that aren't a model provider here, by the name the service is known under.
   const AI = { openai: "OpenAI", elevenlabs: "ElevenLabs", qwen: "Qwen", cohere: "Cohere", context7: "Context7", kimi: "Kimi", alibaba: "Alibaba Model Studio", anthropic: "Anthropic API", claude: "Anthropic API" };
@@ -815,6 +841,7 @@ export function settingsModule(ctx) {
         ...(add ? { button: { label: "Add provider", catalog: "providers" } } : {}),
         rows: [
           claudeRow(s, known),
+          ...agentRows(s),
           ...s.providers.map((p) => {
             const entry = providerOf(p.catalog) ?? providerOf("custom");
             const t = testRow(p);
@@ -1156,7 +1183,7 @@ export function settingsModule(ctx) {
   function saveReports(list) {
     const tmp = join(STATE, `.${randomUUID()}.tmp`);
     writeFileSync(tmp, list.slice(-MAX_REPORTS).map((r) => `${JSON.stringify(r)}\n`).join(""), { mode: 0o600 });
-    renameSync(tmp, REPORTS);
+    replaceFile(tmp, REPORTS);
   }
   function addReport(b) {
     const text = (v, max, lines) => (typeof v === "string" ? cut(plainText(lines ? v : v.replace(/\s+/g, " ")).trim(), max) : "");
@@ -1328,7 +1355,7 @@ export function settingsModule(ctx) {
     tellAgents(s);
     const sections = {
       general: general(s), voice: voice(s), team: teamSection(s), providers: providers(s), models: models(s), tools: toolsSection(s), runs: runs(s), services: services(s), projects: projectsSection(s), "source-control": sourceControl(s),
-      connections: connections(s), phone: auth.isApp(req) ? [] : phone(req), environments: environments(s), access: access(req), secrets: secrets(s), maintenance: maintenance(s), about: about(s), archive: archive(),
+      connections: connections(s), phone: LOCAL || auth.isApp(req) ? [] : phone(req), environments: environments(s), access: LOCAL ? [] : access(req), secrets: secrets(s), maintenance: maintenance(s), about: about(s), archive: archive(),
     };
     if (s) for (const id of Object.keys(sections)) if (sections[id].length || own(s.cards, id) || id === "services") sections[id] = [...sections[id], ...extraCards(s, id)];
     for (const [id, cards] of Object.entries(sections)) if (!cards.length) delete sections[id];
@@ -1338,7 +1365,7 @@ export function settingsModule(ctx) {
 
   // ---------- Get started ----------
   // What a new install still needs. Nothing for an older agent server, whose owner set it up by hand long ago.
-  const hasProvider = (s) => !!s.claude?.login || s.providers.some((p) => !p.missing.length && p.models.length > 0);
+  const hasProvider = (s) => !!s.claude?.login || s.agents.some((a) => a.state === "ready" && a.models.length > 0) || s.providers.some((p) => !p.missing.length && p.models.length > 0);
   function setup() {
     const h = hq();
     const s = snap();
@@ -1349,7 +1376,7 @@ export function settingsModule(ctx) {
     const items = [
       { id: "provider", label: "Sign in to Claude or add a provider", done: !!s && hasProvider(s), to: "providers" },
       { id: "team", label: "Meet your team", done: seen.includes("team"), to: "team" },
-      { id: "phone", label: "Connect your phone", done: seen.includes("phone") || auth.sessions().some((x) => x.app), to: "phone" },
+      ...(LOCAL ? [] : [{ id: "phone", label: "Connect your phone", done: seen.includes("phone") || auth.sessions().some((x) => x.app), to: "phone" }]),
       { id: "order", label: "Give your first order", done: talked.any, to: talked.commands ? "commands" : "team" },
       ...(!s || s.can.has("discord") ? [{ id: "discord", label: "Connect Discord", done: s?.discord?.state === "on", to: "connections", optional: true }] : []),
     ];
@@ -1819,11 +1846,11 @@ export function settingsModule(ctx) {
   const agent = () => {
     const s = snap();
     const on = snapFresh(s);
-    return { connected: on, known: !!s, down: s && !s.v2 ? false : !on, start: START_COMMAND, provider: s?.v2 ? hasProvider(s) : null, discord: s?.v2 ? !!s.discord && s.discord.state !== "off" : true, team: may(s, "member.save") };
+    return { connected: on, known: !!s, down: s && !s.v2 ? false : !on, start: LOCAL ? null : START_COMMAND, local: LOCAL, engine: s?.engine ?? null, provider: s?.v2 ? hasProvider(s) : null, discord: s?.v2 ? !!s.discord && s.discord.state !== "off" : true, team: may(s, "member.save") };
   };
   function modelNames() {
     const s = snap();
-    if (!s?.providers.length) return {};
+    if (!s?.providers.length && !s?.agents.length) return {};
     return Object.fromEntries(s.models.filter((m) => m.includes("/")).map((m) => [m, { label: model(m, s).label, ...(model(m, s).logo ? { logo: model(m, s).logo } : {}) }]));
   }
   let reported = { hour: 0, n: 0 };
@@ -1879,7 +1906,7 @@ export function authModule({ STATE, PASSWORD, SESSION_DAYS, secure, createHmac }
   const save = () => {
     const tmp = join(STATE, `.${randomUUID()}.tmp`);
     writeFileSync(tmp, `${JSON.stringify(cache, null, 2)}\n`, { mode: 0o600 });
-    renameSync(tmp, FILE);
+    replaceFile(tmp, FILE);
   };
   const secret = () => load().hash || PASSWORD;
   const key = () => createHmac("sha256", secret()).update("chatforce-hq-session-v2").digest();
