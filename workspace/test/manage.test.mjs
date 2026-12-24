@@ -1,8 +1,8 @@
 import { test, expect, beforeEach, afterEach, describe } from "bun:test";
-import { existsSync, statSync, writeFileSync, readdirSync, symlinkSync, chmodSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, writeFileSync, readdirSync, symlinkSync, chmodSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Refused, writeAtomic, parseSecrets, frontmatter } from "../tools/manage.mjs";
-import { tempHome, manager, PROVIDER, tarball } from "./helpers.mjs";
+import { tempHome, manager, PROVIDER, tarball, POSIX, mode, modeOf } from "./helpers.mjs";
 
 let h, m;
 beforeEach(() => ((h = tempHome()), (m = manager(h))));
@@ -21,7 +21,7 @@ describe("providers", () => {
     expect(h.read("workspace/providers.json")).not.toContain("or-secret-value-123");
     expect(h.json("workspace/providers.json").providers.openrouter.env.ANTHROPIC_AUTH_TOKEN).toBe("${OPENROUTER_API_KEY}");
     expect(secretsEnv()).toContain("OPENROUTER_API_KEY='or-secret-value-123'");
-    expect(statSync(join(h.home, ".config/chatforce/secrets.env")).mode & 0o777).toBe(0o600);
+    expect(modeOf(join(h.home, ".config/chatforce/secrets.env"))).toBe(mode(0o600));
   });
   test("an edit without a key keeps it, and asks for one that is missing", async () => {
     await run("provider.save", PROVIDER);
@@ -119,7 +119,7 @@ describe("providers", () => {
 });
 
 describe("secrets", () => {
-  test("round trip through bash quoting", async () => {
+  test.skipIf(!POSIX)("round trip through bash quoting", async () => {
     const value = `it's "quoted" $HOME \`x\` \\ é`;
     await run("secret.set", { name: "ODD_ONE", value });
     expect(m.secrets().ODD_ONE).toBe(value);
@@ -282,7 +282,8 @@ describe("tools", () => {
     await run("tool.save", { name: "my search", server: { type: "stdio", command: "b", env: { KEY: "raw-key-2" } } });
     expect(m.secrets()).toEqual({ MY_SEARCH_KEY: "team-key-1", MY_SEARCH_KEY_2: "raw-key-1", MY_SEARCH_KEY_3: "raw-key-2" });
   });
-  test("a command starts with its own keys and nobody else's", async () => {
+  // Only the Manager's session in the container starts tools this way; members' tools are started by the engine.
+  test.skipIf(process.platform !== "linux")("a command starts with its own keys and nobody else's", async () => {
     await run("tool.save", GITHUB);
     const script = join(h.home, "names.sh");
     writeFileSync(script, 'env -0 | cut -z -d= -f1 | tr "\\0" "\\n"; echo "own=$OWN_KEY args=$*"');
@@ -428,7 +429,7 @@ describe("skills", () => {
     expect(await run("skill.import", { url: "https://github.com/acme/repo/tree/main/skills/pdf" })).toBe("Added pdf-tools.");
     expect(seen).toEqual(["https://codeload.github.com/acme/repo/tar.gz/main"]);
     expect(readdirSync(dir("pdf-tools")).sort()).toEqual([".chatforce.json", "SKILL.md", "scripts"]);
-    expect(statSync(join(dir("pdf-tools"), "scripts/run.sh")).mode & 0o100).toBe(0o100);
+    expect(modeOf(join(dir("pdf-tools"), "scripts/run.sh"), 0o100)).toBe(mode(0o100));
     expect(frontmatter(SKILL).description).toBe("Works with PDF files");
     // Editing it keeps what else it declares.
     await run("skill.save", { id: "pdf-tools", name: "pdf-tools", about: "PDFs", body: "New" });
@@ -501,7 +502,7 @@ describe("files", () => {
     symlinkSync(f, join(h.home, "link"));
     writeAtomic(join(h.home, "link"), "2");
     expect(readFileSync(f, "utf8")).toBe("2");
-    expect(statSync(f).mode & 0o777).toBe(0o640);
+    expect(modeOf(f)).toBe(mode(0o640));
   });
   test("keeps a few backups of what it changes, never of the secrets", async () => {
     for (let i = 0; i < 9; i++) (await run("company.set", { field: "name", value: `Name ${i}` }), await Bun.sleep(3));

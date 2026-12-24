@@ -190,7 +190,7 @@ async function fastReply({ key, text, history, where, more, id, put, place }) {
   if (!route.ok) {
     // Which agents this computer has is only known once the engine is up: until then the order waits without a word.
     const now = engineState();
-    if (["ready", "failed", undefined].includes(now.state) && !now.agents?.some((a) => a.state === "checking")) sayOnce(place, route.error);
+    if ((["ready", "failed"].includes(now.state) || (!LOCAL && !now.state)) && !now.agents?.some((a) => a.state === "checking")) sayOnce(place, route.error);
     return { text: "", escalate: true, ok: false, blocked: route.error, err: route.error };
   }
   // Only Claude Code answers this way. With another agent the message goes straight to the member, who answers in full.

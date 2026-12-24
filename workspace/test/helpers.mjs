@@ -1,5 +1,5 @@
 // Shared by the tests: a throwaway home folder with a small team, and a .tar.gz builder for skill imports.
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { gzipSync } from "node:zlib";
@@ -55,3 +55,8 @@ export function tarball(entries) {
   }
   return gzipSync(Buffer.concat([...blocks, Buffer.alloc(1024)]));
 }
+
+// Windows has no permission bits: a person's own folder is closed to others there by itself.
+export const POSIX = process.platform !== "win32";
+export const modeOf = (file, mask = 0o777) => (POSIX ? statSync(file).mode & mask : null);
+export const mode = (bits) => (POSIX ? bits : null);

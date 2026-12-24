@@ -1,8 +1,8 @@
 import { test, expect, beforeEach, afterEach, describe } from "bun:test";
-import { writeFileSync, readFileSync, statSync } from "node:fs";
+import { writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { NO_PROVIDER, Refused } from "../tools/manage.mjs";
-import { tempHome, manager, PROVIDER } from "./helpers.mjs";
+import { tempHome, manager, PROVIDER, mode, modeOf } from "./helpers.mjs";
 
 let h, m;
 beforeEach(() => ((h = tempHome()), (m = manager(h))));
@@ -67,7 +67,7 @@ describe("which model runs where", () => {
     await m.ops["provider.save"]({ name: "Vertex", env: { CLAUDE_CODE_USE_VERTEX: "1", CLOUD_ML_REGION: "global", ANTHROPIC_VERTEX_PROJECT_ID: "p", GOOGLE_APPLICATION_CREDENTIALS: "${GOOGLE_SA}" }, secrets: { GOOGLE_SA: '{\n"private_key":"x"}' }, models: [{ id: "claude-opus-5-5" }] });
     const file = m.route("vertex/claude-opus-5-5").env.GOOGLE_APPLICATION_CREDENTIALS;
     expect(readFileSync(file, "utf8")).toBe('{"private_key":"x"}');
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(modeOf(file)).toBe(mode(0o600));
   });
   test("nobody signed in to Claude: bare names use the first provider that works, or say what is wrong", async () => {
     expect(m.route("opus")).toEqual({ ok: false, provider: null, error: NO_PROVIDER });
