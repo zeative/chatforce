@@ -13,6 +13,7 @@ services:
   provider:
     image: oven/bun:1-alpine
     command: bun /e2e/provider.mjs
+    environment: [HOST=0.0.0.0]
     networks: [default, agents] # the agents use it, and drive.mjs asks it what it saw
     volumes:
       - ./workspace/test/e2e:/e2e:ro

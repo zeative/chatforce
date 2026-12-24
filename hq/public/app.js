@@ -1304,7 +1304,8 @@ function renderFeed(list, slug) {
     const t = new Date(e.at).getTime();
     // The owner's reply quotes what it answers on its first line ("> @key: …"); that line becomes the reference above it.
     const rq = own ? parseReply(String(e.text ?? "")) : null;
-    const raw = rq ? rq.body : String(e.text ?? "");
+    const spot = own ? window.Pieces?.comment(e.text, e.project) : null; // a comment on something the team made
+    const raw = spot ? spot.note : rq ? rq.body : String(e.text ?? "");
     // Who it is for, unless the text says so itself, it answers them, or it goes where an order goes anyway.
     const aim = post ? to.filter((k) => !new RegExp(`@${k}\\b`).test(raw) && k !== rq?.key && !(own && k === S.st.lead)) : to;
     const head = !(prev && prev.from === e.from && (slug || prev.project === e.project) && t - prev.t < GROUP_MS);
@@ -1328,6 +1329,7 @@ function renderFeed(list, slug) {
         body: [
           typed ? streamed(id, raw, { live: !!e.live, fresh }) : raw ? el("div", { class: "txt" }, el("span", { html: md(text) }), !post && raw.length >= CLIP ? el("span", { class: "clip", "data-tip": L.clipped }, "…") : null) : null,
           attachedOf(e, { key: e.from, at: e.at }),
+          e.piece ? window.Pieces?.card(e.piece) : (spot?.chip ?? null),
         ],
         data: e.pending ? null : { text, canReply: agent && !!member(e.from).agent, sid: feedSid(e), conv: slug ? feedKey(slug) : feedKey(project(e.project) ? e.project : null) },
       }),

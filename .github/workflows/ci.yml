@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main]
+    branches: [main, local-first]
   pull_request:
 permissions:
   contents: read
@@ -36,6 +36,30 @@ jobs:
         run: cd hq && bun test test
       - name: Compose files
         run: docker compose --env-file /dev/null config -q
+
+  local:
+    name: On your own computer, ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Tests
+        run: cd workspace && bun test test/local.test.mjs test/manage.test.mjs test/route.test.mjs test/mask.test.mjs
+      - name: The coding agents
+        run: npm install --global --no-fund --no-audit @anthropic-ai/claude-code @openai/codex && claude --version && codex --version
+      - name: A message, the engine, Claude Code and an answer
+        run: bun workspace/test/e2e/local.mjs
 
   mobile:
     name: Phone app

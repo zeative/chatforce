@@ -18,7 +18,7 @@ function stream(model, block) {
 }
 Bun.serve({
   port: 8787,
-  hostname: "0.0.0.0",
+  hostname: process.env.HOST ?? "127.0.0.1",
   idleTimeout: 60,
   async fetch(req) {
     const path = new URL(req.url).pathname;
@@ -34,8 +34,9 @@ Bun.serve({
     const step = (all.match(/"tool_result"/g) ?? []).length;
     const agent = body.tools.find((t) => t.name === "Task" || t.name === "Agent")?.name;
     if (step === 0 && agent) return stream(body.model, { name: agent, input: { description: "check", prompt: "SUBAGENT-TASK: say done", subagent_type: "general-purpose", model: "haiku", run_in_background: false } });
-    const reply = all.match(/bun (\S+webchat\.mjs) (reply \S+|post \S+)/);
-    if (step <= 1 && reply) return stream(body.model, { name: "Bash", input: { command: `bun ${reply[1]} ${reply[2]} "Finished by the provider's model"`, description: "Answer" } });
+    const told = body.messages.flatMap((m) => (typeof m.content === "string" ? [m.content] : m.content.map((c) => c.text ?? ""))).join("\n");
+    const reply = told.match(/bun "([^"]+webchat\.mjs)" (reply \S+|post \S+)/);
+    if (step <= 1 && reply) return stream(body.model, { name: "Bash", input: { command: `bun "${reply[1]}" ${reply[2]} "Finished by the provider's model"`, description: "Answer" } });
     return stream(body.model, { text: "Done." });
   },
 });

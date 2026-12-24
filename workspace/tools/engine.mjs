@@ -20,7 +20,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 import { once } from "node:events";
-import { WINDOWS, alive } from "./os.mjs";
+import { BUN, WINDOWS, alive } from "./os.mjs";
 
 const PROTOCOL = "2";
 const START_MS = 90_000; // a first start sets its database up
@@ -101,6 +101,9 @@ async function endLeftover(file, exe) {
   for (let i = 0; i < 60 && alive(pid); i++) await sleep(100);
   if (alive(pid)) process.kill(pid, "SIGKILL");
 }
+
+// The tests' stand-in is a script.
+const start = (exe, args, options) => (exe.endsWith(".mjs") ? spawn(BUN, [exe, ...args], options) : spawn(exe, args, options));
 
 const freePort = () =>
   new Promise((ok, no) => {
@@ -257,7 +260,7 @@ export function createEngine({ dir, env = {}, log = console.log, progress = () =
     await endLeftover(pidFile, exe);
     const port = await freePort();
     const out = openSync(join(dir, "engine.log"), "w", 0o600);
-    const p = spawn(exe, ["serve", "--host", "127.0.0.1", "--port", String(port)], { cwd: home, env: base(), stdio: ["ignore", out, out], windowsHide: true });
+    const p = start(exe, ["serve", "--host", "127.0.0.1", "--port", String(port)], { cwd: home, env: base(), stdio: ["ignore", out, out], windowsHide: true });
     closeSync(out);
     child = p;
     if (p.pid) writeFileSync(pidFile, String(p.pid));
@@ -284,7 +287,7 @@ export function createEngine({ dir, env = {}, log = console.log, progress = () =
   }
   // A key of our own to the engine, for as long as this process runs.
   async function issueToken(exe) {
-    const p = spawn(exe, ["auth", "session", "issue", "--token-only", "--label", "Chatforce", "--ttl", "30d"], { cwd: home, env: base(), stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+    const p = start(exe, ["auth", "session", "issue", "--token-only", "--label", "Chatforce", "--ttl", "30d"], { cwd: home, env: base(), stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
     let text = "";
     p.stdout.on("data", (d) => (text += d));
     const [code] = await once(p, "close");

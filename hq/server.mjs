@@ -19,7 +19,7 @@ import { join, extname } from "node:path";
 import { createHmac, randomUUID } from "node:crypto";
 import { isIP } from "node:net";
 import { settingsModule, authModule } from "./settings.mjs";
-import { pieces } from "./pieces.mjs";
+import { pieces, pieceOf } from "./pieces.mjs";
 import { fromSupervisor, localAuth } from "./local.mjs";
 import { readBytes, readTail, readJson, replaceFile, parseJson, parseLines, plainText, cut, cutStart, clean, isObj, obj, objects, str, num, when } from "./files.mjs";
 
@@ -416,7 +416,8 @@ function posts() {
     const f = files(e);
     if (!text && !f.files) continue;
     const to = Array.isArray(e.to) ? e.to.filter((k) => typeof k === "string" && SLUG.test(k)).slice(0, MAX_MENTIONS) : null;
-    list.push({ at, from, to: to?.length ? to : null, kind: from === "system" ? "system" : "post", project, text, ...f });
+    const piece = pieceOf(e.piece);
+    list.push({ at, from, to: to?.length ? to : null, kind: from === "system" ? "system" : "post", project, text, ...f, ...(piece ? { piece } : {}) });
   }
   postCache = { st, list };
   return list;

@@ -24,9 +24,9 @@ dc exec -T ${NO_REAL_TOOLS:+-e NO_REAL_TOOLS=1} web bun /e2e/drive.mjs catalog
 dc exec -T chatforce bash -c 'mkdir -p ~/.claude; umask 077; echo "{\"claudeAiOauth\":{\"accessToken\":\"sk-ant-oat01-decoy\",\"refreshToken\":\"sk-ant-ort01-decoy\",\"expiresAt\":9999999999999,\"scopes\":[\"user:inference\"]}}" > ~/.claude/.credentials.json'
 dc exec -T web bun /e2e/drive.mjs run
 
-# From inside: keys are only in secrets.env, and nothing crash-loops.
+# From inside: keys are only in secrets.env and in the engine's own store, and nothing crash-loops.
 dc exec -T chatforce bash -c '
-  found=$(grep -rlE "e2e-right-key|e2e-probe-key|decoy-token|decoy-anthropic" "$HOME" --exclude-dir=.npm --exclude-dir=.bun --exclude-dir=e2e 2>/dev/null | grep -v "/.config/chatforce/secrets.env$" || true)
-  [ -z "$found" ] && echo "ok   keys are only in secrets.env" || { echo "FAIL a key is also in: $found"; exit 1; }
+  found=$(grep -rlE "e2e-right-key|e2e-probe-key|decoy-token|decoy-anthropic" "$HOME" --exclude-dir=.npm --exclude-dir=.bun --exclude-dir=e2e 2>/dev/null | grep -vE "/.config/chatforce/secrets.env$|/.engine/data/userdata/secrets/" || true)
+  [ -z "$found" ] && echo "ok   keys are only where they belong" || { echo "FAIL a key is also in: $found"; exit 1; }
   curl -sm 5 -o /dev/null http://web:3000/healthz && { echo "FAIL the agents can reach the web app"; exit 1; } || echo "ok   the agents can not reach the web app"
   grep -L "\"restarts\":0" agents/.services/*.json | grep . && { echo "FAIL a service restarted"; exit 1; } || echo "ok   no service restarted"'

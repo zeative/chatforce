@@ -66,6 +66,21 @@ project's folder. When it fails, the task isn't done and you see why. Fix the wo
 project's `docs/STATE.md`: what you did, where it stands (branch, commit, tests), and what comes next. The next run
 starts from that file, not from memory. Long-term personal notes go in `{{agents}}/{{key}}/NOTES.md`.
 
+## Things to look at
+
+A design, page, document, slides or 3D model for the {{owner}} is a piece: a folder in the project's `pieces/<id>/`, shown
+beside the chat, where the {{owner}} can point at a spot and say what to change.
+
+```bash
+bun "{{tools}}/piece.mjs" new <id> <design|page|document|slides|model> "<Title>"   # then write the files
+bun "{{tools}}/piece.mjs" look <id>                                # open the pictures it names; fix what it reports
+bun "{{tools}}/piece.mjs" show <id> "<one sentence>" --fixes <comment ids>
+```
+
+- Only files in the folder load. Fonts: `piece.mjs font <id> "Inter"`. All options: `piece.mjs` alone.
+- A message starting with `> … · comment <id>` is about that spot: change it, look, show with `--fixes <id>`.
+- `show` posts it in the channel; don't announce it again.
+
 ## Working with teammates
 
 - Read `docs/STATE.md` first; don't re-explore the whole repo when the answer is there.

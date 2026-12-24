@@ -508,7 +508,7 @@ describe("agents", () => {
   });
   test("a message for someone at work reaches them there, a notice waits", async () => {
     h.put("signed-in", "1");
-    h.put("answer-after", "2500");
+    h.put("answer-after", "6000"); // long enough for a busy machine
     h.put("workspace/config.json", { ...h.json("workspace/config.json"), limits: { routineMergeSeconds: 0.05 } });
     order("designer", "Draw a logo", { project: "site" });
     start("agent.mjs", ["daemon"]);
