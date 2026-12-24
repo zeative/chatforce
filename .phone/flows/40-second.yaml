@@ -1,0 +1,43 @@
+appId: app.chatforce.mobile
+---
+- launchApp
+- extendedWaitUntil: { visible: "Direct messages", timeout: 60000 }
+- extendedWaitUntil: { visible: "Kite Store", timeout: 60000 }
+- tapOn: { text: "You", index: 0 }
+- scrollUntilVisible: { element: "Environments", direction: DOWN, timeout: 20000 }
+- tapOn: "Environments"
+- waitForAnimationToEnd: { timeout: 2000 }
+- tapOn: "Add environment"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 60-add-sheet
+- tapOn: "Enter address"
+- extendedWaitUntil: { visible: "Password or code", timeout: 60000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 61-address-keyboard
+- inputText: "10.0.2.2:4031"
+- tapOn: "Password or code"
+- inputText: "demo-password-1"
+- takeScreenshot: 62-address-typed
+- tapOn: "Sign in"
+- extendedWaitUntil: { visible: "Harbor, switch", timeout: 60000 }
+- extendedWaitUntil: { visible: "No projects yet", timeout: 60000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 63-second-home
+- assertNotVisible: "Kite Store"
+- startRecording: 64-switching
+- tapOn: "Harbor, switch"
+- extendedWaitUntil: { visible: "New workspace", timeout: 60000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 64-switcher
+- tapOn: "Kite Labs"
+- extendedWaitUntil: { visible: "Kite Store", timeout: 60000 }
+- takeScreenshot: 65-switched
+- stopRecording
+- waitForAnimationToEnd: { timeout: 2000 }
+- tapOn: "Brand Refresh"
+- extendedWaitUntil: { visible: "Half a sentence for the brand", timeout: 20000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 66-draft-still-there
+- back
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 67-first-home

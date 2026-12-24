@@ -1,0 +1,35 @@
+appId: app.chatforce.mobile
+---
+- launchApp
+- extendedWaitUntil: { visible: "Direct messages", timeout: 60000 }
+- extendedWaitUntil: { visible: "Kite Store", timeout: 60000 }
+- tapOn: "Brand Refresh"
+- waitForAnimationToEnd: { timeout: 2000 }
+- scrollUntilVisible: { element: "Landing page, Design, version 1", direction: UP, timeout: 20000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 44-piece
+- tapOn: "Landing page, Design, version 1"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 45-piece-open
+- doubleTapOn: { point: "30%,40%" }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 46-piece-zoomed
+- tapOn: "Share"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 47-piece-share
+- back
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 48-after-share
+- tapOn: { text: "Close", optional: true }
+- waitForAnimationToEnd: { timeout: 2000 }
+- longPressOn: "Three boards of the landing page.*"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 49-message-menu
+- tapOn: "Reply"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 50-reply
+- inputText: "Half a sentence for the brand"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 51-reply-typed
+- tapOn: "Cancel reply"
+- waitForAnimationToEnd: { timeout: 2000 }

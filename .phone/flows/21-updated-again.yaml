@@ -1,0 +1,17 @@
+appId: app.chatforce.mobile
+---
+- launchApp
+- extendedWaitUntil: { visible: "Direct messages", timeout: 60000 }
+- extendedWaitUntil: { visible: "Kite Store", timeout: 60000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 22-updated-started-again
+- tapOn: { text: "You", index: 0 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 23-updated-you
+- scrollUntilVisible: { element: "Privacy policy", direction: DOWN, timeout: 20000 }
+- takeScreenshot: 24-updated-version
+- scrollUntilVisible: { element: "Environments", direction: UP, timeout: 20000 }
+- tapOn: "Environments"
+- extendedWaitUntil: { visible: "Kite Labs, Online", timeout: 60000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 25-environments-one

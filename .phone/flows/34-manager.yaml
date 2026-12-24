@@ -1,0 +1,22 @@
+appId: app.chatforce.mobile
+---
+- launchApp
+- extendedWaitUntil: { visible: "Direct messages", timeout: 60000 }
+- extendedWaitUntil: { visible: "Kite Store", timeout: 60000 }
+- tapOn: "Manager"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 54-manager
+- tapOn: "Message Manager"
+- inputText: "What is next?"
+- tapOn: "Send"
+- waitForAnimationToEnd: { timeout: 2000 }
+- hideKeyboard
+- extendedWaitUntil: { visible: ".*Demo.*|.*", timeout: 5000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 55-manager-asked
+- back
+- extendedWaitUntil: { visible: "Direct messages", timeout: 60000 }
+- scrollUntilVisible: { element: "Frontend Dev", direction: DOWN, timeout: 20000 }
+- tapOn: "Frontend Dev"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 56-direct

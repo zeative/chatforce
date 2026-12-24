@@ -1,0 +1,23 @@
+appId: app.chatforce.mobile
+---
+- launchApp
+- extendedWaitUntil: { visible: "Direct messages", timeout: 60000 }
+- extendedWaitUntil: { visible: "Kite Store", timeout: 60000 }
+- tapOn: "Brand Refresh"
+- extendedWaitUntil: { visible: "Which direction should I take further.*", timeout: 30000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 40-question
+- tapOn: "Which direction should I take further.*"
+- waitForAnimationToEnd: { timeout: 2000 }
+- tapOn: { text: "Which direction should I take further.*", index: 1 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 41-question-keyboard
+- inputText: "B, but with the tail of A"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 42-question-typed
+- hideKeyboard
+- waitForAnimationToEnd: { timeout: 2000 }
+- tapOn: "A, the fol.*"
+- extendedWaitUntil: { notVisible: "Which direction should I take further.*", timeout: 40000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 43-answered

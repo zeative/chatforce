@@ -1,0 +1,17 @@
+appId: app.chatforce.mobile
+---
+- extendedWaitUntil: { visible: "Can't reach 10.0.2.2:4030.*", timeout: 60000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 77-offline-home
+- tapOn: "Kite Store"
+- waitForAnimationToEnd: { timeout: 2000 }
+- tapOn: "Message Kite Store"
+- inputText: "Sent while offline"
+- tapOn: "Send"
+- extendedWaitUntil: { visible: "Not sent", timeout: 40000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 78-not-sent
+- tapOn: "Close"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 79-back-in-the-box
+- assertVisible: "Sent while offline"

@@ -1,0 +1,9 @@
+appId: app.chatforce.mobile
+---
+- extendedWaitUntil: { visible: "Connect to", timeout: 60000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: c0-link
+- tapOn: "Connect"
+- extendedWaitUntil: { visible: "Kite Store", timeout: 60000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: c1-linked

@@ -1,0 +1,21 @@
+appId: app.chatforce.mobile
+---
+- launchApp
+- extendedWaitUntil: { visible: "Kite Store", timeout: 60000 }
+- tapOn: "Kite Store"
+- extendedWaitUntil: { visible: "Message #Kite Store", timeout: 60000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 13-old-project
+- back
+- scrollUntilVisible: { element: "Frontend Dev", direction: DOWN, timeout: 20000 }
+- tapOn: "Frontend Dev"
+- waitForAnimationToEnd: { timeout: 2000 }
+- back
+- tapOn: { text: "You", index: 0 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- tapOn: { text: "An agent finishes", index: 1 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 14-old-you
+- tapOn: { text: "Home", index: 0 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 15-old-home-read

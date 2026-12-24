@@ -1,0 +1,8 @@
+appId: app.chatforce.mobile
+---
+- extendedWaitUntil: { notVisible: "Can't reach 10.0.2.2:4030.*", timeout: 60000 }
+- tapOn: "Message Kite Store"
+- tapOn: "Send"
+- hideKeyboard
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 80-sent-after-all

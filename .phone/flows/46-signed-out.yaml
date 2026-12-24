@@ -1,0 +1,24 @@
+appId: app.chatforce.mobile
+---
+- extendedWaitUntil: { visible: "Signed out", timeout: 60000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 81-signed-out
+- tapOn: { text: "You", index: 0 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 82-signed-out-you
+- scrollUntilVisible: { element: "Environments", direction: DOWN, timeout: 20000 }
+- tapOn: "Environments"
+- extendedWaitUntil: { visible: "Kite Labs, Signed out", timeout: 60000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 83-signed-out-list
+- tapOn: { text: "Sign in", index: 0 }
+- extendedWaitUntil: { visible: "Password or code", timeout: 60000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 84-sign-in-again
+- inputText: "demo-password-1"
+- tapOn: { text: "Sign in", index: 0 }
+- extendedWaitUntil: { visible: "Kite Store", timeout: 60000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 85-signed-in-again
+- tapOn: "Brand Refresh"
+- extendedWaitUntil: { visible: "Half a sentence for the brand", timeout: 20000 }

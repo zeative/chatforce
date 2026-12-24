@@ -1,0 +1,30 @@
+appId: app.chatforce.mobile
+---
+- launchApp
+- extendedWaitUntil: { visible: "No environment", timeout: 60000 }
+- tapOn: "Add environment"
+- waitForAnimationToEnd: { timeout: 2000 }
+- tapOn: "Try the demo"
+- extendedWaitUntil: { visible: "Billing API", timeout: 60000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: c2-demo
+- tapOn: "Billing API"
+- extendedWaitUntil: { visible: "Allow", timeout: 60000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: c3-demo-ask
+- tapOn: "Allow"
+- extendedWaitUntil: { notVisible: "Allow", timeout: 30000 }
+- back
+- stopApp
+- launchApp
+- extendedWaitUntil: { visible: "Billing API", timeout: 60000 }
+- tapOn: { text: "You", index: 0 }
+- scrollUntilVisible: { element: "Environments", direction: DOWN, timeout: 20000 }
+- tapOn: "Environments"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: c4-demo-list
+- tapOn: "Leave"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: c5-left
+- tapOn: { text: "Home", index: 0 }
+- assertVisible: "No environment"

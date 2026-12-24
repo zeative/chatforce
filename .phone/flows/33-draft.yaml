@@ -1,0 +1,11 @@
+appId: app.chatforce.mobile
+---
+- launchApp
+- extendedWaitUntil: { visible: "Direct messages", timeout: 60000 }
+- extendedWaitUntil: { visible: "Kite Store", timeout: 60000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 52-home-with-draft
+- tapOn: "Brand Refresh"
+- extendedWaitUntil: { visible: "Half a sentence for the brand", timeout: 20000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 53-draft-kept

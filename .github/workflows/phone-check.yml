@@ -1,0 +1,83 @@
+# Temporary, on the branch phone-check only: tries the phone app's new JavaScript on a real Android, on top of what people
+# have. It publishes nothing and has no secrets.
+name: Phone check
+on:
+  push:
+    branches: [phone-check]
+permissions:
+  contents: read
+concurrency:
+  group: phone-check
+  cancel-in-progress: true
+
+jobs:
+  js:
+    name: JavaScript (${{ matrix.which }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      matrix:
+        include:
+          - { which: old, ref: main }
+          - { which: new, ref: phone-check }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ matrix.ref }}", fetch-depth: 0, persist-credentials: false }
+      - id: tree
+        run: echo "of=$(git rev-parse HEAD:hq/mobile)" >> "$GITHUB_OUTPUT"
+      - id: had
+        uses: actions/cache@v4
+        with:
+          path: out
+          key: js-1-${{ steps.tree.outputs.of }}
+      - uses: actions/setup-node@v4
+        if: steps.had.outputs.cache-hit != 'true'
+        with: { node-version: 24, cache: npm, cache-dependency-path: hq/mobile/package-lock.json }
+      # As scripts/release.mjs does it: the version is a number of commits, and no .env files.
+      - if: steps.had.outputs.cache-hit != 'true'
+        working-directory: hq/mobile
+        env: { EXPO_NO_DOTENV: "1", CI: "1", EXPO_NO_TELEMETRY: "1" }
+        run: |
+          npm ci
+          v="1.0.$(git rev-list --count HEAD .)"
+          sed -i "0,/\"version\": \"[^\"]*\"/s//\"version\": \"$v\"/" app.json
+          npx expo export --platform android --output-dir ../../out/dist
+          npx expo config --type public --json > ../../out/config.json
+          npx expo-updates runtimeversion:resolve --platform android > ../../out/runtime.json
+          echo "$v" > ../../out/version; cat ../../out/runtime.json
+      - uses: actions/upload-artifact@v4
+        with: { name: "js-${{ matrix.which }}", path: out, retention-days: 2 }
+
+  phone:
+    name: On Android
+    needs: js
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env: { MAESTRO_CLI_NO_ANALYTICS: "1", MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: "true" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: main, path: old-tree, persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        with: { path: js }
+      - uses: oven-sh/setup-bun@v2
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sudo apt-get install -y -qq sqlite3 ffmpeg imagemagick >/dev/null
+          curl -fsSL "https://get.maestro.mobile.dev" | bash >/dev/null && echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      - run: bash .phone/apk.sh
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          disable-animations: false
+          script: bash .phone/run.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pictures, path: out, retention-days: 5 }

@@ -1,0 +1,11 @@
+appId: app.chatforce.mobile
+---
+- launchApp
+- extendedWaitUntil: { visible: "Direct messages", timeout: 60000 }
+- extendedWaitUntil: { visible: "Kite Store", timeout: 60000 }
+- tapOn: "Kite Store"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 98-turned
+- tapOn: "Message Kite Store"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 99-turned-keyboard

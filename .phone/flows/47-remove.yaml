@@ -1,0 +1,22 @@
+appId: app.chatforce.mobile
+---
+- launchApp
+- extendedWaitUntil: { visible: "Direct messages", timeout: 60000 }
+- extendedWaitUntil: { visible: "Kite Store", timeout: 60000 }
+- tapOn: { text: "You", index: 0 }
+- scrollUntilVisible: { element: "Environments", direction: DOWN, timeout: 20000 }
+- tapOn: "Environments"
+- extendedWaitUntil: { visible: "More for Side project", timeout: 60000 }
+- tapOn: "More for Side project"
+- waitForAnimationToEnd: { timeout: 2000 }
+- tapOn: "Remove"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 86-remove-asks
+- tapOn: "Remove"
+- extendedWaitUntil: { notVisible: "Side project.*", timeout: 30000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 87-removed
+- back
+- tapOn: { text: "Home", index: 0 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 88-one-again

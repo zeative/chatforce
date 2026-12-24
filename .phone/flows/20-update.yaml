@@ -1,0 +1,17 @@
+appId: app.chatforce.mobile
+---
+- launchApp
+- extendedWaitUntil: { visible: "Kite Store", timeout: 60000 }
+- extendedWaitUntil: { visible: "Update", timeout: 120000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 20-old-update-waits
+- startRecording: 20-update
+- tapOn: "Update"
+- extendedWaitUntil: { visible: "Direct messages", timeout: 60000 }
+- extendedWaitUntil: { visible: "Kite Store", timeout: 60000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- stopRecording
+- takeScreenshot: 21-updated
+- assertNotVisible: "Signed out"
+- assertNotVisible: "No environment"
+- assertVisible: "Kite Labs, switch"

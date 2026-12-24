@@ -1,0 +1,18 @@
+appId: app.chatforce.mobile
+---
+- launchApp
+- extendedWaitUntil: { visible: "No environment", timeout: 60000 }
+- tapOn: "Add environment"
+- waitForAnimationToEnd: { timeout: 2000 }
+- tapOn: "Enter address"
+- extendedWaitUntil: { visible: "Password or code", timeout: 60000 }
+- inputText: "10.0.2.2:4032"
+- tapOn: "Password or code"
+- inputText: "demo-password-1"
+- tapOn: "Sign in"
+- extendedWaitUntil: { visible: "Kite Store", timeout: 60000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: c7-older-home
+- tapOn: "Kite Store"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: c8-older-project

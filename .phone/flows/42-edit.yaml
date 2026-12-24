@@ -1,0 +1,29 @@
+appId: app.chatforce.mobile
+---
+- launchApp
+- extendedWaitUntil: { visible: "Direct messages", timeout: 60000 }
+- tapOn: { text: "You", index: 0 }
+- scrollUntilVisible: { element: "Environments", direction: DOWN, timeout: 20000 }
+- tapOn: "Environments"
+- extendedWaitUntil: { visible: "Kite Labs, Online", timeout: 60000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 70-environments-two
+- tapOn: "More for Harbor"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 71-more
+- tapOn: "Edit"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 72-edit
+- tapOn: { text: "Name", index: 0 }
+- eraseText
+- inputText: "Side project"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 73-edit-keyboard
+- tapOn: "Save"
+- extendedWaitUntil: { visible: "Side project, Online", timeout: 60000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 74-renamed
+- tapOn: "Kite Labs, Online"
+- extendedWaitUntil: { visible: "Kite Store", timeout: 60000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 75-opened-from-list

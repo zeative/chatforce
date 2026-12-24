@@ -1,0 +1,21 @@
+appId: app.chatforce.mobile
+---
+- launchApp
+- extendedWaitUntil: { visible: "Direct messages", timeout: 60000 }
+- extendedWaitUntil: { visible: "Kite Store", timeout: 60000 }
+- assertVisible: "Kite Labs, switch"
+- tapOn: "Kite Labs, switch"
+- waitForAnimationToEnd: { timeout: 2000 }
+- tapOn: "Harbor"
+- extendedWaitUntil: { visible: "Harbor, switch", timeout: 60000 }
+- extendedWaitUntil: { visible: "No projects yet", timeout: 60000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- stopApp
+- launchApp
+- extendedWaitUntil: { visible: "Harbor, switch", timeout: 60000 }
+- extendedWaitUntil: { visible: "No projects yet", timeout: 60000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 68-reopened-in-second
+- tapOn: "Manager"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 69-second-manager

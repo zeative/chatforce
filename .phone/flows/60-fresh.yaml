@@ -1,0 +1,42 @@
+appId: app.chatforce.mobile
+---
+- launchApp: { permissions: { camera: unset } }
+- extendedWaitUntil: { visible: "No environment", timeout: 60000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: b0-fresh
+- tapOn: { text: "Notifications", index: 0 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: b1-fresh-notifications
+- tapOn: { text: "You", index: 0 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: b2-fresh-you
+- tapOn: { text: "Home", index: 0 }
+- tapOn: "Add environment"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: b3-add
+- tapOn: "Scan code"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: b4-scan
+- tapOn: { text: "Turn on", optional: true }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: b5-scan-asks
+- tapOn: { text: "While using the app", optional: true }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: b6-scanning
+- tapOn: "Enter address"
+- extendedWaitUntil: { visible: "Password or code", timeout: 60000 }
+- inputText: "10.0.2.2:4030"
+- tapOn: "Password or code"
+- inputText: "wrong-password"
+- tapOn: "Sign in"
+- waitForAnimationToEnd: { timeout: 2000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: b7-wrong-password
+- tapOn: "Password or code"
+- eraseText
+- inputText: "demo-password-1"
+- tapOn: "Sign in"
+- extendedWaitUntil: { visible: "Kite Store", timeout: 60000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: b8-in
+- back

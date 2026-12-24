@@ -1,0 +1,43 @@
+appId: app.chatforce.mobile
+---
+- launchApp
+- extendedWaitUntil: { visible: "Direct messages", timeout: 60000 }
+- extendedWaitUntil: { visible: "Kite Store", timeout: 60000 }
+- tapOn: "Team"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 90-team
+- back
+- tapOn: "Search"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 91-search
+- inputText: "front"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 92-search-hit
+- hideKeyboard
+- back
+- extendedWaitUntil: { visible: "Direct messages", timeout: 60000 }
+- tapOn: { text: "Notifications", index: 0 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 93-notifications
+- tapOn: { text: "You", index: 0 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- tapOn: "Settings"
+- waitForAnimationToEnd: { timeout: 2000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 94-settings
+- back
+- tapOn: { text: "Home", index: 0 }
+- tapOn: "Kite Store"
+- waitForAnimationToEnd: { timeout: 2000 }
+- tapOn: "Tasks"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 95-tasks
+- back
+- tapOn: "Work"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 96-work
+- back
+- tapOn: "Pinned messages"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 97-pins
+- back

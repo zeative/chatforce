@@ -1,0 +1,5 @@
+appId: app.chatforce.mobile
+---
+- extendedWaitUntil: { visible: "No environment", timeout: 60000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: c6-link-without

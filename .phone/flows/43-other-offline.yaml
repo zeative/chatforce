@@ -1,0 +1,10 @@
+appId: app.chatforce.mobile
+---
+- launchApp
+- extendedWaitUntil: { visible: "Kite Store", timeout: 60000 }
+- tapOn: { text: "You", index: 0 }
+- scrollUntilVisible: { element: "Environments", direction: DOWN, timeout: 20000 }
+- tapOn: "Environments"
+- extendedWaitUntil: { visible: "Side project, Offline", timeout: 40000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 76-other-offline

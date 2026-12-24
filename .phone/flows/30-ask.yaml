@@ -1,0 +1,38 @@
+appId: app.chatforce.mobile
+---
+- launchApp
+- extendedWaitUntil: { visible: "Direct messages", timeout: 60000 }
+- extendedWaitUntil: { visible: "Kite Store", timeout: 60000 }
+- tapOn: "Kite Store"
+- extendedWaitUntil: { visible: "Allow", timeout: 30000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 30-ask
+- startRecording: 30-keyboard
+- tapOn: "Message Kite Store"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 31-keyboard
+- inputText: "Make the cart button larger on small phones, and keep the total in view while people scroll through a long cart"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 32-typed
+- tapOn: "To CEO"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 33-whom
+- tapOn: "Designer"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 34-to-designer
+- tapOn: "Send"
+- waitForAnimationToEnd: { timeout: 2000 }
+- stopRecording
+- takeScreenshot: 35-sent-keyboard
+- hideKeyboard
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 36-sent
+- tapOn: "Allow"
+- extendedWaitUntil: { notVisible: "db:migrate.*", timeout: 30000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 37-allowed
+- back
+- extendedWaitUntil: { visible: "Direct messages", timeout: 60000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 38-home-after
+- assertNotVisible: "No environment"

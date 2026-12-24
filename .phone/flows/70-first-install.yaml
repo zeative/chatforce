@@ -1,0 +1,12 @@
+appId: app.chatforce.mobile
+---
+- launchApp: { clearState: true }
+- extendedWaitUntil: { visible: "(Enter address|No environment)", timeout: 90000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: d0-first-start
+- extendedWaitUntil: { visible: "zzz", timeout: 40000, optional: true }
+- stopApp
+- launchApp
+- extendedWaitUntil: { visible: "(Enter address|No environment)", timeout: 90000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: d1-second-start

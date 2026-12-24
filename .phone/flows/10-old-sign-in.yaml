@@ -1,0 +1,16 @@
+appId: app.chatforce.mobile
+---
+- launchApp: { clearState: true }
+- extendedWaitUntil: { visible: "Enter address", timeout: 90000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 10-old-welcome
+- tapOn: "Enter address"
+- extendedWaitUntil: { visible: "Password or code", timeout: 60000 }
+- inputText: "10.0.2.2:4030"
+- tapOn: "Password or code"
+- inputText: "demo-password-1"
+- takeScreenshot: 11-old-address
+- tapOn: "Sign in"
+- extendedWaitUntil: { visible: "Kite Store", timeout: 60000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: 12-old-home
