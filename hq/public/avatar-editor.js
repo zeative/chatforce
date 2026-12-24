@@ -127,7 +127,7 @@ function previewCard() {
       { class: "ae-card-body" },
       big,
       el("p", { class: "ae-name" }, m.name),
-      el("p", { class: "ae-handle" }, m.key),
+      m.agent ? el("p", { class: "ae-handle" }, `@${m.key}`) : null,
       el(
         "div",
         { class: "ae-small", "aria-hidden": "true" },

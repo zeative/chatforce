@@ -185,20 +185,10 @@ function logRows(c) {
   });
   if (S.q) return out.length ? out : [noResults()];
   if (d.partial) out.push(said(streamed(pk, d.partial, { live: true, fresh: !was && !!c.shown })));
-  else if (d.running) out.push(el("p", { class: "log-note" }, shimmer(stepPhrase(runStep(d)))));
+  else if (d.running && !d.items.some((x) => x.t === "tool" && x.out == null)) out.push(el("p", { class: "log-note" }, shimmer(L.live.thinking)));
   c.shown = true;
   return out;
 }
-// What the agent of an open work log is doing this moment, from the log itself (fresher than the team's state).
-function runStep(d) {
-  for (let i = d.items.length - 1; i >= 0; i--) {
-    const it = d.items[i];
-    if (it.t === "tool") return it.out == null ? { kind: "tool", name: it.name, sum: it.sum, desc: it.desc } : { kind: "think" };
-    if (it.t === "text" || it.t === "start") break;
-  }
-  return { kind: "think" };
-}
-
 // ---------- the logs that are open ----------
 const RUNS = new Map(); // `${agent}/${file}` → { v, data, failed }
 const openRuns = () => {

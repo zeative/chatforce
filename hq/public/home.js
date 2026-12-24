@@ -60,6 +60,8 @@ function modelControl(key) {
   const row = modelRow(key);
   if (!row) return null;
   const options = modelOptions(row);
+  // One the server doesn't offer (any more) still has a name.
+  if (!options.some((o) => o.value === (row.value ?? ""))) options.push({ value: row.value, label: modelFace(row.value)[1], logo: modelFace(row.value)[0] });
   // "Default (Opus)" on the list; on the composer just what it comes down to.
   const face = options.map((o) => (o.value === "" ? { ...o, face: o.label.replace(/^Default \((.+)\)$/, "$1") } : o));
   const id = `model:${row.id}`;

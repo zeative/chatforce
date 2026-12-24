@@ -59,7 +59,6 @@ Object.assign(ICONS, {
   refresh: '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>',
   eye: '<path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/>',
   eyeOff: '<path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61M2 2l20 20M14.12 14.12A3 3 0 1 1 9.88 9.88"/>',
-  micOff: '<path d="M2 2l20 20M18.89 13.23A7.12 7.12 0 0 0 19 12v-2M5 10v2a7 7 0 0 0 12 5M15 9.34V5a3 3 0 0 0-5.68-1.33M9 9v3a3 3 0 0 0 5.12 2.12M12 19v3"/>',
 });
 
 // ---------- this browser's preferences ----------
@@ -699,11 +698,12 @@ const browserName = () => {
 // A dropdown that can show logos, which the browser's own <select> can't. The list floats over the popup, so it isn't cut
 // off by it. Arrows, Home, End and typing move through it; more than ten entries get a filter. Options with a `group` sit
 // under its heading.
-// On a composer (`cls`) the button is plain text; an option's `face` is what it says there.
+// On a composer (`cls`) the button is plain text; an option's `face` is what it says there, and `data-list` makes it a new
+// button for patchKids when only the list behind it has changed.
 function pickButton(options, value, { label, id, off, wide, cls, onPick }) {
   const cur = options.find((o) => o.value === value);
   const face = (o) => (o?.avatar ? avatar(o.avatar, 20) : o?.logo ? logo(o.logo, "ico-16") : o?.icon ? icon(o.icon, "ico-16") : null);
-  const btn = el("button", { class: cls ?? `set-select set-pick ${wide ? "wide" : ""}`, type: "button", "aria-haspopup": "listbox", "aria-expanded": "false", "aria-label": `${label}: ${cur?.label ?? value}`, "data-pick": id, disabled: off || null }, face(cur), el("span", {}, cur?.face ?? cur?.label ?? value), cls ? icon("chevD", "ico-12") : null);
+  const btn = el("button", { class: cls ?? `set-select set-pick ${wide ? "wide" : ""}`, type: "button", "aria-haspopup": "listbox", "aria-expanded": "false", "aria-label": `${label}: ${cur?.label ?? value}`, "data-pick": id, "data-list": cls ? sidOf(JSON.stringify(options)) : null, disabled: off || null }, face(cur), el("span", {}, cur?.face ?? cur?.label ?? value), cls ? icon("chevD", "ico-12") : null);
   btn.addEventListener("click", () => (PICK.id === id ? closePick() : openList()));
   btn.addEventListener("keydown", (e) => ["ArrowDown", "ArrowUp"].includes(e.key) && (e.preventDefault(), openList()));
   function openList() {

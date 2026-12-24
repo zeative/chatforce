@@ -25,7 +25,6 @@ const ICONS = {
   hash: '<path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18"/>', // the server's lists of projects
   compose: '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.4 2.6a2 2 0 0 1 2.9 2.9l-9 9a2 2 0 0 1-.9.5l-2.9.8.8-2.9a2 2 0 0 1 .5-.9z"/>',
   panel: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/>',
-  thread: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M13 8H7M17 12H7"/>',
   terminal: '<path d="m4 17 6-6-6-6M12 19h8"/>',
   volume: '<path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6a1.4 1.4 0 0 1-1 .4H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"/><path d="M16 9a5 5 0 0 1 0 6M19.4 18.4a9 9 0 0 0 0-12.8"/>',
   users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
@@ -212,10 +211,6 @@ function fmtShort(at) {
   if (isYesterday(d)) return L.yesterday;
   return new Intl.DateTimeFormat(L.locale, { day: "numeric", month: "short" }).format(d);
 }
-const fmtDate = (at) => {
-  const d = new Date(at);
-  return isNaN(d) ? "" : new Intl.DateTimeFormat(L.locale, { day: "numeric", month: "short", year: "numeric" }).format(d);
-};
 const fmtDay = (d) => new Intl.DateTimeFormat(L.locale, { day: "numeric", month: "long", year: "numeric" }).format(d);
 function ago(at) {
   const s = Math.max(0, (Date.now() - new Date(at).getTime()) / 1000);
@@ -225,7 +220,6 @@ function ago(at) {
   return tr(L.ago.d, { n: Math.floor(s / 86400) });
 }
 const fileTime = (f) => String(f).slice(0, String(f).indexOf("__")).replace(/T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z/, "T$1:$2:$3.$4Z");
-const fileProject = (f) => String(f).split("__")[1]?.replace(/\.jsonl$/, "") ?? "";
 const fmtClock = (sec) => `${Math.floor(sec / 60)}:${String(Math.round(sec) % 60).padStart(2, "0")}`;
 function dur(ms) {
   const s = Math.round(ms / 1000);
@@ -864,7 +858,7 @@ function pickJump(it, nav = false) {
   else if (nav) location.hash = it.to;
 }
 function openJump(prefix = "", from = document.activeElement, mode = null) {
-  if (J.open || typeof avatarEditorOpen === "function" && avatarEditorOpen()) return;
+  if (J.open || avatarEditorOpen()) return;
   J.mode = mode;
   closePop();
   $(".app").classList.remove("nav-open");
@@ -2517,8 +2511,6 @@ function channelEndpoint() {
   if (r.view === "run") return `/api/run/${encodeURIComponent(r.a)}/${encodeURIComponent(r.b)}`;
   return { activity: "/api/feed", logs: "/api/runs", commands: "/api/commands" }[r.view] ?? null;
 }
-// Drawn from the team's state alone, without a request of its own.
-const localView = () => S.route.view === "home" || S.route.view === "team";
 function seenKeyOfRoute() {
   const r = S.route;
   return { dm: dmKey(r.a), activity: "f:all", commands: CMD, chat: feedKey(r.server) }[r.view] ?? null;
