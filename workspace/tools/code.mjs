@@ -415,6 +415,7 @@ export function createDesk({ engine, busy = () => false, ready = () => null, acc
     const kept = async (e) => {
       // No model to write the message: then it says what changed, plainly.
       if (text || !action.startsWith("commit") || !unwritten(e)) throw e;
+      log(`code: the message: ${redact(wholeOf(e))}`);
       const all = await changedFiles(root, slug, cwd);
       const names = paths ?? all.map((f) => f.path);
       if (!names.length) no("There is nothing to commit.");
