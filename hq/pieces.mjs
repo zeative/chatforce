@@ -15,9 +15,9 @@
 // sign-in, which a page without an origin can't have: it names one version of one piece and runs out within two hours.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { crc32, deflateRawSync } from "node:zlib";
-import { lstatSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { lstatSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { cut, isObj, num, obj, objects, parseLines, plainText, readBytes, readJson, readText, str, when } from "./files.mjs";
+import { cut, isObj, num, obj, objects, parseLines, plainText, readBytes, readJson, readText, replaceFile, str, when } from "./files.mjs";
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const HASH = /^[0-9a-f]{64}$/;
@@ -60,11 +60,11 @@ export function pageHeaders(host, base) {
 const SECRET = randomBytes(32); // new with every start; an open page asks for a new address by itself
 const mac = (s) => createHmac("sha256", SECRET).update(s).digest("base64url");
 // The same for half an hour, so a page that is open keeps its address; good for one to one and a half hours.
-function tokenFor(project, id, v, now = Date.now()) {
+export function tokenFor(project, id, v, now = Date.now()) {
   const body = `${project}.${id}.${v}.${(Math.floor(now / HALF_HOUR) + 3).toString(36)}`;
   return `${body}.${mac(body)}`;
 }
-function readToken(token, now = Date.now()) {
+export function readToken(token, now = Date.now()) {
   const m = /^([a-z0-9-]{1,64})\.([a-z0-9-]{1,64})\.(\d{1,6})\.([a-z0-9]{1,10})\.([\w-]{43})$/.exec(token);
   if (!m) return null;
   const want = Buffer.from(mac(`${m[1]}.${m[2]}.${m[3]}.${m[4]}`)), got = Buffer.from(m[5]);
@@ -143,7 +143,7 @@ function savePins(key, list) {
   const tmp = join(ctx.STATE, `.pieces-${randomBytes(6).toString("hex")}.tmp`);
   try {
     writeFileSync(tmp, JSON.stringify(all) + "\n", { mode: 0o640 });
-    renameSync(tmp, pinFile());
+    replaceFile(tmp, pinFile());
     return true;
   } catch {
     try {

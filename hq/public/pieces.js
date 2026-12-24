@@ -176,6 +176,22 @@
     }
   }
 
+  // A page can take the keyboard for itself, and with it what the owner is typing in the chat. It gets it only after a
+  // click into a page that is there to be used; otherwise the focus goes back to where it was.
+  let had = null, typed = 0, given = null;
+  addEventListener("keydown", () => (typed = Date.now()), true);
+  addEventListener("focusin", (e) => e.target.localName !== "iframe" && ((had = e.target), (given = null)));
+  function guard() {
+    const page = document.activeElement;
+    if (!page?.classList.contains("pc-page") || page === given) return;
+    const clicked = page.tabIndex >= 0 && page.parentElement.matches(":hover") && Date.now() - typed > 700 && (navigator.userActivation?.isActive ?? true);
+    if (clicked) return void (given = page);
+    page.blur();
+    if (had?.isConnected) had.focus({ preventScroll: true });
+  }
+  addEventListener("blur", () => setTimeout(guard));
+  setInterval(() => FRAMES.size && guard(), 100); // Firefox doesn't say when it happens
+
   // ---------- one piece, open ----------
   class Viewer {
     constructor(p, { version = null, pin = null } = {}) {
