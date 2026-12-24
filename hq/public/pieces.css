@@ -112,11 +112,8 @@
 .pc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 18px 14px; padding: 4px 0; }
 .pc-tile { min-width: 0; }
 .pc-pic { display: block; overflow: hidden; aspect-ratio: 16 / 10; border-radius: 8px; background: var(--raised, #18181b); }
-.pc-pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.pc-pic .small { pointer-events: none; }
 .pc-tile .pc-pic { margin-bottom: 8px; box-shadow: 0 0 0 1px var(--line); transition: box-shadow .12s; }
 .pc-tile:hover .pc-pic { box-shadow: 0 0 0 1px var(--line-2); }
-.pc-nopic { display: grid; place-items: center; height: 100%; color: var(--muted); }
 .pc-tt { display: flex; align-items: center; gap: 6px; }
 .pc-tt b { min-width: 0; overflow: hidden; color: var(--strong); font-size: 13px; white-space: nowrap; text-overflow: ellipsis; }
 .pc-tile small { color: var(--muted); font-size: 12px; }

@@ -12,7 +12,7 @@
 // cookies, storage or session; they load nothing but files of the same version (default-src 'none' and this token's own
 // path); nobody can open one as a page of its own, where it could pretend to be Chatforce; and a file is served only
 // when its content has the hash it is named after, so a link planted in the folder leads nowhere. The token stands in for the
-// sign-in, which a page without an origin can't have: it names one version of one piece and runs out within two hours.
+// sign-in, which a page without an origin can't have: it names one version of one piece and runs out within an hour and a half.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { crc32, deflateRawSync } from "node:zlib";
 import { lstatSync, statSync, unlinkSync, writeFileSync } from "node:fs";
@@ -99,7 +99,7 @@ function versionOf(x) {
   const spot = (n) => Math.min(40_000, Math.max(-40_000, Math.round(num(n, 0))));
   const views = objects(x.views).slice(0, 100).filter((w) => pages.has(w.file)).map((w) => ({
     file: w.file, source: oneLine(w.source, 200) || w.file, title: oneLine(w.title, 80), ...(/^\?[\w%.~*+&=-]{1,600}$/.test(str(w.query, 700)) ? { query: w.query } : {}),
-    ...(size(w.w, 4000) && size(w.h, 12_000) ? { x: spot(w.x), y: spot(w.y), w: size(w.w, 4000), h: size(w.h, 12_000) } : {}), ...(oneLine(w.facts, 80) ? { facts: oneLine(w.facts, 80) } : {}),
+    ...(size(w.w, 4000) && size(w.h, 12_000) ? { x: spot(w.x), y: spot(w.y), w: size(w.w, 4000), h: size(w.h, 12_000), ...(w.auto === true ? { auto: true } : {}) } : {}), ...(oneLine(w.facts, 80) ? { facts: oneLine(w.facts, 80) } : {}),
   }));
   if (!views.length) return null;
   return {
@@ -108,6 +108,9 @@ function versionOf(x) {
     downloads: objects(x.downloads).slice(0, 40).filter((d) => /^[a-z0-9-]{1,20}$/.test(str(d.id)) && HASH.test(str(d.file))).map((d) => ({ id: d.id, name: oneLine(d.name, 100) || d.id, file: d.file, size: num(d.size, 0) })),
   };
 }
+
+// What a message in the channel says about the piece it shows, or null.
+export const pieceOf = (p) => (isObj(p) && SLUG.test(str(p.project)) && SLUG.test(str(p.id)) && KINDS.includes(p.kind) && Number.isInteger(p.version) ? { project: p.project, id: p.id, title: oneLine(p.title, 80), kind: p.kind, version: p.version } : null);
 
 let ctx = null;
 const at = (project, id, ...more) => join(ctx.DATA, "agents", "_pieces", project, id, ...more);

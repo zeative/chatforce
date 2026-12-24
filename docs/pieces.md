@@ -52,7 +52,7 @@ What this doesn't stop: a page that keeps the processor busy, and a page that sh
 
 ## For the web app
 
-`hq/public/pieces.js` registers the tab by itself and has three things for the chat:
+`hq/public/pieces.js` registers the tab by itself and has three things for the chat. The feed passes a message's `piece` through `pieceOf` in `hq/pieces.mjs` first, because an agent wrote it.
 
 ```js
 Pieces.card(e.piece)              // under a message that carries { piece: { project, id, title, kind, version } }

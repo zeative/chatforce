@@ -148,7 +148,7 @@
       this.fit();
     }
     fit() {
-      for (const p of [this.page, this.next]) if (p && this.w) p.style.cssText = `width:${this.w / this.s}px;height:${this.h / this.s}px;transform:${this.s === 1 ? "none" : `scale(${this.s})`}`;
+      for (const p of [this.page, this.next]) if (p && this.w) Object.assign(p.style, { width: `${this.w / this.s}px`, height: `${this.h / this.s}px`, transform: this.s === 1 ? "none" : `scale(${this.s})` });
     }
     // A place on screen, in the page's own pixels.
     point(e) {
@@ -182,7 +182,8 @@
   addEventListener("keydown", () => (typed = Date.now()), true);
   addEventListener("focusin", (e) => e.target.localName !== "iframe" && ((had = e.target), (given = null)));
   function guard() {
-    const page = document.activeElement;
+    let page = document.activeElement;
+    page = page?.shadowRoot?.activeElement ?? page;
     if (!page?.classList.contains("pc-page") || page === given) return;
     const clicked = page.tabIndex >= 0 && page.parentElement.matches(":hover") && Date.now() - typed > 700 && (navigator.userActivation?.isActive ?? true);
     if (clicked) return void (given = page);
@@ -352,7 +353,7 @@
     readyFrame(f) {
       f.ready = true;
       // A board as tall as its content, shown without having been looked at: its page says how tall that is.
-      if (f.view.query === "?auto" && f.tall > f.view.h + 1) (f.view.h = f.tall), this.layout();
+      if (f.view.auto && f.tall > f.view.h + 1) (f.view.h = f.tall), this.layout();
       this.placePins(f);
       if (this.focus) this.goTo(this.focus);
     }
@@ -809,21 +810,26 @@
     const f = new Frame(view, data.shown.base, {});
     const w = view.w ?? (p.kind === "page" ? 1440 : 860);
     f.node.classList.add("small");
+    f.node.style.cssText = "position:relative;pointer-events:none";
+    f.page.tabIndex = -1;
+    f.page.style.cssText = "position:absolute;top:0;left:0;border:0;background:#fff;transform-origin:0 0";
     f.size(W, Math.max(H, view.h ? (view.h * W) / w : H), W / w);
-    e.target.replaceChildren(f.node);
+    e.target.shadowRoot.replaceChildren(f.node);
   }));
   // A picture of it; where nobody could make one, the page itself, small.
   function picture(p) {
     const box = h("span", { class: "pc-pic" });
+    // In a shadow root: the chat compares a message's HTML to see whether it changed, and what is in here changes by itself.
+    const inside = box.attachShadow({ mode: "open" });
     const none = () => {
-      box.replaceChildren(h("span", { class: "pc-nopic" }, ico(p.kind, 26)));
-      if (p.kind !== "model") seen.observe(box);
-      small.set(box, p);
+      inside.replaceChildren(h("span", { style: "display:grid;place-items:center;height:100%;color:var(--muted)" }, drawn(ico(p.kind, 26))));
+      if (p.kind !== "model") small.set(box, p), seen.observe(box);
     };
     if (p.thumb === false) none();
-    else box.append(h("img", { src: api(p, `/thumb/${p.version}`), alt: "", loading: "lazy", draggable: "false", onerror: none }));
+    else inside.append(h("img", { style: "display:block;width:100%;height:100%;object-fit:cover", src: api(p, `/thumb/${p.version}`), alt: "", loading: "lazy", draggable: "false", onerror: none }));
     return box;
   }
+  const drawn = (svg) => ((svg.style.cssText += ";fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round"), svg);
   const tile = (p) =>
     h("button", { type: "button", class: "pc-tile", "data-id": p.id, onclick: () => show(p.project, p.id) }, picture(p), h("span", { class: "pc-tt" }, h("b", {}, p.title), p.open ? h("span", { class: "pc-count num", "aria-label": `${p.open} open` }, String(p.open)) : null), h("small", {}, `${T.kinds[p.kind]} · v${p.version} · ${ago(p.at)}`));
   let grid = null;
