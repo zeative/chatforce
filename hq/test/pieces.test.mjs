@@ -39,7 +39,7 @@ const detail = async (id, at = "") => (await call(`/api/pieces/${PROJECT}/${id}$
 
 const SECRET = "5".repeat(64);
 async function start(env) {
-  const port = 5000 + Math.floor(Math.random() * 900);
+  const port = 5100 + Math.floor(Math.random() * 800); // no 5060 and 5061: Chromium opens nothing there
   const at = `http://127.0.0.1:${port}`;
   const p = Bun.spawn(["bun", join(ROOT, "server.mjs")], { env: { PATH: process.env.PATH, HOME: dir, PORT: String(port), DATA_DIR: home, OUTBOX_DIR: outbox, STATE_DIR: join(dir, "state"), ...env }, stdin: "pipe", stdout: "ignore", stderr: "inherit" });
   if (env.CF_LOCAL) p.stdin.write(`{"secret":"${SECRET}"}\n`), p.stdin.flush();

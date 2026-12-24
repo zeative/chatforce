@@ -310,8 +310,9 @@ let slowCache = { at: 0, versions: { claude: null, bun: Bun.version, gh: null },
 async function refreshSlow() {
   if (Date.now() - slowCache.at < 600_000) return;
   const mine = (slowCache.at = Date.now());
-  const version = async (bin, args = ["--version"]) => {
-    const r = await run(bin, args, { timeout: 20_000 });
+  const version = async (name) => {
+    const [bin, ...args] = [name].flat();
+    const r = await run(bin, [...args, "--version"], { timeout: 20_000 });
     return r.ok ? (r.out.match(/\d+\.\d+[\w.-]*/)?.[0] ?? r.out.split("\n")[0].slice(0, 60)) : null;
   };
   const token = existsSync(GITHUB) ? mgr.secrets().GITHUB_PERSONAL_ACCESS_TOKEN : null;

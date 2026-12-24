@@ -20,7 +20,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 import { once } from "node:events";
-import { BUN, WINDOWS, alive } from "./os.mjs";
+import { BUN, TAR, WINDOWS, alive } from "./os.mjs";
 
 const PROTOCOL = "2";
 const START_MS = 90_000; // a first start sets its database up
@@ -72,7 +72,7 @@ export async function install(dir, progress = () => {}) {
     await once(out, "close");
     if (hash.digest("hex") !== file.sha256) throw new Error("The download was damaged on the way.");
     // tar reads .tar.gz and .zip on macOS and on Windows 10 and later; Linux gets .tar.gz.
-    const tar = spawn("tar", ["-xf", archive, "-C", work], { stdio: "ignore", windowsHide: true });
+    const tar = spawn(TAR, ["-xf", archive, "-C", work], { stdio: "ignore", windowsHide: true });
     const [code] = await once(tar, "close");
     if (code !== 0) throw new Error("The download could not be unpacked.");
     const top = readdirSync(work, { withFileTypes: true }).find((d) => d.isDirectory());

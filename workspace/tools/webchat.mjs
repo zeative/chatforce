@@ -202,7 +202,7 @@ async function fastReply({ key, text, history, where, more, id, put, place }) {
   const args = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--model", route.model,
     "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--tools", "", "--setting-sources", "",
     "--no-session-persistence", ...(route.auto ? ["--effort", "low"] : []), "--system-prompt-file", sysFile];
-  const proc = Bun.spawn([claude(), ...args], { cwd: FAST_CWD, env, windowsHide: true, stdin: new Blob([input]), stdout: "pipe", stderr: "ignore" });
+  const proc = Bun.spawn([...claude(), ...args], { cwd: FAST_CWD, env, windowsHide: true, stdin: new Blob([input]), stdout: "pipe", stderr: "ignore" });
   const timer = setTimeout(() => proc.kill(), FAST_TIMEOUT_MS);
   const stream = `f${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   let full = "";

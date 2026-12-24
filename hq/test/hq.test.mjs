@@ -11,6 +11,8 @@ import { readForm, splitCommand, clean, reachable, CODE_CHARS } from "../setting
 import { PROVIDERS, TOOLS } from "../catalog.mjs";
 
 setDefaultTimeout(60_000); // each test starts servers of its own, which takes a while on a busy machine
+const WINDOWS = process.platform === "win32";
+const PRIVATE = WINDOWS ? 0o666 : 0o600; // Windows has no permission bits; a file is its owner's by the folder it is in
 const ROOT = join(import.meta.dir, "..");
 const PASSWORD = "demo-password-1";
 let nextPort = 4900 + Math.floor(Math.random() * 90);
@@ -115,7 +117,7 @@ describe("the first visit", () => {
     expect((await h.call("/api/meta")).j).toMatchObject({ company: "Kite Labs", owner: "Rae" });
     expect((await h.call("/api/setup")).j.needed).toBe(false);
     expect((await h.call("/api/setup", { method: "POST", body: { code, password: "another long one" } })).status).toBe(409);
-    expect(statSync(join(h.state, "auth.json")).mode & 0o777).toBe(0o600);
+    expect(statSync(join(h.state, "auth.json")).mode & 0o777).toBe(PRIVATE);
     expect(readFileSync(join(h.state, "auth.json"), "utf8")).not.toContain("a long enough one");
   });
   test("opens before there is an agent server, and says so", async () => {
@@ -641,7 +643,7 @@ describe("whatever is in the agents' files", () => {
     const places = ["agents/_channel.jsonl", "agents/_edges.jsonl", "agents/_commands.json", "agents/_settings.json", "agents/_running.json", "workspace/team.json", "workspace/config.json", "projects/kite-store/project.json", "agents/frontend/chat/hq-owner-frontend.jsonl", `agents/frontend/live/${live}`, ".config/chatforce/secrets.env", `agents/_hq-files/${id}`];
     const asked = ["/api/state", "/api/feed", "/api/settings", "/api/runs", "/api/board/kite-store", "/api/commands", "/api/dm/frontend", `/api/run/frontend/${live}`, `/api/file/${id}`, "/healthz"];
     mkdirSync(join(h.home, "agents/_hq-files"));
-    for (const what of ["pipe", "folder"])
+    for (const what of WINDOWS ? ["folder"] : ["pipe", "folder"])
       for (const p of places) {
         const f = join(h.home, p), was = existsSync(f) ? readFileSync(f) : null;
         rmSync(f, { force: true });
@@ -812,7 +814,7 @@ describe("what a change becomes", () => {
       expect([op, r.status, r.job]).toEqual([op, 400, null]);
     }
     const ok = await h.send("runs.pause", { extra: "dropped" });
-    expect(ok.job).toMatchObject({ op: "runs.pause", args: {}, mode: 0o600 });
+    expect(ok.job).toMatchObject({ op: "runs.pause", args: {}, mode: PRIVATE });
     expect(ok.j.job).toBe(ok.job.id);
   });
   test("a provider from the list", async () => {
@@ -1002,7 +1004,7 @@ describe("a voice server of your own", () => {
     expect(row(d, "voice", "Voice server")).toMatchObject({ detail: `127.0.0.1:${voice.port} · kokoro` });
     expect(row(d, "voice", "Voice server").actions[0].inputs.find((i) => i.key === "key").set).toBe(true);
     expect(h.bodies()).not.toContain("voice-key-1");
-    expect(statSync(join(h.state, "voice-keys.json")).mode & 0o777).toBe(0o600);
+    expect(statSync(join(h.state, "voice-keys.json")).mode & 0o777).toBe(PRIVATE);
     // Another address: the key saved for the first one isn't sent there.
     await h.send("hq.voice.server", { for: "speak", base: `http://localhost:${voice.port}/v1`, model: "kokoro" });
     await h.call("/api/speak", { method: "POST", body: { text: "Hi again" } });
@@ -1051,7 +1053,7 @@ describe("reported answers", () => {
     const file = join(h.state, "reports.jsonl");
     const [r] = readFileSync(file, "utf8").trim().split("\n").map((l) => JSON.parse(l));
     expect(r).toMatchObject({ reason: "False or misleading", note: "Two\nlines", from: "designer", app: "android 1.0" });
-    expect([r.text.length, r.admin, statSync(file).mode & 0o777]).toEqual([6000, undefined, 0o600]);
+    expect([r.text.length, r.admin, statSync(file).mode & 0o777]).toEqual([6000, undefined, PRIVATE]);
     const d = await h.settings();
     const card = d.sections.maintenance.find((c) => c.title === "Reports");
     expect(card.rows[0]).toMatchObject({ avatar: "designer", label: "Designer", detail: "False or misleading · 1 min ago" });

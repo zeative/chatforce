@@ -6,7 +6,7 @@ import { join, dirname, basename, extname, relative, isAbsolute, sep } from "nod
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { createManager } from "./manage.mjs";
-import { PATH, which, replaceFile } from "./os.mjs";
+import { PATH, launch, replaceFile } from "./os.mjs";
 
 export const HOME = homedir(); // the person's, or the container's: where their sign-ins are
 export const ROOT = process.env.CF_HOME || HOME; // everything Chatforce writes; the same folder in the container
@@ -24,7 +24,7 @@ export const COMMAND_INBOX = join(AGENTS, "_commands-inbox"); // what an agent p
 export const RUNTIME = join(AGENTS, "runtime.json"); // limits and models changed in the web app, over config.json
 export const GITHUB = join(AGENTS, "_github.json"); // exists while the team's GitHub account was connected in the web app
 export const ENGINE = join(ROOT, LOCAL ? "engine" : ".engine"); // what the agents run on (engine.mjs)
-export const claude = () => which("claude") ?? "claude"; // looked up every time: it can be installed while this runs
+export const claude = () => launch("claude"); // [file, …]; looked up every time: it can be installed while this runs
 
 // Only a real file is read: agents write some of these, and reading a pipe would never end.
 export function readJson(file, fallback) {

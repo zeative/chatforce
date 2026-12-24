@@ -18,7 +18,7 @@ import { join, dirname, basename } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { createGunzip } from "node:zlib";
 import { randomUUID } from "node:crypto";
-import { BUN, WINDOWS, baseEnv, groupOptions, killGroup, replaceFile, which } from "./os.mjs";
+import { BUN, baseEnv, groupOptions, killGroup, launch, replaceFile } from "./os.mjs";
 
 // An error whose text is meant for the owner. Anything else that is thrown is a bug, and is reported without details.
 export class Refused extends Error {}
@@ -254,7 +254,7 @@ export function createManager(opts) {
   };
   const claudeModels = opts.claudeModels ?? ["opus", "sonnet", "haiku"];
   const http = opts.fetch ?? globalThis.fetch;
-  const claude = () => (typeof opts.claude === "function" ? opts.claude() : opts.claude) ?? "claude";
+  const claude = () => [typeof opts.claude === "function" ? opts.claude() : (opts.claude ?? "claude")].flat(); // [file, …arguments]
   // What a program started from here gets to see: the basics, and never a key.
   const plain = () => ({ ...baseEnv(), HOME: home, ...(opts.path ? { PATH: opts.path } : {}), LANG: "C.UTF-8" });
   // Secrets the web app or another part of the system uses by itself, so deleting a provider or a tool never takes them
@@ -578,7 +578,7 @@ export function createManager(opts) {
     if (Date.now() - login.at > (login.ok ? 60_000 : 10_000)) {
       let ok = false;
       try {
-        const r = spawnSync(claude(), ["auth", "status"], { env: plain(), windowsHide: true, encoding: "utf8", timeout: 20_000, stdio: ["ignore", "pipe", "ignore"] });
+        const r = spawnSync(claude()[0], [...claude().slice(1), "auth", "status"], { env: plain(), windowsHide: true, encoding: "utf8", timeout: 20_000, stdio: ["ignore", "pipe", "ignore"] });
         ok = JSON.parse(r.stdout || "{}").loggedIn === true;
       } catch {}
       login = { at: Date.now(), ok };
@@ -888,7 +888,7 @@ export function createManager(opts) {
     const env = envFor(r, { ...plain(), DISABLE_AUTOUPDATER: "1" });
     env.CLAUDE_CODE_MAX_RETRIES ??= "1";
     const args = ["-p", "--output-format", "json", "--model", r.model, "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "", "--no-session-persistence", "--system-prompt", "Answer with OK."];
-    const out = await runCommand(claude(), args, { env, input: "Say OK.", timeout: 90_000 });
+    const out = await runCommand(claude()[0], [...claude().slice(1), ...args], { env, input: "Say OK.", timeout: 90_000 });
     let j = null;
     try {
       j = JSON.parse(out.stdout.trim().split("\n").at(-1));
@@ -1071,11 +1071,11 @@ export function createManager(opts) {
     }
     return { servers, env, skipped };
   }
-  // The command of a tool as it can be started here: bunx is Bun itself, and on Windows a script needs its real path.
+  // The command of a tool: bunx is Bun itself, which is always there.
   function commandOf(s) {
     if (s.command === "bunx") return [BUN, "x", ...(s.args ?? [])];
     if (s.command === "bun") return [BUN, ...(s.args ?? [])];
-    return [(WINDOWS && which(s.command)) || s.command, ...(s.args ?? [])];
+    return [s.command, ...(s.args ?? [])];
   }
   // All tools for the engine, with their keys filled in, and which of them each member may not use. The engine starts a
   // command with its own keys and nothing else, and keeps the keys in its own store.
@@ -1247,8 +1247,9 @@ export function createManager(opts) {
   // A command: JSON lines over its input and output. The first run may download a package, so it gets longer.
   async function testCommand(server) {
     const s = fillIn(server);
-    const [command, ...args] = commandOf(s);
-    const child = spawn(command, args, { cwd: home, env: { ...plain(), ...opts.toolEnv, ...s.env }, ...groupOptions, stdio: ["pipe", "pipe", "pipe"] });
+    const [command, ...rest] = commandOf(s);
+    const [file, ...first] = opts.path ? [command] : launch(command);
+    const child = spawn(file, [...first, ...rest], { cwd: home, env: { ...plain(), ...opts.toolEnv, ...s.env }, ...groupOptions, stdio: ["pipe", "pipe", "pipe"] });
     child.stdin.on("error", () => {});
     const c = rpc((msg) => void child.stdin.write(`${JSON.stringify(msg)}\n`));
     let err = "";

@@ -3,7 +3,7 @@
 import { readFileSync, readdirSync, renameSync, statfsSync, existsSync } from "node:fs";
 import { spawnSync, spawn } from "node:child_process";
 import { cpus, freemem, homedir, loadavg, totalmem, uptime } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 
 export const WINDOWS = process.platform === "win32";
 const MAC = process.platform === "darwin";
@@ -26,6 +26,18 @@ const USUAL = WINDOWS
 export const PATH = [...new Set([...(process.env.PATH ?? "").split(delimiter), ...USUAL].filter(Boolean))].join(delimiter);
 export const which = (name) => Bun.which(name, { PATH });
 export const BUN = process.execPath;
+// How to start a program: [file, …arguments it needs first]. What npm installs on Windows is a .cmd script, which can't be
+// started without a shell; this finds what the script would start.
+export function launch(name) {
+  const path = which(name);
+  if (!path || !/\.(cmd|bat)$/i.test(path)) return [path ?? name];
+  const target = read(path).match(/"%(?:~dp0|dp0%)\\?((?!node\.exe")[^"]+\.(?:exe|c?js|mjs))"/i)?.[1];
+  const file = target && resolve(dirname(path), target);
+  if (!file || !existsSync(file)) return [process.env.ComSpec ?? "cmd.exe", "/d", "/c", path];
+  return /\.exe$/i.test(file) ? [file] : [which("node") ?? BUN, file];
+}
+// Windows' own tar reads a zip; the one that comes with Git doesn't, and may be found first.
+export const TAR = WINDOWS ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar";
 
 // What every program needs to run at all. Nothing here is a secret.
 const KEEP = ["HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "LC_ALL", "TZ", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "BUN_INSTALL_CACHE_DIR", "PLAYWRIGHT_MCP_EXECUTABLE_PATH",
