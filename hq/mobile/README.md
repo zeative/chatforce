@@ -60,6 +60,8 @@ This draws every `.android` file on the web build, with stand-ins from `dev/` fo
 
 **Platform parts.** `name.android.tsx` and `name.ios.tsx` replace `name.tsx` on that platform; the plain file is for the rest. That is how the top bar, tabs, switches, text fields, touch feedback and haptics differ. Questions go through `src/ask.ts` (`tell`, `confirm`, `choose`, `toast`): alerts and action sheets on iOS, Material dialogs, menus and snackbars on Android. For something small inside a shared file, use `android` from `src/platform.ts`.
 
+**Back.** React Native hooks into Android's Back from Android 16 on. On 13 to 15 `src/components/back.android.tsx` does it, for as long as there is a page to go back to.
+
 **Icons.** `src/icons.ts` gives every icon one name, an SF Symbol and a Material Symbol. After adding one, run `npm run glyphs`. Logos come from the web app: `node hq/scripts/logos.mjs` writes `src/logos.ts`.
 
 **Settings.** The server sends its settings as data and the app draws them, so a new section or form on the server needs nothing here. The format is described in `hq/README.md` and typed in `src/hq/settings.ts`.
