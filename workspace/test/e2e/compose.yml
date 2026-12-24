@@ -1,6 +1,8 @@
 # Added on top of docker-compose.yml by run.sh: a stand-in for a model provider, and limits for the test machine.
 services:
   chatforce:
+    # The made-up Claude account is never tried: Claude Code would find out, and sign it out.
+    extra_hosts: ["api.anthropic.com:127.0.0.1", "platform.claude.com:127.0.0.1", "console.anthropic.com:127.0.0.1", "claude.ai:127.0.0.1"]
     deploy:
       resources:
         limits:

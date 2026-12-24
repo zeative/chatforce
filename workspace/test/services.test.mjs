@@ -333,7 +333,7 @@ describe("the Manager's session", () => {
     const tools = h.json("agents/_manager-tools.json").mcpServers;
     expect(Object.keys(tools)).toEqual(["docs", "files"]);
     expect(tools.files).toMatchObject({ command: "bash", env: { FILES_KEY: "${MCP_FILES_KEY}" } });
-    expect(tools.files.args.slice(-2)).toEqual(["bunx", "files"]);
+    expect(tools.files.args.slice(-3)).toEqual([process.execPath, "x", "files"]);
     expect(h.read("agents/_manager-tools.json")).not.toContain("files-key-1");
   });
 });

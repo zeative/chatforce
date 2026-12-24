@@ -18,7 +18,7 @@ import { join, dirname, basename } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { createGunzip } from "node:zlib";
 import { randomUUID } from "node:crypto";
-import { BUN, baseEnv, groupOptions, killGroup, launch, replaceFile } from "./os.mjs";
+import { BUN, WINDOWS, baseEnv, groupOptions, killGroup, launch, replaceFile } from "./os.mjs";
 
 // An error whose text is meant for the owner. Anything else that is thrown is a bug, and is reported without details.
 export class Refused extends Error {}
@@ -86,7 +86,8 @@ const DUMMY = /^(none|no-?key|not-needed|unused|dummy|local|ollama|lm-?studio|vl
 
 // Claude Code starts a tool that is a command with the whole environment of the run: the provider's key, the team's
 // secrets, every other tool's key. This puts a step in between that keeps the names it is given and drops the rest, by
-// what is really there at that moment, wherever it came from. Only names are on the command line.
+// what is really there at that moment, wherever it came from. Only names are on the command line. Windows has no bash, so
+// there alone.mjs does it.
 const ALONE = 'keep=" $1 "; shift; for n in $(compgen -e); do case $keep in *" $n "*) ;; *) unset "$n" 2>/dev/null ;; esac; done; exec -- "$@"';
 const BASICS = ["HOME", "PATH", "PWD", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "TZ", "TMPDIR", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "BUN_INSTALL_CACHE_DIR", "PLAYWRIGHT_MCP_EXECUTABLE_PATH", "PLAYWRIGHT_BROWSERS_PATH"];
 
@@ -1067,7 +1068,7 @@ export function createManager(opts) {
       const { server, found } = takeKeys(id, t.server, takenBut(null));
       for (const n of refsIn(server)) env[`MCP_${n}`] = found[n] ?? secrets()[n];
       const s = JSON.parse(JSON.stringify(server).replace(REF, (_, n) => `\${MCP_${n}}`));
-      servers[id] = s.command ? { ...s, command: "bash", args: ["-c", ALONE, "tool", [...new Set([...BASICS, ...Object.keys(opts.toolEnv ?? {}), ...Object.keys(s.env ?? {})])].join(" "), s.command, ...(s.args ?? [])] } : s;
+      servers[id] = s.command ? { ...s, ...alone(s) } : s;
     }
     return { servers, env, skipped };
   }
@@ -1077,8 +1078,14 @@ export function createManager(opts) {
     if (s.command === "bun") return [BUN, ...(s.args ?? [])];
     return [s.command, ...(s.args ?? [])];
   }
-  // All tools for the engine, with their keys filled in, and which of them each member may not use. The engine starts a
-  // command with its own keys and nothing else, and keeps the keys in its own store.
+  // The same with the step in front that leaves everyone else's keys out.
+  function alone(s) {
+    const names = [...new Set([...BASICS, ...Object.keys(opts.toolEnv ?? {}), ...Object.keys(s.env ?? {})])].join(" ");
+    const [command, ...args] = WINDOWS ? [BUN, join(import.meta.dir, "alone.mjs"), names] : ["bash", "-c", ALONE, "tool", names];
+    return { command, args: [...args, ...commandOf(s)] };
+  }
+  // All tools for the engine, with their keys filled in, and which of them each member may not use. The engine keeps the
+  // keys in its own store.
   function engineTools() {
     const tools = {};
     const access = {};
@@ -1092,9 +1099,8 @@ export function createManager(opts) {
         continue;
       }
       const s = fillIn(t.server);
-      const [command, ...args] = s.url ? [] : commandOf(s);
       const name = /^[a-z]/.test(id) ? id : `t-${id}`; // the engine wants a letter first
-      tools[name] = s.url ? { url: s.url, headers: s.headers ?? {} } : { command, args, env: { ...opts.toolEnv, ...s.env } };
+      tools[name] = s.url ? { url: s.url, headers: s.headers ?? {} } : { ...alone(s), env: { ...opts.toolEnv, ...s.env } };
       access[name] = t.access;
     }
     const off = (member) => Object.keys(access).filter((n) => !(access[n] === "all" || access[n].includes(member)));

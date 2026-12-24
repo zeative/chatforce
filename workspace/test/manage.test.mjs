@@ -178,7 +178,10 @@ describe("tools", () => {
     expect(Object.keys(m.toolsFor("designer").servers)).toEqual(["github", "files"]);
     expect(Object.keys(m.toolsFor("qa").servers)).toEqual(["github"]);
     expect(m.toolsFor("qa").skipped).toEqual([{ id: "broken", name: "Broken", missing: ["NOT_SET"] }]);
-    expect(m.toolsFor("designer").servers.files.args.slice(-3)).toEqual(["bunx", "files-mcp", "/tmp"]);
+    expect(m.toolsFor("designer").servers.files.args.slice(-4)).toEqual([process.execPath, "x", "files-mcp", "/tmp"]);
+    // For the engine it is the same, and who may not use it is said next to it.
+    expect(m.engineTools().tools.files.args).toEqual(m.toolsFor("designer").servers.files.args);
+    expect(m.engineTools().off("qa")).toEqual(["files"]);
     await run("tool.toggle", { id: "github", on: false });
     expect(Object.keys(m.toolsFor("qa").servers)).toEqual([]);
     await run("tool.access", { id: "files", access: ["qa"] });
@@ -282,7 +285,18 @@ describe("tools", () => {
     await run("tool.save", { name: "my search", server: { type: "stdio", command: "b", env: { KEY: "raw-key-2" } } });
     expect(m.secrets()).toEqual({ MY_SEARCH_KEY: "team-key-1", MY_SEARCH_KEY_2: "raw-key-1", MY_SEARCH_KEY_3: "raw-key-2" });
   });
-  // Only the Manager's session in the container starts tools this way; members' tools are started by the engine.
+  test("in a member's run too, on every system", async () => {
+    const script = join(h.home, "names.mjs");
+    writeFileSync(script, "console.log(JSON.stringify({ names: Object.keys(process.env), own: process.env.OWN_KEY, args: process.argv.slice(2) }));");
+    await run("tool.save", { name: "Cmd", access: "all", server: { type: "stdio", command: "bun", args: [script, "a b", "$HOME"], env: { OWN_KEY: "${OWN_KEY}" } }, secrets: { OWN_KEY: "own-key-1234" } });
+    const s = m.engineTools().tools.cmd;
+    const others = { ANTHROPIC_API_KEY: "x", CLAUDE_CODE_OAUTH_TOKEN: "x", AWS_SECRET_ACCESS_KEY: "x", DEPLOY_TOKEN: "x", CF_AGENT: "x", NEVER_HEARD_OF: "x" };
+    const p = Bun.spawnSync([s.command, ...s.args], { env: { ...process.env, ...others, ...s.env } });
+    const got = JSON.parse(p.stdout.toString());
+    expect(got).toMatchObject({ own: "own-key-1234", args: ["a b", "$HOME"] });
+    expect(got.names.filter((n) => n in others)).toEqual([]);
+    expect(JSON.stringify(s.args)).not.toContain("own-key-1234");
+  });
   test.skipIf(process.platform !== "linux")("a command starts with its own keys and nobody else's", async () => {
     await run("tool.save", GITHUB);
     const script = join(h.home, "names.sh");
