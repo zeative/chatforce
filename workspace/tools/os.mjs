@@ -118,13 +118,14 @@ export function killGroup(pid, signal = "SIGTERM") {
     else process.kill(-pid, signal);
   } catch {}
 }
-// Ask a process to end, and end it when it doesn't.
+// Ask a process to end, and end it when it doesn't. On Windows a signal can't be caught, it is the end at once: there the
+// programs take the end of their input for the question.
 export async function endProcess(child, ms = 8000) {
   if (child.exitCode !== null || child.signalCode !== null) return;
   const gone = new Promise((r) => child.once("exit", () => r(true)));
   child.stdin?.end?.();
-  child.kill("SIGTERM");
-  if (!(await Promise.race([gone, sleep(ms).then(() => false)]))) child.kill("SIGKILL");
+  if (!WINDOWS) child.kill("SIGTERM");
+  if (!(await Promise.race([gone, sleep(ms).then(() => false)]))) WINDOWS ? killGroup(child.pid) : child.kill("SIGKILL");
   await gone;
 }
 

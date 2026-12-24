@@ -13,14 +13,14 @@
 // The protocol is Effect RPC over a WebSocket, as JSON: { _tag: "Request", id, tag, payload } goes out, Chunk and Exit
 // come back. Only what Chatforce needs of it is here.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, chmodSync, renameSync, readdirSync, createWriteStream, openSync, closeSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, chmodSync, readdirSync, createWriteStream, openSync, closeSync } from "node:fs";
 import { join, dirname, basename } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 import { once } from "node:events";
-import { BUN, TAR, WINDOWS, alive } from "./os.mjs";
+import { BUN, TAR, WINDOWS, alive, killGroup, replaceFile } from "./os.mjs";
 
 const PROTOCOL = "2";
 const START_MS = 90_000; // a first start sets its database up
@@ -79,15 +79,29 @@ export async function install(dir, progress = () => {}) {
     if (!top || !existsSync(join(work, top.name, EXE))) throw new Error("The download isn't what was expected.");
     if (process.platform !== "win32") chmodSync(join(work, top.name, EXE), 0o755);
     rmSync(join(versions, version), { recursive: true, force: true });
-    renameSync(join(work, top.name), join(versions, version));
+    replaceFile(join(work, top.name), join(versions, version));
   } finally {
-    rmSync(work, { recursive: true, force: true });
+    tidy(work);
   }
-  for (const v of readdirSync(versions)) if (v !== version && !v.startsWith(".")) rmSync(join(versions, v), { recursive: true, force: true });
+  for (const v of readdirSync(versions)) if (v !== version && !v.startsWith(".")) tidy(join(versions, v));
   progress(1);
   return exe;
 }
 
+// Windows keeps a file that is in use. Then it stays until the next time; that is no reason not to start.
+function tidy(folder) {
+  try {
+    rmSync(folder, { recursive: true, force: true });
+  } catch {}
+}
+
+// Its agents go with it: by themselves where a signal can be caught, on Windows as the whole tree.
+function end(pid) {
+  if (WINDOWS) return killGroup(pid);
+  try {
+    process.kill(pid, "SIGTERM");
+  } catch {}
+}
 // What a process was started with, to be sure a number still means the same program.
 function commandLine(pid) {
   const [cmd, args] = WINDOWS ? ["tasklist", ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"]] : ["ps", ["-p", String(pid), "-o", "command="]];
@@ -97,7 +111,7 @@ function commandLine(pid) {
 async function endLeftover(file, exe) {
   const pid = Number(existsSync(file) ? readFileSync(file, "utf8") : 0);
   if (!pid || !alive(pid) || !commandLine(pid).includes(basename(exe))) return;
-  process.kill(pid, "SIGTERM");
+  end(pid);
   for (let i = 0; i < 60 && alive(pid); i++) await sleep(100);
   if (alive(pid)) process.kill(pid, "SIGKILL");
 }
@@ -564,8 +578,8 @@ export function createEngine({ dir, env = {}, log = console.log, progress = () =
     rpc?.close();
     const p = child;
     if (!p) return;
-    p.kill("SIGTERM");
     const gone = once(p, "exit").then(() => true);
+    end(p.pid);
     if (!(await Promise.race([gone, sleep(8000).then(() => false)]))) p.kill("SIGKILL");
   }
 

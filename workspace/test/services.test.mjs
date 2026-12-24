@@ -386,6 +386,7 @@ describe("agents", () => {
     expect(run1.find((l) => l.stream && l.text).text).toBe("It is [secret] and [secret] now.");
     expect(run1.filter((l) => l.delta).map((l) => l.delta).join("")).toBe("It is [secret] and [secret] now.");
     expect(chat().some((l) => l.text === "◀ It is [secret] and [secret] now.")).toBe(true);
+    await until("its log", () => ["live", "logs"].every((d) => readdirSync(join(h.home, "agents/qa", d)).length));
     const files = ["live", "logs"].flatMap((d) => readdirSync(join(h.home, "agents/qa", d)).map((f) => h.read(`agents/qa/${d}/${f}`)));
     expect(files).toHaveLength(2);
     expect(files.join()).not.toMatch(/correct horse battery|MIIEvQ/);

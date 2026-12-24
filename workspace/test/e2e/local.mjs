@@ -2,9 +2,9 @@
 // Claude Code that is installed here, which talks to the stand-in provider (provider.mjs). The same on macOS, Windows and
 // Linux:
 //   bun workspace/test/e2e/local.mjs
-import { mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 
 const here = import.meta.dir;
@@ -30,6 +30,12 @@ async function until(what, check, ms) {
     if (v) return say(what), v;
   }
   throw new Error(`never happened: ${what}`);
+}
+// Everything that was started for this folder and still runs.
+const mark = basename(resolve(root, ".."));
+function left() {
+  const ask = process.platform === "win32" ? ["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.Name) $($_.CommandLine)\" }"] : ["ps", "-axww", "-o", "pid=,command="];
+  return Bun.spawnSync(ask).stdout.toString().split("\n").map((l) => l.trim()).filter((l) => l.includes(mark));
 }
 async function main() {
   const out = app.stdout.getReader();
@@ -61,17 +67,20 @@ async function main() {
   await until("the run is over", async () => (await chat()).some((m) => m.kind === "done" && m.ok), 60_000);
   for (const m of await chat()) say(`  ${m.from}: ${m.kind ?? ""} ${(m.text ?? m.sum ?? "").slice(0, 120).replaceAll("\n", " ")}`);
 
+  if (!left().length) throw new Error("its programs can't be seen, so the last check would mean nothing");
   const pids = [app.pid, Number(readFileSync(join(root, "engine/engine.pid"), "utf8"))];
   app.stdin.end();
   if ((await app.exited) !== 0) throw new Error(`it ended with ${app.exitCode}`);
-  await until("nothing of it runs on", () => pids.every((p) => {
+  await until("nothing of it runs on", () => !left().length && pids.every((p) => {
     try {
       process.kill(p, 0);
       return false;
     } catch {
       return true;
     }
-  }), 15_000);
+  }), 15_000).catch((e) => {
+    throw new Error(`${e.message}\n${left().join("\n")}`);
+  });
 }
 let code = 0;
 await main().catch((e) => {
@@ -85,5 +94,10 @@ await main().catch((e) => {
 app.stdin.end?.();
 model.kill();
 await Promise.race([app.exited, Bun.sleep(15_000)]);
-rmSync(resolve(root, ".."), { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+try {
+  rmSync(resolve(root, ".."), { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+} catch (e) {
+  // Not what this is about, but good to know: which file Windows wouldn't let go of.
+  say(`${e.code}: ${readdirSync(resolve(root, ".."), { recursive: true }).slice(0, 12).join(", ")}`);
+}
 process.exit(code);
