@@ -122,12 +122,11 @@ function previewCard() {
   const big = el("span", { class: `av av-96 ${ED.pop ? "pop" : ""}`, style: `--hue:${look.bg}`, "aria-hidden": "true" }, face(ED.key, look));
   ED.pop = false;
   return [
-    el("div", { class: "ae-banner", style: `--hue:${look.bg}` }),
     el(
       "div",
       { class: "ae-card-body" },
       big,
-      el("p", { class: "ae-name" }, m.name, agentTag(ED.key)),
+      el("p", { class: "ae-name" }, m.name),
       el("p", { class: "ae-handle" }, m.key),
       el(
         "div",

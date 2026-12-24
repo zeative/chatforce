@@ -1,7 +1,8 @@
 "use strict";
 // Chatforce client. No framework: versioned polling against /api, re-rendering only when data changes.
-// The layout follows the Discord desktop client, folded into one company: a title bar, one sidebar (the company's places,
-// its projects as channels, direct messages), the channel with its views as tabs, and a member list.
+// A sidebar (projects, direct messages), the open conversation, and a panel beside it. This file has the shell, the
+// conversations and what every part uses; runs.js draws the agents' work, home.js the page a new order starts on,
+// panel.js the panel on the right. They share one global scope, in the order index.html loads them.
 
 const $ = (s, r = document) => r.querySelector(s);
 function el(tag, props, ...kids) {
@@ -21,16 +22,14 @@ const fill = (node, ...kids) => node.replaceChildren(...kids.flat(Infinity).filt
 
 // One family of line icons (Lucide shapes, ISC license), stroke 1.75.
 const ICONS = {
-  hash: '<path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18"/>',
-  grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
-  forum: '<path d="M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z"/><path d="M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1"/>',
+  hash: '<path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18"/>', // the server's lists of projects
+  compose: '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.4 2.6a2 2 0 0 1 2.9 2.9l-9 9a2 2 0 0 1-.9.5l-2.9.8.8-2.9a2 2 0 0 1 .5-.9z"/>',
+  panel: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/>',
   thread: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M13 8H7M17 12H7"/>',
   terminal: '<path d="m4 17 6-6-6-6M12 19h8"/>',
   volume: '<path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6a1.4 1.4 0 0 1-1 .4H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"/><path d="M16 9a5 5 0 0 1 0 6M19.4 18.4a9 9 0 0 0 0-12.8"/>',
   users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
-  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
-  send: '<path d="M14.5 21.7a.5.5 0 0 0 .9 0L22 3.4a.5.5 0 0 0-.6-.6L3.3 9.4a.5.5 0 0 0 0 .9l7.6 3.1a2 2 0 0 1 1.1 1.1z"/><path d="M21.9 2.1 11 13"/>',
   chevD: '<path d="m6 9 6 6 6-6"/>',
   chevR: '<path d="m9 18 6-6-6-6"/>',
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
@@ -38,13 +37,13 @@ const ICONS = {
   checks: '<path d="M18 6 7 17l-5-5M22 10l-7.5 7.5L13 16"/>',
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
   arrow: '<path d="M5 12h14M12 5l7 7-7 7"/>',
+  arrowUp: '<path d="M12 19V5M5 12l7-7 7 7"/>',
+  arrowDown: '<path d="M12 5v14M19 12l-7 7-7-7"/>',
   stop: '<rect x="5" y="5" width="14" height="14" rx="2"/>',
   loader: '<path d="M21 12a9 9 0 1 1-6.22-8.56"/>',
   message: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
   lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
-  zap: '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
-  crown: '<path d="M11.56 3.27a.5.5 0 0 1 .88 0l2.95 5.6a1 1 0 0 0 1.52.3l4.27-3.67a.5.5 0 0 1 .8.52l-2.83 10.25a1 1 0 0 1-.96.73H5.81a1 1 0 0 1-.96-.73L2.02 6.02a.5.5 0 0 1 .8-.52l4.27 3.66a1 1 0 0 0 1.52-.29z"/><path d="M5 21h14"/>',
   watch: '<path d="M10 7.75a.75.75 0 0 1 1.14-.64l3.67 2.25a.75.75 0 0 1 0 1.28l-3.67 2.25A.75.75 0 0 1 10 12.25z"/><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4M8 21h8"/>',
   pencil: '<path d="M21.17 6.81a1 1 0 0 0-3.98-3.98L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/><path d="m15 5 4 4"/>',
   shuffle: '<path d="m18 14 4 4-4 4M18 2l4 4-4 4"/><path d="M2 18h2a4 4 0 0 0 3.3-1.7l5.4-7.6A4 4 0 0 1 16 7h6M2 6h2a4 4 0 0 1 3.6 2.2M22 18h-6a4 4 0 0 1-3.3-1.8l-.4-.4"/>',
@@ -72,7 +71,6 @@ const ICONS = {
   music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
   imagePlus: '<path d="M16 5h6M19 2v6M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/><circle cx="9" cy="9" r="2"/>',
   idCard: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M16 10h2M16 14h2M6.17 15a3 3 0 0 1 5.66 0"/><circle cx="9" cy="11" r="2"/>',
-  plusCircle: '<circle cx="12" cy="12" r="10"/><path d="M8 12h8M12 8v8"/>',
   download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>',
   upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/>',
   zoomIn: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35M11 8v6M8 11h6"/>',
@@ -112,26 +110,20 @@ function label(id, text) {
 function applyMeta(m) {
   META = { ...META, ...m };
   document.title = META.brand;
-  $("#login-brand").textContent = META.brand;
   $("#login-title").textContent = tr(L.login.title, { c: META.company });
   $("#pw-label").textContent = L.login.password;
   $("#login-btn").textContent = L.login.submit;
-  fill($("#tb-brand"), mark(), META.brand);
-  fill($("#jump-btn"), icon("search", "ico-14"), el("span", { class: "jump-btn-text" }, L.jump.button), el("kbd", {}, IS_MAC ? "⌘K" : "Ctrl K"));
-  $("#jump-btn").setAttribute("aria-keyshortcuts", IS_MAC ? "Meta+K" : "Control+K");
-  $("#me-name").textContent = META.owner;
-  label("logout", L.logout);
   label("nav-toggle", L.openNav);
-  label("jump-mobile", L.jump.title);
+  label("panel-toggle", L.panel);
+  label("team-btn", L.ch.team);
   $("#sidebar").setAttribute("aria-label", L.nav);
   $("#popout").setAttribute("aria-label", L.profile);
-  $("#topbar-tabs").setAttribute("aria-label", L.channelViews);
-  $("#q").placeholder = L.search;
-  $("#q").setAttribute("aria-label", L.search);
+  $("#q").placeholder = L.find;
+  $("#q").setAttribute("aria-label", L.find);
 }
 
 // ---------- state ----------
-const S = { st: null, stV: null, route: null, chKey: null, chV: null, ch: null, open: new Set(), pending: {}, firstPaint: true, showAllDone: false, q: "", tag: null, newSince: null, newUntil: null, offline: false, hot: false, thinking: new Set(), thinkTimer: 0, reply: {}, holdUnread: null, focusComposer: false };
+const S = { st: null, stV: null, route: null, chKey: null, chV: null, ch: null, open: new Set(), pending: {}, firstPaint: true, folds: [], foldFor: null, q: "", newSince: null, newUntil: null, offline: false, hot: false, thinking: new Set(), thinkTimer: 0, reply: {}, holdUnread: null, focusComposer: false };
 const store = {
   get(k, d) {
     try {
@@ -149,7 +141,6 @@ const store = {
 // What this browser prefers (Settings → Appearance, Chat, Notifications), kept in localStorage. settings.js applies it.
 const PREF = { accent: "orange", text: "default", compact: false, motion: true, h24: true, enterSends: true, notify: !!window.chatforceDesktop, ...store.get("cf.prefs.v1", {}) };
 S.ws = store.get("cf.ws.v1", "main"); // the workspace open in this browser
-const collapsed = new Set(store.get("cf.collapsed.v1", []));
 const isOwner = (key) => key === "owner" || key === "founder";
 // Avatar backgrounds: bright and evenly spread, so teammates are told apart at a glance.
 const HUES = ["#5b7cf0", "#e0a526", "#2f9e62", "#d9534f", "#9b6ae0", "#2aa6b8", "#e07a3f", "#d1609c"];
@@ -162,7 +153,7 @@ const defaultHue = (key) => {
 const lookOf = (key) => S.st?.avatars?.[seedOf(key)] ?? null;
 const hueOf = (key) => lookOf(key)?.bg || defaultHue(key);
 const member = (key) =>
-  isOwner(key) ? { key: "owner", name: META.owner, role: L.ownerRole, agent: false } : (S.st?.members.find((m) => m.key === key) ?? { key, name: key, role: "", agent: false });
+  isOwner(key) ? { key: "owner", name: META.owner, role: L.ownerRole, agent: false } : (S.st?.members.find((m) => m.key === key) ?? { key, name: key === "manager" ? L.manager : key, role: "", agent: false });
 const runningOf = (key) => (S.st?.running || []).filter((r) => r.agent === key);
 function statusOf(m) {
   if (m.key === "manager") return { busy: "working", down: "idle" }[S.st?.commands?.manager?.state] ?? "online";
@@ -183,11 +174,10 @@ function markSeen(k, at) {
 }
 const feedKey = (project) => (project ? `f:${project}` : "f:all");
 const dmKey = (key) => `d:${key}`;
-// #commands: the owner's line to the Manager, the same conversation as the Manager's channel on Discord.
+// The owner's line to the Manager, the same conversation as the Manager's channel on Discord.
 const CMD = "c:commands";
 const CMD_HREF = "#/commands";
-// The Manager's session (busy, idle or down). The open #commands view holds the newest copy, so its rows and the line
-// under its composer never disagree.
+// The Manager's session (busy, idle or down). The open conversation holds the newest copy.
 const managerNow = () => (S.route?.view === "commands" && S.ch?.manager) || S.st?.commands?.manager || null;
 const act = () => S.st?.activity ?? { all: null, projects: {}, dms: {} };
 // On the very first visit everything counts as read, so the owner isn't greeted by a wall of unread markers.
@@ -206,7 +196,7 @@ const fmtTime = (d) => (isNaN(d) ? "" : new Intl.DateTimeFormat(L.locale, { hour
 const dayKey = (d) => new Intl.DateTimeFormat("en-CA").format(d);
 const isToday = (d) => dayKey(d) === dayKey(new Date());
 const isYesterday = (d) => dayKey(d) === dayKey(new Date(Date.now() - 86_400_000));
-// Discord's long stamp: "Today at 19:47", "Yesterday at 19:47", then the full date.
+// "Today at 19:47", "Yesterday at 19:47", then the full date.
 function fmtWhen(at) {
   const d = new Date(at);
   if (isNaN(d)) return "";
@@ -221,14 +211,6 @@ function fmtShort(at) {
   if (isToday(d)) return fmtTime(d);
   if (isYesterday(d)) return L.yesterday;
   return new Intl.DateTimeFormat(L.locale, { day: "numeric", month: "short" }).format(d);
-}
-// "04.47" today, "kemarin 15.04" / "yesterday 15:04", then "19 Des 15.04".
-function fmtSince(at) {
-  const d = new Date(at);
-  if (isNaN(d)) return "";
-  if (isToday(d)) return fmtTime(d);
-  if (isYesterday(d)) return `${L.yesterday.toLocaleLowerCase(L.locale)} ${fmtTime(d)}`;
-  return `${new Intl.DateTimeFormat(L.locale, { day: "numeric", month: "short" }).format(d)} ${fmtTime(d)}`;
 }
 const fmtDate = (at) => {
   const d = new Date(at);
@@ -277,6 +259,7 @@ function md(text) {
   s = s.replace(/`([^`\n]+)`/g, (_, c) => `\u0001${inl.push(c) - 1}\u0001`);
   s = s
     .replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>")
+    .replace(/^( *)[-*] (?=\S)/gm, "$1• ")
     .replace(/^#{1,3} (.+)$/gm, "<h3>$1</h3>")
     .replace(/^&gt; ?(.*)$/gm, "<blockquote>$1</blockquote>")
     .replace(/\bhttps?:\/\/[^\s<\u0000\u0001]+[^\s<.,;:!?)\]\u0000\u0001]/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`)
@@ -347,61 +330,33 @@ function face(key, look = lookOf(key)) {
   }
   return el("span", { class: "av-img" }, el("img", { src: peepSrc(key, look), alt: "", draggable: "false", decoding: "async" }));
 }
-function avatar(key, size = 24, withStatus = false) {
-  const m = member(key);
-  const a = el("span", { class: `av av-${size}`, "data-key": key, style: `--hue:${hueOf(key)}`, "aria-hidden": "true" }, face(key));
-  if (withStatus) a.append(el("span", { class: `st ${statusOf(m)}` }));
-  return a;
-}
-// The big avatar on a profile and the pencil on its banner open the avatar editor. Opened from a popout, focus
-// returns to what opened the popout, since the popout itself closes.
+const avatar = (key, size = 24) => el("span", { class: `av av-${size}`, "data-key": key, style: `--hue:${hueOf(key)}`, "aria-hidden": "true" }, face(key));
+// The big avatar on a profile opens the avatar editor. Opened from a popout, focus returns to what opened the popout,
+// since the popout itself closes.
 let popAnchor = null;
-function editFrom(e, key) {
-  e.stopPropagation();
-  const from = e.currentTarget.closest("#popout") ? popAnchor : e.currentTarget;
-  closePop();
-  openAvatarEditor(key, from);
-}
 const knownMember = (key) => isOwner(key) || !!S.st?.members.some((m) => m.key === key);
 function editableAvatar(key, size) {
-  if (!PEEP || !knownMember(key)) return avatar(key, size, true);
+  if (!PEEP || !knownMember(key)) return avatar(key, size);
   return el(
     "button",
     {
       class: "av-edit",
       type: "button",
       "aria-label": tr(L.av.editFor, { name: member(key).name }),
-      onclick: (e) => editFrom(e, key),
+      onclick: (e) => {
+        e.stopPropagation();
+        const from = e.currentTarget.closest("#popout") ? popAnchor : e.currentTarget;
+        closePop();
+        openAvatarEditor(key, from);
+      },
     },
-    avatar(key, size, true),
-    el("span", { class: "av-edit-hint", "aria-hidden": "true" }, icon("pencil", "ico-20")),
+    avatar(key, size),
+    el("span", { class: "av-edit-hint", "aria-hidden": "true" }, icon("pencil", "ico-18")),
   );
 }
-const bannerEdit = (key) =>
-  PEEP &&
-  knownMember(key) &&
-  el(
-    "button",
-    {
-      class: "banner-edit",
-      type: "button",
-      "data-tip": L.av.edit,
-      "aria-label": tr(L.av.editFor, { name: member(key).name }),
-      onclick: (e) => editFrom(e, key),
-    },
-    icon("pencil", "ico-16"),
-  );
-function paintMe() {
-  const me = $("#me-av");
-  me.style.setProperty("--hue", hueOf("owner"));
-  fill(me, face("owner"), el("span", { class: "st online" }));
-}
-const agentTag = (key) => (isOwner(key) ? icon("crown", "ico-14 crown") : el("span", { class: "tag-agent" }, L.agentTag));
 // `name` is for someone outside the team (a bot or person in the Manager's Discord channel): shown, never clickable.
 const who = (key, name) =>
-  name != null ? el("span", { class: "who ext" }, name) : el("span", { class: `who ${isOwner(key) ? "owner" : ""}`, "data-key": key, role: "button", tabindex: "0" }, member(key).name);
-const mention = (key, wake) =>
-  el("span", { class: "mention", "data-key": key, role: "button", tabindex: "0", "data-tip": wake ? tr(L.wokeUp, { name: member(key).name }) : null }, wake ? icon("zap", "ico-12") : null, `@${member(key).name}`);
+  name != null ? el("span", { class: "who ext" }, name) : el("span", { class: "who", "data-key": key, role: "button", tabindex: "0" }, member(key).name);
 
 // ---------- api ----------
 // Every request ends: with an answer, or with an error that says there was none.
@@ -456,12 +411,11 @@ $("#login-form").addEventListener("submit", async (e) => {
     btn.textContent = L.login.submit;
   }
 });
-$("#logout").append(icon("logout", "ico-18"));
-$("#logout").addEventListener("click", async () => {
+async function logout() {
   await fetch("/api/logout", { method: "POST" });
   location.hash = "";
   showLogin();
-});
+}
 
 // ---------- the first visit: there is no password yet ----------
 // The setup code is printed in the server's log at every start, so only whoever runs this server can finish this screen.
@@ -522,7 +476,7 @@ function showSetup() {
       if (!r.ok) throw Object.assign(new Error(j.error || L.login.failed), { field: j.field });
       box.hidden = true;
       fill(box);
-      location.hash = "#/home/overview";
+      location.hash = HOME_HREF;
       applyMeta(await fetch("/api/meta").then((x) => x.json()).catch(() => ({})));
       start();
     } catch (err) {
@@ -540,79 +494,79 @@ function showSetup() {
 }
 
 // ---------- routing ----------
-// #/home, #/home/logs, #/home/overview, #/home/run/<agent>/<file> · #/p/<slug>, #/p/<slug>/tasks, #/p/<slug>/logs,
-// #/p/<slug>/run/<agent>/<file> · #/team · #/dm/<key> · #/commands
+// #/ (a new order) · #/p/<slug>, #/p/<slug>/<panel tab>, #/p/<slug>/run/<agent>/<file> · #/commands · #/dm/<key> ·
+// #/team, #/team/list, #/team/activity, #/team/work · #/home/run/<agent>/<file> for work outside the projects.
+// A message's link is its conversation's plus its id: #/p/slug/chat/<id>, #/team/activity/<id>, #/dm/key/<id>.
 function parseRoute() {
   const p = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
-  // A message's link is its conversation's plus its id: #/p/slug/chat/<id>, #/home/activity/<id>, #/dm/key/<id>.
   if (p[0] === "p" && p[1]) {
-    const view = p[2] === "tasks" ? "board" : p[2] || "chat";
-    return { server: p[1], view, a: p[3], b: p[4], m: view === "chat" ? p[3] : undefined };
+    const at = { server: p[1], view: "chat" };
+    if (p[2] === "run" && p[4]) return { ...at, tab: "work", run: { agent: p[3], file: p[4] } };
+    if (p[2] && p[2] !== "chat") return { ...at, tab: p[2] === "logs" ? "work" : p[2] };
+    return { ...at, m: p[3] };
   }
-  if (p[0] === "settings") return S.route || { server: "hq", view: "activity" }; // settings.js draws it over the current view
-  if (p[0] === "team") return { server: "dm", view: "team", mode: p[1] === "list" ? "list" : "graph" };
+  if (p[0] === "settings") return S.route || { server: "hq", view: "home" }; // settings.js draws it over the current view
   if (p[0] === "commands") return { server: "hq", view: "commands", m: p[1] };
-  if (p[0] === "dm") return { server: "dm", view: p[1] ? "dm" : "team", a: p[1], m: p[2] };
-  if (p[0] === "home") {
-    // links from the first version
-    if (p[1] === "dm" && p[2]) return { server: "dm", view: "dm", a: p[2] };
-    if (p[1] === "work") return { server: "hq", view: "run", a: p[2], b: p[3] };
-    if (p[1] === "overview") return { server: "hq", view: "overview" };
-  }
-  // #/home was #/hq once; links to that still work.
-  const view = ["home", "hq"].includes(p[0]) && ["logs", "overview", "run"].includes(p[1]) ? p[1] : "activity";
-  return { server: "hq", view, a: p[2], b: p[3], m: view === "activity" ? p[2] : undefined };
+  // #/home/… and #/hq/… are where the team's own places were once; links to them still work.
+  const old = ["home", "hq"].includes(p[0]);
+  if (p[0] === "dm" && p[1]) return { server: "dm", view: "dm", a: p[1], m: p[2] };
+  if (old && p[1] === "dm" && p[2]) return { server: "dm", view: "dm", a: p[2] };
+  if (old && ["run", "work"].includes(p[1]) && p[3]) return { server: "hq", view: "run", a: p[2], b: p[3] };
+  if ((old || p[0] === "team") && p[1] === "activity") return { server: "hq", view: "activity", m: p[2] };
+  if ((old && p[1] === "logs") || (p[0] === "team" && p[1] === "work")) return { server: "hq", view: "logs" };
+  if (p[0] === "team" || p[0] === "dm") return { server: "dm", view: "team", mode: p[1] === "list" ? "list" : "graph" };
+  return { server: "hq", view: "home" };
 }
+const HOME_HREF = "#/";
 function href(server, view, a, b) {
-  if (server === "dm") return view === "dm" && a ? `#/dm/${encodeURIComponent(a)}` : "#/team";
-  const rest = [view === "board" ? "tasks" : view, a, b].filter(Boolean).map(encodeURIComponent).join("/");
-  if (server === "hq") return view === "activity" ? "#/home" : view === "commands" ? "#/commands" : `#/home/${rest}`;
-  return view === "chat" ? `#/p/${encodeURIComponent(server)}` : `#/p/${encodeURIComponent(server)}/${rest}`;
+  const at = (...xs) => `#/${xs.filter(Boolean).map(encodeURIComponent).join("/")}`;
+  if (server === "dm") return view === "dm" && a ? at("dm", a) : at("team");
+  if (server === "hq") return { home: HOME_HREF, commands: CMD_HREF, activity: at("team", "activity"), logs: at("team", "work") }[view] ?? at("home", view, a, b);
+  return view === "chat" ? at("p", server) : at("p", server, view, a, b);
 }
-const runHref = (server, x) => href(server === "dm" ? "hq" : server, "run", x.agent, x.file);
+// A run of a project opens in the panel beside its chat; anything else has a page of its own.
+const runHref = (x) => href(project(x.project) ? x.project : "hq", "run", x.agent, x.file);
+// What the main column shows, by name. The panel can change without it.
+function viewKey(r = S.route) {
+  if (r.server === "dm") return r.view === "dm" ? `dm/${r.a}` : `team/${r.mode}`;
+  return r.server === "hq" ? [r.view, r.a, r.b].filter(Boolean).join("/") : `p/${r.server}`;
+}
 window.addEventListener("hashchange", () => {
   // Settings is a layer over the current view: opening it, or closing it back to where you were, changes nothing below.
   if (/^#\/settings/.test(location.hash)) return;
   if (S.backFromSettings && S.backFromSettings === location.hash) return void (S.backFromSettings = null);
   S.backFromSettings = null;
+  const was = S.route && viewKey();
   S.route = parseRoute();
   S.jumpTo = S.route.m || null;
   closePins();
+  closeCtx(false);
+  closePop();
+  hideTip();
+  closeJump(false);
+  $(".app").classList.remove("nav-open");
+  panelRoute();
+  if (viewKey() === was) return renderAll(), jumpPending(), loadPanel();
   remember(location.hash);
   S.chV = null;
   S.ch = null;
-  S.showAllDone = false;
-  S.q = "";
-  S.tag = null;
   S.hot = false;
   S.holdUnread = null;
   S.thinking = new Set();
   clearTimeout(S.thinkTimer);
-  closeCtx(false);
   detachTools();
-  hideTip();
-  $("#q").value = "";
-  searchIcon();
-  if (runsKey() !== null && runsCache.key !== runsKey()) loadRuns().then(() => S.st && renderMembers());
-  $(".app").classList.remove("nav-open", "show-members");
-  closePop();
-  closeMenu();
-  closeJump(false);
+  closeFind(false);
   renderAll();
+  if (runsKey() !== null && runsCache.key !== runsKey()) loadRuns().then(() => (renderPanel(), S.ch && paintChannel()));
   loadChannel();
+  loadPanel();
 });
-
-// ---------- title bar ----------
-// The title bar carries the one mark, the jump-to search and, only when it matters, the connection state.
-function renderTitlebar() {
-  fill($("#tb-status"), S.offline ? [el("span", { class: "dot" }), L.reconnecting] : null);
-}
 
 // ---------- projects ----------
 const allActive = () => (S.st?.projects || []).filter((p) => p.status === "active").sort((a, b) => String(b.created).localeCompare(String(a.created)));
-// A workspace is a named group of projects; you look at one at a time. Everything else (the team, #commands, direct
-// messages) is shared. Which one is open is this browser's own choice.
-const spaces = () => S.st?.workspaces || [{ id: "main", name: META.company, color: "#ff7a2b" }];
+// A workspace is a named group of projects; you look at one at a time. Everything else (the team, direct messages) is
+// shared. Which one is open is this browser's own choice.
+const spaces = () => S.st?.workspaces || [{ id: "main", name: META.company }];
 const curSpace = () => spaces().find((w) => w.id === S.ws) || spaces()[0];
 const spaceOf = (p) => p?.ws || "main";
 const activeProjects = () => allActive().filter((p) => spaceOf(p) === curSpace().id);
@@ -620,7 +574,7 @@ function openSpace(id) {
   S.ws = id;
   store.set("cf.ws.v1", id);
   const open = project(S.route.server);
-  if (open && spaceOf(open) !== id) location.hash = "#/home";
+  if (open && spaceOf(open) !== id) location.hash = HOME_HREF;
   else renderAll();
 }
 // Opening a project that lives in another workspace (a link, a search, a notification) takes you there.
@@ -633,10 +587,12 @@ function followSpace() {
   store.set("cf.ws.v1", S.ws);
 }
 const project = (slug) => (S.st?.projects || []).find((x) => x.slug === slug);
-const liveIn = (slug) => (S.st?.running || []).filter((x) => x.project === slug);
-// A project's recent work logs, kept for its member list ("Involved").
+const projectName = (slug) => project(slug)?.name ?? slug;
+const liveIn = (slug) => (S.st?.running || []).filter((x) => x.project === slug).sort((a, b) => sinceMs(a.since) - sinceMs(b.since)); // in the order they started
+// A project's recent runs: its chat shows them where they ended, its panel lists them.
 let runsCache = { key: null, v: null, data: [] };
 const runsKey = () => (S.route.server === "hq" || S.route.server === "dm" ? null : S.route.server);
+const runsOf = (slug) => (runsCache.key === slug ? runsCache.data : []);
 async function loadRuns() {
   const key = runsKey();
   if (key === null) return;
@@ -646,79 +602,44 @@ async function loadRuns() {
   } catch {}
 }
 
-// ---------- sidebar: the company's places, its projects (with who is working in each) and the owner's conversations ----------
-function chLink(to, lead, text, opt = {}) {
-  return el(
-    "a",
-    {
-      class: `ch ${opt.on ? "on" : ""} ${opt.unread && !opt.on ? "unread" : ""} ${opt.cls || ""}`,
-      href: to,
-      "aria-current": opt.on ? "page" : null,
-      "data-tip": opt.title || null,
-      "data-tip-side": opt.title ? "right" : null,
-      "data-chan": opt.chan ?? null,
-      "data-key": opt.key ?? null,
-    },
-    lead,
-    el("span", { class: "ch-label" }, el("span", { class: "ch-name" }, text)),
+// ---------- sidebar ----------
+// The workspace, search and a new order; the projects, each with who is at work in it; direct messages; and at the foot
+// Settings, the team and what the app itself has to say. A row never changes its height, and projects keep their order.
+const unreadDot = () => el("i", { class: "dot", role: "img", "aria-label": L.unread });
+const sideRow = (to, { on, unread, cls = "", ...data }, ...kids) => el("a", { class: `ch ${cls} ${on ? "on" : ""} ${unread && !on ? "unread" : ""}`, href: to, "aria-current": on ? "page" : null, ...data }, kids);
+// Who is at work, at most three faces, and what they are doing: the step itself for one, how many for more.
+function workersLine(runs) {
+  const keys = [...new Set(runs.map((x) => x.agent))];
+  return [el("span", { class: "faces" }, keys.slice(0, 3).map((k) => avatar(k, 16))), shimmer(keys.length === 1 ? stepPhrase(runs[0].step) : tr(L.nWorking, { n: keys.length }))];
+}
+function doneLine(p) {
+  const all = Object.values(p.counts).reduce((a, b) => a + b, 0);
+  return el("span", {}, all ? tr(L.nDone, { n: p.counts.done || 0, all }) : L.emptyBoard);
+}
+function projectRow(p) {
+  const on = S.route.server === p.slug;
+  const unread = projectUnread(p.slug);
+  const last = act().projects?.[p.slug];
+  const here = liveIn(p.slug);
+  return sideRow(
+    href(p.slug, "chat"),
+    { on, unread, cls: "proj", "data-chan": p.slug },
+    el("span", { class: "ch-top" }, el("span", { class: "ch-name" }, p.name), unread && !on ? unreadDot() : last ? el("span", { class: "ch-time" }, fmtShort(last)) : null),
+    el("span", { class: "ch-sub" }, here.length ? workersLine(here) : doneLine(p), p.counts.blocked ? el("span", { class: "warn" }, tr(L.nBlocked, { n: p.counts.blocked })) : null),
   );
 }
-// Like Discord's channel rows, a row shows a few shortcuts on hover (and while it is the open one): a project's
-// Tasks and Work logs, or closing a direct message.
-function withActs(link, acts) {
-  const on = link.classList.contains("on");
-  return el("div", { class: `ch-row acts-${acts.length} ${on ? "on" : ""} ${link.classList.contains("unread") ? "unread" : ""}` }, link, el("span", { class: "ch-acts" }, acts));
-}
-const actLink = (to, ic, text) => el("a", { class: "ch-act", href: to, "aria-label": text, "data-tip": text }, icon(ic, "ico-16"));
-// Closing a direct message hides it until the agent writes again, as in Discord.
+const personRow = (to, key, { on, unread, live, cls = "", ...data }) =>
+  sideRow(to, { on, unread, cls: `dm ${cls}`, "data-key": key, ...data }, avatar(key, 20), el("span", { class: "ch-name" }, member(key).name), live ? shimmer(L.status.working, "ch-live") : unread && !on ? unreadDot() : null);
+// Closing a direct message hides it until the agent writes again.
 let closedDMs = store.get("cf.closed-dms.v1", {});
 function closeDM(key) {
   closedDMs = { ...closedDMs, [key]: new Date().toISOString() };
   store.set("cf.closed-dms.v1", closedDMs);
-  if (S.route.server === "dm" && S.route.a === key) location.hash = href("dm", "team");
+  if (S.route.server === "dm" && S.route.a === key) location.hash = HOME_HREF;
   else renderSidebar();
-}
-function category(id, text, kids, action) {
-  const shut = collapsed.has(id);
-  const head = el(
-    "div",
-    { class: "cat-row" },
-    el(
-      "button",
-      {
-        class: "cat",
-        type: "button",
-        "aria-expanded": shut ? "false" : "true",
-        onclick: () => {
-          collapsed.has(id) ? collapsed.delete(id) : collapsed.add(id);
-          store.set("cf.collapsed.v1", [...collapsed]);
-          renderSidebar();
-        },
-      },
-      el("span", {}, text),
-      icon("chevD", "ico-12"),
-    ),
-    action || null,
-  );
-  // A collapsed category keeps showing the open row and unread ones, as Discord does.
-  const shown = shut ? kids.flat(3).filter((k) => k?.classList?.contains("on") || k?.classList?.contains("unread")) : kids;
-  return [head, shown];
-}
-// Someone at work reads like a user in a voice channel: nested under the place they work in, with a speaking ring.
-function voiceUser(server, x) {
-  const r = S.route;
-  const on = r.view === "run" && r.a === x.agent && r.b === x.file;
-  return el(
-    "a",
-    { class: `voice-user ${on ? "on" : ""}`, href: runHref(server, x), "aria-label": tr(L.watchRun, { name: member(x.agent).name }), "data-tip": `${stepPhrase(x.step)} · #${x.project}`, "data-tip-side": "right", "data-agent": x.agent, "aria-current": on ? "page" : null },
-    inStep(avatar(x.agent, 20), 2400),
-    el("span", { class: "vu-name" }, member(x.agent).name),
-    el("span", { class: "live-tag" }, L.liveTag),
-  );
 }
 // Who can be messaged from the web: the agents, in team.json order.
 const dmMembers = () => S.st.members.filter((m) => m.agent && !m.gone);
-// Direct messages list conversations, newest first, the way Discord does; the whole team lives in the member list.
 function dmRows() {
   const r = S.route;
   const last = act().dms || {};
@@ -727,65 +648,41 @@ function dmRows() {
   const list = dmMembers()
     .filter((m) => (last[m.key] && !shut(m.key)) || open(m.key) || S.pending[m.key]?.length)
     .sort((x, y) => String(last[y.key] || "~").localeCompare(String(last[x.key] || "~")));
-  if (!list.length) return [el("button", { class: "ch ch-new", type: "button", onclick: (e) => openJump("@", e.currentTarget) }, icon("plus", "ico-18"), el("span", { class: "ch-label" }, el("span", { class: "ch-name" }, L.newMessage)))];
-  return list.map((m) =>
-    withActs(chLink(href("dm", "dm", m.key), avatar(m.key, 24, true), m.name, { on: open(m.key), unread: isUnread(dmKey(m.key), last[m.key]), cls: "dm", key: m.key }), [
-      el("button", { class: "ch-act", type: "button", "aria-label": `${L.act.closeDM}: ${m.name}`, "data-tip": L.act.closeDM, onclick: () => closeDM(m.key) }, icon("x", "ico-16")),
-    ]),
-  );
+  return [
+    S.st.commands ? personRow(CMD_HREF, "manager", { on: r.view === "commands", unread: isUnread(CMD, act().commands), live: managerNow()?.state === "busy", cls: "mgr" }) : null,
+    list.map((m) => personRow(href("dm", "dm", m.key), m.key, { on: open(m.key), unread: isUnread(dmKey(m.key), last[m.key]), live: runningOf(m.key).length > 0 })),
+  ];
 }
+const sideOpen = new Set(store.get("cf.open.v1", []));
 function renderSidebar() {
   const r = S.route;
   const ws = curSpace();
-  if (!$("#server-btn")) fill($("#side-head"), el("button", { type: "button", id: "server-btn", "aria-haspopup": "menu", onclick: (e) => openServerMenu(e.currentTarget) }));
-  if ($("#server-btn").dataset.ws !== `${ws.id} ${ws.name}`) {
-    $("#server-btn").dataset.ws = `${ws.id} ${ws.name}`;
-    fill($("#server-btn"), el("span", {}, ws.name), icon("chevD", "ico-14"));
-  }
-  const live = S.st.running || [];
   const ps = activeProjects();
   const listed = new Set(allActive().map((p) => p.slug));
-  const watching = (xs) => r.view === "run" && xs.some((x) => x.agent === r.a && x.file === r.b);
-  // Work outside the listed projects (general chores, archived projects) sits under the company channel.
-  const elsewhere = live.filter((x) => !listed.has(x.project));
-  const dms = dmRows();
-  const hasDMs = !dms[0]?.classList.contains("ch-new");
-  patchKids($("#channels"), [
-    el(
-      "div",
-      { class: "top-items" },
-      chLink(href("hq", "overview"), icon("grid", "ico-18"), L.ch.overview, { on: r.server === "hq" && r.view === "overview" }),
-      chLink(href("dm", "team"), icon("users", "ico-18"), L.ch.team, { on: r.server === "dm" && r.view === "team" }),
-      S.st.commands ? chLink(CMD_HREF, icon("hash", "ico-18"), L.ch.commands, { on: r.server === "hq" && r.view === "commands", unread: isUnread(CMD, act().commands), chan: "commands" }) : null,
-      withActs(chLink("#/home", icon("hash", "ico-18"), L.ch.activity, { on: r.server === "hq" && r.view !== "overview" && r.view !== "commands" && !watching(elsewhere), unread: isUnread("f:all", act().all), chan: "hq" }), [actLink(href("hq", "logs"), "thread", L.act.logs)]),
-      elsewhere.map((x) => voiceUser("hq", x)),
-    ),
-    ps.length
-      ? category(
-          "projects",
-          L.cat.projects,
-          ps.map((p) => {
-            const here = liveIn(p.slug);
-            return [
-              withActs(chLink(href(p.slug, "chat"), icon("hash", "ico-18"), p.slug, { on: r.server === p.slug && !watching(here), unread: projectUnread(p.slug), title: p.name, chan: p.slug }), [
-                actLink(href(p.slug, "board"), "listChecks", L.act.tasks),
-                actLink(href(p.slug, "logs"), "thread", L.act.logs),
-              ]),
-              here.map((x) => voiceUser(p.slug, x)),
-            ];
-          }),
-        )
-      : ws.id !== "main"
-        ? category("projects", L.cat.projects, [el("button", { class: "ch ch-new", type: "button", onclick: () => editSpace(ws) }, icon("plus", "ico-18"), el("span", { class: "ch-label" }, el("span", { class: "ch-name" }, L.ws.addProjects)))])
-        : null,
-    category("dms", L.cat.dms, dms, hasDMs ? el("button", { class: "cat-act", type: "button", "data-tip": L.newMessage, "aria-label": L.newMessage, onclick: (e) => openJump("@", e.currentTarget) }, icon("plus", "ico-16")) : null),
+  const closed = S.st.projects.filter((p) => p.status !== "active" && spaceOf(p) === ws.id);
+  const elsewhere = (S.st.running || []).filter((x) => !listed.has(x.project)); // general chores, closed projects
+  const showClosed = sideOpen.has("closed") || closed.some((p) => p.slug === r.server);
+  patchKids($("#side-top"), [el("button", { type: "button", class: "ws-btn", "aria-haspopup": "menu", onclick: (e) => openSpaceMenu(e.currentTarget) }, mark(), el("span", {}, ws.name), icon("chevD", "ico-14"))]);
+  patchKids($("#side-acts"), [
+    el("button", { type: "button", class: "find-btn", "aria-haspopup": "dialog", "aria-keyshortcuts": IS_MAC ? "Meta+K" : "Control+K", onclick: (e) => openJump("", e.currentTarget) }, icon("search"), el("span", {}, L.search), el("kbd", {}, IS_MAC ? "⌘K" : "Ctrl K")),
+    el("a", { class: `icon-btn ${r.view === "home" ? "on" : ""}`, href: HOME_HREF, "aria-label": L.newOrder, "data-tip": L.newOrder }, icon("compose")),
   ]);
+  patchKids($("#channels"), [
+    ps.map(projectRow),
+    !ps.length && ws.id !== "main" ? el("button", { class: "ch add", type: "button", onclick: () => editSpace(ws) }, icon("plus"), el("span", { class: "ch-name" }, L.ws.addProjects)) : null,
+    elsewhere.length ? sideRow(href("hq", "logs"), { on: r.view === "logs" || r.view === "run", cls: "proj" }, el("span", { class: "ch-top" }, el("span", { class: "ch-name" }, L.otherWork)), el("span", { class: "ch-sub" }, workersLine(elsewhere))) : null,
+    el("div", { class: "side-h" }, el("h2", {}, L.dms), el("button", { class: "icon-btn", type: "button", "data-tip": L.newMessage, "aria-label": L.newMessage, onclick: (e) => openJump("@", e.currentTarget) }, icon("plus"))),
+    dmRows(),
+    closed.length
+      ? [
+          el("button", { class: "side-h", type: "button", "aria-expanded": showClosed ? "true" : "false", onclick: () => (sideOpen.has("closed") ? sideOpen.delete("closed") : sideOpen.add("closed"), store.set("cf.open.v1", [...sideOpen]), renderSidebar()) }, el("span", {}, tr(L.nClosed, { n: closed.length })), icon("chevR", "ico-12 chev")),
+          showClosed ? closed.map((p) => sideRow(href(p.slug, "chat"), { on: r.server === p.slug, cls: "past", "data-chan": p.slug }, el("span", { class: "ch-name" }, p.name))) : null,
+        ]
+      : null,
+  ]);
+  $("#team-btn").classList.toggle("on", r.view === "team" || r.view === "activity" || r.view === "logs");
+  fill($("#tb-status"), S.offline ? L.reconnecting : null);
   desktopBadge();
-}
-
-// ---------- company menu ----------
-function closeMenu() {
-  $("#menu").hidden = true;
 }
 function markAllRead() {
   const a = act();
@@ -795,170 +692,73 @@ function markAllRead() {
   for (const [k, at] of Object.entries(a.dms || {})) markSeen(dmKey(k), at);
   renderSidebar();
 }
-function openServerMenu(anchor) {
-  const menu = $("#menu");
-  if (!menu.hidden) return closeMenu();
+// The workspaces of this server, and, when there are more, the other environments (see ENV in home.js).
+function openSpaceMenu(btn) {
   const now = curSpace();
-  const item = (lead, text, run, extra) => el("button", { type: "button", role: extra?.radio ? "menuitemradio" : "menuitem", "aria-checked": extra?.radio ? (extra.on ? "true" : "false") : null, onclick: () => (closeMenu(), run()) }, lead, el("span", {}, text), extra?.dot ? el("i", { class: "ws-dot", role: "img", "aria-label": L.ws.unread }) : null);
-  fill(
-    menu,
-    spaces().map((w) => item(icon("check", "ico-18 ws-on"), w.name, () => openSpace(w.id), { radio: true, on: w.id === now.id, dot: w.id !== now.id && allActive().some((p) => spaceOf(p) === w.id && projectUnread(p.slug)) })),
-    el("div", { class: "menu-sep", role: "separator" }),
-    item(icon("plus", "ico-18"), L.ws.add, () => editSpace(null)),
-    item(icon("pencil", "ico-18"), L.ws.edit, () => editSpace(now)),
-    item(icon("checks", "ico-18"), L.markAllRead, markAllRead),
-  );
-  const b = anchor.getBoundingClientRect();
-  menu.style.left = `${b.left + 8}px`;
-  menu.style.top = `${b.bottom + 6}px`;
-  menu.style.width = `${b.width - 16}px`;
-  menu.hidden = false;
-  menu.querySelector("button").focus();
-}
-
-// ---------- right panel ----------
-function personRow(m, line, dim) {
-  const run = runningOf(m.key)[0];
-  return el(
-    "button",
-    { class: `mrow ${dim ? "dim" : ""}`, "data-key": m.key, type: "button" },
-    avatar(m.key, 32, true),
-    el(
-      "span",
-      { class: "mrow-text" },
-      el("span", { class: "mrow-name" }, el("span", {}, m.name)),
-      line ?? (run ? el("span", { class: "mrow-act", "data-tip": tr(L.live.inProject, { p: run.project, when: fmtSince(run.since) }) }, icon("terminal", "ico-12"), shimmer(stepPhrase(run.step))) : null),
-    ),
+  const envs = envList();
+  const unread = (w) => w.id !== now.id && allActive().some((p) => spaceOf(p) === w.id && projectUnread(p.slug));
+  menuAt(
+    btn,
+    [
+      envs.length > 1 ? { head: envs.find((x) => x.here)?.name ?? META.brand } : null,
+      ...spaces().map((w) => ({ label: w.name, on: w.id === now.id, dot: unread(w), run: () => openSpace(w.id) })),
+      SEP,
+      { label: L.ws.add, icon: "plus", run: () => editSpace(null) },
+      { label: L.ws.edit, icon: "pencil", run: () => editSpace(now) },
+      { label: L.markAllRead, icon: "checks", run: markAllRead },
+      SEP,
+      ...envs.filter((x) => !x.here).map((x) => ({ label: x.name, icon: "server", run: x.open })),
+      ENV?.add ? { label: L.addEnvironment, icon: "plus", run: ENV.add } : null,
+    ],
+    now.name,
   );
 }
-const group = (text, n, rows) => (n ? [el("h2", { class: "mgroup" }, `${text} — ${n}`), rows] : null);
-function renderMembers() {
-  const r = S.route;
-  const box = $("#members");
-  // The Team page is the member list at full width, so the side list would only repeat it.
-  const team = r.server === "dm" && r.view === "team";
-  $(".app").classList.toggle("no-side-panel", team);
-  $("#members-toggle").hidden = team;
-  if (team) return patchKids(box, []);
-  const dm = r.server === "dm";
-  box.classList.toggle("wide", dm);
-  box.setAttribute("aria-label", dm ? L.profile : L.memberList);
-  label("members-toggle", dm ? L.showProfile : L.memberList);
-  fill($("#members-toggle"), icon(dm ? "user" : "users", "ico-20"));
-  if (dm) return renderProfilePanel(box, r.a);
-  if (r.server === "hq") {
-    // The owner isn't listed: the user panel already shows them.
-    const all = S.st.members.filter((m) => !isOwner(m.key) && !m.gone);
-    const working = all.filter((m) => statusOf(m) === "working");
-    const online = all.filter((m) => statusOf(m) === "online");
-    const standby = all.filter((m) => statusOf(m) === "idle");
-    patchKids(box, [
-      group(L.mg.working, working.length, working.map((m) => personRow(m))),
-      group(L.mg.online, online.length, online.map((m) => personRow(m))),
-      group(L.mg.standby, standby.length, standby.map((m) => personRow(m, null, true))),
-    ]);
-    return;
-  }
-  const here = new Map();
-  for (const x of liveIn(r.server)) here.set(x.agent, x);
-  const seen = new Set(runsCache.key === r.server ? runsCache.data.map((x) => x.agent) : []);
-  const working = [...here.keys()].map(member);
-  const involved = S.st.members.filter((m) => !here.has(m.key) && seen.has(m.key));
-  patchKids(box, [
-    group(
-      L.mg.working,
-      working.length,
-      working.map((m) => {
-        const x = here.get(m.key);
-        return personRow(m, el("span", { class: "mrow-act", "data-tip": tr(L.startedAt, { when: fmtSince(x.since) }) }, icon("terminal", "ico-12"), shimmer(stepPhrase(x.step))));
-      }),
-    ),
-    group(L.mg.involved, involved.length, involved.map((m) => personRow(m, null, true))),
-    !working.length && !involved.length && runsCache.key === r.server ? el("p", { class: "ch-empty" }, L.nobodyYet) : null,
-  ]);
-}
-function profileSections(key) {
-  const m = member(key);
-  const run = runningOf(key);
-  return [
-    run.length
-      ? el(
-          "div",
-          { class: "prof-sec" },
-          el("h3", {}, L.workingNow),
-          el("p", {}, run.map((x) => tr(L.sinceWhen, { p: x.project, when: fmtSince(x.since) })).join("\n")),
-          el("a", { class: "btn grey", href: runHref("hq", run[0]) }, L.viewWorkLog),
-        )
-      : null,
-    m.role ? el("div", { class: "prof-sec" }, el("h3", {}, L.aboutMe), el("p", {}, m.role)) : null,
-    m.model ? el("div", { class: "prof-sec" }, el("h3", {}, L.model), el("p", { class: "with-logo" }, S.st.models?.[m.model]?.logo ? logo(S.st.models[m.model].logo, "ico-16") : /claude|^(opus|sonnet|haiku|fable)$/i.test(m.model) ? logo("claude", "ico-16") : null, modelName(m.model))) : null,
-  ];
-}
-function renderProfilePanel(box, key) {
-  const m = member(key);
-  patchKids(box, [
-    el(
-      "div",
-      { class: "profile" },
-      el("div", { class: "prof-banner", style: `--hue:${hueOf(key)}` }, bannerEdit(key)),
-      el("span", { class: "prof-av" }, editableAvatar(key, 80)),
-      el("div", { class: "prof-body" }, el("p", { class: "prof-name" }, m.name, agentTag(key)), el("p", { class: "prof-handle" }, m.key), el("div", { class: "prof-card" }, profileSections(key))),
-    ),
-  ]);
-}
 
-// ---------- topbar: where you are, and the views of a channel as tabs (like Discord's Friends page) ----------
+// ---------- header: where you are (a click shows what can be done with it), and the Team page's views ----------
 const tabLink = (to, text, on) => el("a", { class: "tab", href: to, "aria-current": on ? "page" : null }, text);
+const isTeamPage = (r = S.route) => r.view === "team" || r.view === "activity" || r.view === "logs";
 function renderTopbar() {
   const r = S.route;
-  let title;
+  const named = (lead, name) => el("button", { class: "title-btn", type: "button", "aria-haspopup": "menu", onclick: (e) => menuAt(e.currentTarget, titleItems(), name) }, lead, el("span", {}, name), icon("chevD", "ico-14"));
+  let title = null;
   let tabs = null;
-  let topic = "";
-  if (r.server === "dm") {
-    title = r.view === "team" ? [icon("users", "ico-20"), el("span", {}, L.ch.team)] : [avatar(r.a, 24, true), el("span", {}, member(r.a).name)];
-    if (r.view === "team") tabs = [tabLink("#/team", L.graph.tab, r.mode !== "list"), tabLink("#/team/list", L.graph.list, r.mode === "list"), S.st.agent?.team ? el("a", { class: "tab hire", href: "#/settings/team", onclick: () => (SET.then = () => openCatalog("roles")) }, icon("plus", "ico-14"), L.graph.hire) : null];
-  } else if (r.view === "overview") {
-    title = [icon("grid", "ico-20"), el("span", {}, L.ch.overview)];
-  } else if (r.view === "commands") {
-    title = [icon("hash", "ico-20"), el("span", {}, L.ch.commands)];
-  } else if (r.view === "run") {
-    // A work log opens like a Discord thread: its channel, then the thread.
-    const live = (S.st.running || []).some((x) => x.agent === r.a && x.file === r.b);
-    title = [
-      icon("hash", "ico-20"),
-      el("a", { class: "crumb", href: href(r.server, "logs") }, r.server === "hq" ? L.ch.activity : r.server),
-      icon("chevR", "ico-14 crumb-sep"),
-      avatar(r.a, 20),
-      el("span", {}, member(r.a).name),
-      live ? el("span", { class: "live-tag" }, L.liveTag) : null,
-    ];
-    topic = r.b ? [r.server === "hq" ? `#${fileProject(r.b)}` : null, fmtWhen(fileTime(r.b))].filter(Boolean).join(" · ") : "";
-  } else {
-    const hq = r.server === "hq";
-    title = [icon("hash", "ico-20"), el("span", {}, hq ? L.ch.activity : r.server)];
+  if (isTeamPage()) {
+    title = named(null, L.ch.team);
     tabs = [
-      tabLink(href(r.server, hq ? "activity" : "chat"), L.tabs.chat, r.view === "chat" || r.view === "activity"),
-      hq ? null : tabLink(href(r.server, "board"), L.tabs.tasks, r.view === "board"),
-      tabLink(href(r.server, "logs"), L.tabs.logs, r.view === "logs"),
+      tabLink("#/team", L.graph.tab, r.mode === "graph"),
+      tabLink("#/team/list", L.graph.list, r.mode === "list"),
+      tabLink(href("hq", "activity"), L.ch.activity, r.view === "activity"),
+      tabLink(href("hq", "logs"), L.tabs.work, r.view === "logs"),
+      S.st.agent?.team ? el("a", { class: "tab hire", href: "#/settings/team", onclick: () => (SET.then = () => openCatalog("roles")) }, icon("plus", "ico-14"), L.graph.hire) : null,
     ];
-  }
-  pinsButton().hidden = !seenKeyOfRoute();
+  } else if (r.view === "dm") title = named(avatar(r.a, 24), member(r.a).name);
+  else if (r.view === "commands") title = named(avatar("manager", 24), member("manager").name);
+  else if (r.view === "run") title = [el("a", { class: "icon-btn", href: href("hq", "logs"), "aria-label": L.tabs.work, "data-tip": L.tabs.work }, icon("chevL", "ico-18")), avatar(r.a, 24), el("span", {}, member(r.a).name), el("span", { class: "title-at" }, fmtWhen(fileTime(r.b)))];
+  else if (r.view === "chat") title = named(null, projectName(r.server));
   patchKids($("#topbar-title"), [title]);
   patchKids($("#topbar-tabs"), [tabs]);
   $("#topbar-tabs").hidden = !tabs;
-  $("#topbar-topic").textContent = topic;
+}
+function titleItems() {
+  const r = S.route;
+  const about = r.view === "dm" ? r.a : r.view === "commands" ? "manager" : null;
+  return [
+    seenKeyOfRoute() ? { label: L.pins.title, icon: "pin", run: openPins } : null,
+    { label: L.find, icon: "search", run: openFind },
+    SEP,
+    about && PEEP && knownMember(about) ? { label: L.act.changeAvatar, icon: "pencil", run: () => openAvatarEditor(about, $(".title-btn")) } : null,
+    ...linkItems(location.hash),
+  ];
 }
 function renderAll() {
   if (!S.st) return;
   followSpace();
-  paintMe();
-  renderTitlebar();
   renderSidebar();
-  renderMembers();
   renderTopbar();
+  renderPanel();
 }
 
-// ---------- jump to: Discord's quick switcher (Ctrl/Cmd+K, the title bar, or "+" next to direct messages) ----------
+// ---------- jump to: Ctrl/Cmd+K, Search, or "+" next to direct messages ----------
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.userAgent);
 let recent = store.get("cf.recent.v1", []);
 function remember(hash) {
@@ -967,26 +767,22 @@ function remember(hash) {
   store.set("cf.recent.v1", recent);
 }
 function jumpItems() {
-  const hashIco = () => icon("hash", "ico-18");
-  if (J.mode?.forward)
-    return [
-      S.st.commands ? { kind: "channel", to: CMD_HREF, draft: CMD, name: L.ch.commands, sub: L.commands.sub, lead: hashIco } : null,
-      { kind: "channel", to: "#/home", draft: chanKey(null), name: L.ch.activity, sub: META.company, lead: hashIco },
-      ...allActive().map((p) => ({ kind: "channel", to: href(p.slug, "chat"), draft: chanKey(p.slug), name: p.slug, sub: p.name, lead: hashIco })),
-      ...dmMembers()
-        .filter((m) => m.agent)
-        .map((m) => ({ kind: "person", to: href("dm", "dm", m.key), draft: dmKey(m.key), name: m.name, lead: () => avatar(m.key, 20, true) })),
-    ];
-  const items = [
-    { kind: "place", to: href("hq", "overview"), name: L.ch.overview, lead: () => icon("grid", "ico-18") },
-    { kind: "place", to: href("dm", "team"), name: L.ch.team, lead: () => icon("users", "ico-18") },
-    S.st.commands ? { kind: "channel", to: CMD_HREF, name: L.ch.commands, sub: L.commands.sub, lead: hashIco } : null,
-    { kind: "channel", to: "#/home", name: L.ch.activity, sub: META.company, lead: hashIco },
-    ...allActive().map((p) => ({ kind: "channel", to: href(p.slug, "chat"), name: p.slug, sub: p.name, lead: hashIco })),
-    ...(S.st.running || []).map((x) => ({ kind: "person", to: runHref(project(x.project) ? x.project : "hq", x), name: member(x.agent).name, sub: tr(L.jump.liveIn, { p: x.project }), live: true, lead: () => avatar(x.agent, 20) })),
-    ...dmMembers().map((m) => ({ kind: "person", to: href("dm", "dm", m.key), name: m.name, lead: () => avatar(m.key, 20, true) })),
+  const ico = (name) => () => icon(name, "ico-18");
+  const face = (key) => () => avatar(key, 20);
+  const places = [
+    S.st.commands ? { kind: "person", to: CMD_HREF, draft: CMD, name: member("manager").name, lead: face("manager") } : null,
+    ...allActive().map((p) => ({ kind: "channel", to: href(p.slug, "chat"), draft: chanKey(p.slug), name: p.name, sub: p.slug === p.name.toLowerCase().replace(/\s+/g, "-") ? "" : p.slug, lead: ico("folder") })),
+    { kind: "place", to: href("hq", "activity"), draft: chanKey(null), name: L.ch.activity, sub: L.ch.team, lead: ico("chat") },
+    ...dmMembers().map((m) => ({ kind: "person", to: href("dm", "dm", m.key), draft: dmKey(m.key), name: m.name, lead: face(m.key) })),
+  ].filter(Boolean);
+  if (J.mode?.forward) return places;
+  return [
+    { kind: "place", to: HOME_HREF, name: L.newOrder, lead: ico("compose") },
+    { kind: "place", to: href("dm", "team"), name: L.ch.team, lead: ico("users") },
+    { kind: "place", to: href("hq", "logs"), name: L.tabs.work, sub: L.ch.team, lead: ico("listChecks") },
+    ...places,
+    ...(S.st.running || []).map((x) => ({ kind: "person", to: runHref(x), name: member(x.agent).name, sub: x.project === "general" ? "" : projectName(x.project), live: true, lead: face(x.agent) })),
   ];
-  return items.filter(Boolean);
 }
 function jumpScore(it, q) {
   const n = it.name.toLowerCase();
@@ -1045,7 +841,7 @@ function paintJump() {
         },
         el("span", { class: "jump-lead" }, it.lead()),
         el("span", { class: "jump-name" }, it.name),
-        it.live ? el("span", { class: "live-tag" }, L.liveTag) : null,
+        it.live ? shimmer(L.status.working, "jump-live") : null,
         it.sub ? el("span", { class: "jump-sub" }, it.sub) : null,
       );
     }),
@@ -1071,7 +867,6 @@ function openJump(prefix = "", from = document.activeElement, mode = null) {
   if (J.open || typeof avatarEditorOpen === "function" && avatarEditorOpen()) return;
   J.mode = mode;
   closePop();
-  closeMenu();
   $(".app").classList.remove("nav-open");
   J.open = true;
   J.sel = 0;
@@ -1108,8 +903,6 @@ function closeJump(restore = true) {
   if (restore && J.from?.isConnected) J.from.focus();
 }
 $("#jump").addEventListener("mousedown", (e) => e.target === e.currentTarget && closeJump());
-$("#jump-btn").addEventListener("click", (e) => openJump("", e.currentTarget));
-$("#jump-mobile").addEventListener("click", (e) => openJump("", e.currentTarget));
 document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k" && !$("#app").hidden && !document.body.classList.contains("set-on")) {
     e.preventDefault();
@@ -1131,7 +924,8 @@ function arrived(id) {
 // child: a row that reads the same stays (with its decoded avatar, its running animations, its hover state) and only
 // rows that changed are swapped in. Polling a busy channel every 0.7 s then costs a row or two, not the whole list.
 const STRIP = /animation-delay:\s*[^;"]*;?\s?|\s(?:arrive|enter|calm|flash|grow)(?=[\s"])/g;
-const sigOf = (n) => (n.nodeType === 1 ? n.outerHTML : n.nodeType === 3 ? `#${n.data}` : "").replace(STRIP, "");
+const TICKS = /(class="elapsed"[^>]*>)[^<]*/g; // counts up by itself
+const sigOf = (n) => (n.nodeType === 1 ? n.outerHTML : n.nodeType === 3 ? `#${n.data}` : "").replace(STRIP, "").replace(TICKS, "$1");
 const isStreaming = (n) => n.nodeType === 1 && (n.classList.contains("streaming") || !!n.querySelector(".streaming"));
 function patchKids(parent, kids) {
   const want = kids.flat(Infinity).filter((x) => x != null && x !== false).map((x) => (x instanceof Node ? x : document.createTextNode(String(x))));
@@ -1152,24 +946,25 @@ function patchKids(parent, kids) {
     else parent.insertBefore(n, cur);
   }
 }
-// The channel's own containers (scroller and composer area, a board, a list) stay while the same view repaints.
+// The channel's own containers (the scroller, the composer's place, a list) stay while the same view repaints, and are
+// filled in place: nothing on screen leaves the page only to come back, so the caret and an open log stay as they are.
+const part = (cls, ...kids) => ({ cls, kids });
 function patchView(...parts) {
   const ch = chEl();
-  parts = parts.flat(Infinity).filter(Boolean);
   const old = [...ch.children];
-  const fits = ch.dataset.view === S.chKey && old.length === parts.length && parts.every((p, i) => old[i].tagName === p.tagName && old[i].className.replace(/\s?enter\b/, "") === p.className);
+  const fits = ch.dataset.view === S.chKey && old.length === parts.length && parts.every((p, i) => old[i].className.replace(/\s?enter\b/, "") === p.cls);
   const tools = TOOLS.row;
   TOOLS.node.remove();
   PRECOPY.remove();
   if (!fits) {
-    fill(ch, parts);
+    fill(ch, parts.map((p) => el("div", { class: p.cls }, p.kids)));
     ch.dataset.view = S.chKey;
-  } else parts.forEach((p, i) => patchKids(old[i], [...p.childNodes]));
+  } else parts.forEach((p, i) => patchKids(old[i], p.kids));
   if (tools?.isConnected) tools.append(TOOLS.node);
   else TOOLS.row = null;
 }
 function keepScroll(build) {
-  const old = chEl().querySelector(".scroller, .forum, .page, .team");
+  const old = chEl().querySelector(".scroller, .page");
   const atBottom = !old || fromEnd(old) < 80 || performance.now() < END.until;
   const top = old?.scrollTop ?? 0;
   const ta = chEl().querySelector("textarea");
@@ -1182,9 +977,9 @@ function keepScroll(build) {
   ARR.ready = true;
   const sc = chEl().querySelector(".scroller");
   if (sc) sc.scrollTop = atBottom || S.firstPaint ? sc.scrollHeight : top;
-  const li = chEl().querySelector(".forum, .page, .team");
+  const li = chEl().querySelector(".page");
   if (li && !S.firstPaint) li.scrollTop = top;
-  // The composer is the same node across repaints (see composer()); moving it drops the focus, so give it back.
+  // Another view, or the composer's first paint: what was being typed comes along.
   const nta = chEl().querySelector("textarea");
   if (nta && nta !== ta && draft != null) {
     nta.value = draft;
@@ -1206,9 +1001,9 @@ function keepScroll(build) {
   paintEnd();
 }
 
-// ---------- back to the present: scrolled up, a bar on the composer takes you to the latest message, as on Discord ----------
+// ---------- back to the present: scrolled up, a button over the composer takes you to the latest message ----------
 // It also counts the messages that have landed below since you left the end.
-const END = { key: null, mark: 0, until: 0, raf: 0, node: null };
+const END = { key: null, mark: 0, until: 0, raf: 0, node: el("button", { type: "button", class: "to-end", hidden: true, onclick: () => toEnd() }, icon("arrowDown", "ico-14"), el("span", {})) };
 const fromEnd = (sc) => sc.scrollHeight - sc.scrollTop - sc.clientHeight;
 const rowAt = (row) => Date.parse(row.querySelector("time")?.dateTime ?? "") || 0;
 function newestAt(sc) {
@@ -1230,21 +1025,13 @@ function landedBelow(sc) {
 function paintEnd() {
   END.raf = 0;
   const sc = chEl().querySelector(".scroller");
-  const wrap = COMP.node && chEl().contains(COMP.node) ? COMP.node : null;
   if (END.key !== S.chKey) Object.assign(END, { key: S.chKey, mark: 0, until: 0 });
-  if (!sc || !wrap) return void END.node?.remove();
+  if (!sc || !END.node.isConnected) return;
   const dist = fromEnd(sc);
   if (dist < 80 || !END.mark) END.mark = newestAt(sc);
   const n = dist < 80 ? 0 : landedBelow(sc);
-  END.node ??= el("button", { type: "button", class: "to-end", hidden: true, onclick: () => toEnd() }, el("span", { class: "te-text" }), el("span", { class: "te-go" }, L.toEnd.jump, icon("chevD", "ico-14")));
-  if (END.node.parentNode !== wrap) wrap.prepend(END.node);
-  // A note above the composer (sync trouble, a message that didn't send) stays readable: the bar floats over it.
-  const lift = Math.max(0, Math.round(wrap.getBoundingClientRect().top - (wrap.parentElement?.getBoundingClientRect().top ?? 0)));
-  END.node.classList.toggle("float", lift > 0);
-  END.node.style.setProperty("--lift", `${lift}px`);
   END.node.hidden = !(dist > 320 || n > 0);
-  const text = n ? tr(L.toEnd.landed, { n }) : L.toEnd.older;
-  if (END.node.firstChild.textContent !== text) END.node.firstChild.textContent = text;
+  END.node.lastChild.textContent = n ? tr(L.toEnd.landed, { n }) : L.toEnd.latest;
   END.node.classList.toggle("landed", n > 0);
 }
 function toEnd(glide = !RM.matches) {
@@ -1256,19 +1043,20 @@ function toEnd(glide = !RM.matches) {
   sc.scrollTo({ top: sc.scrollHeight, behavior: glide ? "smooth" : "auto" });
 }
 chEl().addEventListener("scroll", (e) => e.target.classList?.contains("scroller") && !END.raf && (END.raf = requestAnimationFrame(paintEnd)), { capture: true, passive: true });
-const welcome = (lead, title) => el("div", { class: "welcome" }, lead, el("h2", {}, title));
+// Text on its own in the middle: nothing here yet, nothing found, or why it can't be shown.
+const nothing = (title, more) => el("div", { class: "empty" }, el("b", {}, title), more ?? null);
+const noResults = () => nothing(tr(L.noResults, { q: S.q.trim() }));
 function dayRow(at, last) {
   const d = new Date(at);
   if (isNaN(d)) return [null, last];
   const k = dayKey(d);
-  return k === last ? [null, last] : [el("div", { class: "day", role: "separator" }, fmtDay(d)), k];
+  return k === last ? [null, last] : [el("div", { class: "day", role: "separator" }, isToday(d) ? L.today : isYesterday(d) ? L.yesterday : fmtDay(d)), k];
 }
-// Hovering a time shows the full date, as in Discord: "Saturday 21 December 2026 at 07:52".
 const fullDate = (at) => {
   const d = new Date(at);
   return isNaN(d) ? "" : new Intl.DateTimeFormat(L.locale, { dateStyle: "full", timeStyle: "short" }).format(d);
 };
-const stamp = (at, cls = "stamp") => (at && !isNaN(new Date(at)) ? el("time", { class: cls, datetime: at, "data-tip": fullDate(at) }, cls === "stamp" ? fmtWhen(at) : fmtTime(new Date(at))) : null);
+const stamp = (at, cls = "stamp") => (at && !isNaN(new Date(at)) ? el("time", { class: cls, datetime: at, "data-tip": fullDate(at) }, fmtTime(new Date(at))) : null);
 const skeleton = () =>
   el(
     "div",
@@ -1277,106 +1065,42 @@ const skeleton = () =>
       [62, 84],
       [48, 70, 36],
       [56, 90],
-      [40, 66],
     ].map((ws) => el("div", { class: "skel-row" }, el("i"), el("div", {}, ws.map((w) => el("i", { style: `width:${w}%` }))))),
   );
-// Discord's cozy message: a head row (avatar, name, tag, time), then follow-up rows that show the time on hover.
-// A reply starts with what it answers (`ref`) above the head. `data` (who sent it, what it says, whether it can be
-// answered) feeds the hover toolbar and the right-click menu.
+// A message. A teammate's starts with their face and name, then follows plain text on the page; the owner's is a bubble on
+// the right, which needs neither. The time shows on hover. `to` says who it is for, `ref` what it answers. `data` (who
+// sent it, what it says, whether it can be answered) feeds the hover toolbar and the right-click menu.
 const MSGDATA = new WeakMap();
-function msgRow({ key, at, head, extra, body, cls = "", id, fresh, ref, data, name, ext }) {
+function msgRow({ key, at, head, extra, body, cls = "", id, fresh, ref, data, name, ext, to }) {
+  const own = isOwner(key);
   const full = head || !!ref;
   const n = el(
     "div",
-    { class: `msg ${full ? "head" : ""} ${ref ? "has-ref" : ""} ${cls} ${(fresh ?? (id != null && arrived(id))) ? "arrive" : ""}` },
+    { class: `msg ${own ? "own" : ""} ${full ? "head" : to ? "turn" : ""} ${cls} ${(fresh ?? (id != null && arrived(id))) ? "arrive" : ""}` },
+    full && !own ? avatar(key, 24) : null,
+    (full && !own) || to ? el("div", { class: "meta" }, own || !full ? null : who(key, name), to, extra, own ? null : stamp(at)) : null,
     ref || null,
-    full ? avatar(key, 32) : at ? stamp(at, "hover-time") : null,
-    full ? el("div", { class: "meta" }, who(key, name), stamp(at), extra || null) : null,
-    body,
+    own ? el("div", { class: "line" }, stamp(at, "hover-time"), to ? null : extra, el("div", { class: "say" }, body)) : [full || to ? null : stamp(at, "hover-time"), body],
     data?.sid || ext?.length ? reactBar(data?.sid, ext) : null,
   );
   if (data) MSGDATA.set(n, { key, at, ...data });
   return n;
 }
-const sysRow = (ic, tone, at, ...content) => el("div", { class: "msg sys" }, el("span", { class: `sys-ico ${tone}` }, icon(ic, "ico-16")), el("span", {}, content), stamp(at));
+// "→ Designer", after the name of whoever wrote it.
+const sentTo = (keys, wake) => (keys.length ? el("span", { class: "to", "data-tip": wake ? tr(L.wokeUp, { name: keys.map((k) => member(k).name).join(", ") }) : null }, icon("arrow", "ico-12"), keys.map((k) => who(k))) : null);
+const sysRow = (text) => el("p", { class: "sys" }, text);
 const newLine = () => el("div", { class: "new-line", role: "separator" }, el("span", {}, L.newTag));
-const noResults = () => el("p", { class: "empty" }, el("b", {}, tr(L.noResults, { q: S.q.trim() })));
-// Nothing here yet: what is true, and where to go next when there is somewhere to go.
-const emptyState = (title, next) => el("div", { class: "empty" }, el("b", {}, title), next ? el("a", { class: "btn", href: next[1] }, next[0]) : null);
 const GROUP_MS = 7 * 60_000;
-// The NEW line marks what arrived while you were away. What lands while you watch, or after you write, is already read.
+// The New line marks what arrived while you were away. What lands while you watch, or after you write, is already read.
 const isNew = (e) => !S.q && !!S.newSince && e.at > S.newSince && (!S.newUntil || e.at <= S.newUntil);
 function freezeNew(list) {
   if (S.firstPaint) S.newUntil = list[list.length - 1]?.at ?? new Date().toISOString();
 }
 const CLIP = 139; // _edges.jsonl cuts text at 140 characters
 
-// The line under the composer, Discord's "is typing" spot: who is working and what they are doing this moment.
-// "Backend Dev · Reading server.mjs 2m 14s", "A and B are working…", "3 agents are working…"
-// The three hopping dots, on the shared clock so a repaint doesn't restart their hop.
-function typingDots() {
-  const t = performance.now() % 1200;
-  return el(
-    "span",
-    { class: "dots", "aria-hidden": "true" },
-    [0, 1, 2].map((n) => {
-      const i = el("i");
-      i.style.animationDelay = `${n * 160 - t}ms`;
-      return i;
-    }),
-  );
-}
-function liveLine(runs) {
-  if (!runs.length) return null;
-  const names = [...new Set(runs.map((x) => x.agent))].map((k) => member(k).name);
-  const dots = typingDots();
-  if (names.length === 1) {
-    const x = runs[0];
-    return [dots, el("b", {}, names[0]), el("span", { class: "sep-dot", "aria-hidden": "true" }, "·"), shimmer(stepPhrase(x.step)), x.since ? elapsed(x.since) : null];
-  }
-  if (names.length === 2) return [dots, el("b", {}, names[0]), L.and, el("b", {}, names[1]), shimmer(L.areWorking)];
-  return [dots, el("b", {}, tr(L.nAgents, { n: names.length })), shimmer(L.areWorking)];
-}
-// The live line of a channel or a direct message, also repainted on its own when the team's state changes.
-function liveFor(spec) {
-  const [kind, k] = spec.split(":");
-  if (kind === "mgr") {
-    const mg = managerNow();
-    return mg?.state === "busy" ? [typingDots(), el("b", {}, member("manager").name), el("span", { class: "sep-dot", "aria-hidden": "true" }, "·"), shimmer(L.live.working), mg.since ? elapsed(mg.since) : null] : null;
-  }
-  if (kind === "feed") return liveLine(k ? liveIn(k) : S.st?.running || []);
-  const run = runningOf(k)[0];
-  return run ? [liveLine([run]), el("a", { href: runHref("hq", run) }, L.viewWorkLog)] : null;
-}
-const liveSig = (spec) => {
-  const [kind, k] = spec.split(":");
-  if (kind === "mgr") {
-    const mg = managerNow();
-    return mg?.state === "busy" ? `busy|${mg.since}` : "";
-  }
-  const runs = kind === "feed" ? (k ? liveIn(k) : S.st?.running || []) : runningOf(k).slice(0, 1);
-  return runs.map((x) => `${x.agent}|${x.file}|${stepPhrase(x.step)}`).join(",");
-};
-// The line fades in when what it says changes, not each time the channel repaints around it.
-const LIVE = { key: null, sig: "" };
-function typingBox(sig, content, attrs = {}) {
-  const enter = !!sig && (LIVE.key !== S.chKey || LIVE.sig !== sig);
-  Object.assign(LIVE, { key: S.chKey, sig });
-  return el("div", { class: `typing ${enter ? "enter" : ""}`, "aria-live": "polite", ...attrs }, content);
-}
-function liveBox(spec) {
-  return typingBox(liveSig(spec), liveFor(spec), { "data-live": spec });
-}
-function paintLive() {
-  const box = chEl().querySelector(".typing[data-live]");
-  if (!box) return;
-  if (liveSig(box.dataset.live) === LIVE.sig && LIVE.key === S.chKey) return;
-  box.replaceWith(liveBox(box.dataset.live));
-}
-
 // ---------- files in messages ----------
-// As on Discord: images first (one at its own shape, several as a mosaic), then players for sound and video, then a
-// card for anything else that downloads under the name it was sent with. A message still uploading shows its progress
+// Images first (one at its own shape, several as a mosaic), then players for sound and video, then a card for anything
+// else that downloads under the name it was sent with. A message still uploading shows its progress
 // instead; once up, its files show from this browser until the bridge has them.
 const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
 const AUDIO = /\.(ogg|oga|opus|mp3|m4a|wav)$/i;
@@ -1427,7 +1151,6 @@ function fileCard(f, kind) {
 }
 function soundView(f) {
   const voice = /^voice-message/.test(f.name || "");
-  // A voice message or any other sound plays in place, as in Discord.
   return el(
     "div",
     { class: "attach-audio" },
@@ -1518,55 +1241,84 @@ function outgoing(p, files) {
   return Object.assign(p, { files: files.map(({ name, size, kind, url }) => ({ name, size, kind, url })), upId: `u${++UPLOADS.n}`, progress: 0 });
 }
 const released = (files) => setTimeout(() => files.forEach((x) => x.url && URL.revokeObjectURL(x.url)), 120_000);
-// A message that didn't go: its words, its reply and its files go back to the composer. A cancelled upload just says so.
-function unsent(ck, err, typed, ta, reply, files) {
-  if (!ta.value) ta.value = typed;
+// A message that didn't go: its words, its reply and its files go back to its composer. A cancelled upload just says so.
+function unsent(ck, err, typed, reply, files) {
+  if (COMP.key !== ck) COMP.drafts.get(ck) || COMP.drafts.set(ck, typed);
+  else if (!COMP.ta.value) (COMP.ta.value = typed), autosize(COMP.ta);
   if (reply) S.reply[ck] = reply;
   if (files.length) putBack(ck, files);
-  autosize(ta);
   if (err.aborted) toast(L.upload.cancelled, "x");
   else S.sendError = err.message;
   paintChannel();
 }
 
-// A channel mixes two kinds of rows: what agents sent each other (edges: one line, cut at the source, led by who it woke)
-// and the channel's own messages (posts: the owner's, the agents' replies, what was said in the project's channel).
-function renderFeed(list, home, slug) {
+// ---------- a project's chat, and everything the team says (#/team/activity) ----------
+// It mixes what agents sent each other (edges: one line, cut at the source) with the channel's own messages (posts: the
+// owner's, the agents' replies), and, in a project, with their work: a finished run is a line where it ended.
+// The owner's own message keeps one identity from "sending" to "sent", so it animates once; a streamed reply keeps its
+// stream's id while it grows.
+const sendsTo = (e) => (Array.isArray(e.to) ? e.to : e.to ? [e.to] : []);
+const feedId = (e) => ((e.kind === "post" || e.pending) && isOwner(e.from) ? `own|${e.text}|${e.files?.length ?? 0}` : (e.id ?? `${e.at}|${e.from}|${sendsTo(e).join(",")}|${String(e.text ?? "").slice(0, 48)}`));
+function renderFeed(list, slug) {
   const out = [];
   let prev = null;
   let day = null;
   let marked = false;
-  for (const e of list) {
+  let folded = null; // the round being skipped
+  const mark = (yes) => yes && !marked && (out.push(newLine()), (marked = true), (prev = null));
+  const dated = (at) => {
+    const [row, k] = dayRow(at, day);
+    day = k;
+    if (row) out.push(row), (prev = null);
+  };
+  for (const it of slug ? withRuns(list, slug) : list) {
+    const run = it.run;
+    const e = run ? { at: it.at, from: run.agent } : it;
+    const id = run ? null : feedId(e);
+    const fold = !S.q && S.folds.find((f) => (run ? startOf(run) : Date.parse(e.at)) > f.from && (run ? startOf(run) : Date.parse(e.at)) <= f.to && id !== f.keep);
+    if (fold) {
+      if (id) arrived(id);
+      if (folded?.fold !== fold) {
+        dated(e.at);
+        out.push((folded = { fold, items: [], open: S.open.has(foldKey(fold)) }));
+      }
+      folded.items.push(it);
+      if (!folded.open) continue;
+    }
+    if (run) {
+      if (S.q) continue;
+      dated(e.at);
+      out.push({ line: run });
+      prev = null;
+      continue;
+    }
     const post = e.kind === "post" || e.pending;
     const own = post && isOwner(e.from);
-    const to = Array.isArray(e.to) ? e.to : e.to ? [e.to] : [];
-    // The owner's own message keeps one identity from "sending" to "sent", so it animates once. A streamed reply
-    // keeps its stream's id while it grows.
-    const id = own ? `own|${e.text}|${e.files?.length ?? 0}` : (e.id ?? `${e.at}|${e.from}|${to.join(",")}|${String(e.text ?? "").slice(0, 48)}`);
+    const to = sendsTo(e);
     if (!matches(e.text, member(e.from).name, ...to.map((k) => member(k).name), e.project, ...(e.files ?? []).map((f) => f.name))) {
       arrived(id);
       continue;
     }
-    const [dv, nd] = dayRow(e.at, day);
-    day = nd;
-    if (dv) out.push(dv), (prev = null);
+    dated(e.at);
     if (e.kind === "system") {
-      out.push(sysRow("message", "grey", e.at, e.text));
+      out.push(sysRow(e.text));
       prev = null;
       continue;
     }
-    if (!marked && isNew(e) && !own) out.push(newLine()), (marked = true), (prev = null);
+    mark(isNew(e) && !own);
     const t = new Date(e.at).getTime();
-    const head = !(prev && prev.from === e.from && (!home || prev.project === e.project) && t - prev.t < GROUP_MS);
     // The owner's reply quotes what it answers on its first line ("> @key: …"); that line becomes the reference above it.
     const rq = own ? parseReply(String(e.text ?? "")) : null;
     const raw = rq ? rq.body : String(e.text ?? "");
+    // Who it is for, unless the text says so itself, it answers them, or it goes where an order goes anyway.
+    const aim = post ? to.filter((k) => !new RegExp(`@${k}\\b`).test(raw) && k !== rq?.key && !(own && k === S.st.lead)) : to;
+    const head = !(prev && prev.from === e.from && (slug || prev.project === e.project) && t - prev.t < GROUP_MS);
     const fresh = arrived(id);
     const agent = !isOwner(e.from) && e.from !== "system";
-    // Who a message went to leads it, unless the text already @mentions them or it replies to them.
-    const lead = (post ? to.filter((k) => !new RegExp(`@${k}\\b`).test(raw) && k !== rq?.key) : to).map((k) => [mention(k, e.kind === "wake"), " "]);
-    // An agent's channel reply streams only while the agent is writing it live; a reply that arrives whole just appears.
-    const typed = post && agent && !lead.length && raw && (e.live || revealing(id));
+    const aimed = head || prev.aim !== aim.join() ? sentTo(aim, e.kind === "wake") : null;
+    const where = !slug && e.project && head ? el("a", { class: "where", href: project(e.project) ? href(e.project, "chat") : href("hq", "activity") }, projectName(e.project)) : null;
+    // An agent's reply streams only while the agent is writing it live; a reply that arrives whole just appears.
+    const typed = post && agent && raw && (e.live || revealing(id));
     const text = post ? raw : stripSelf(e.from, raw);
     out.push(
       msgRow({
@@ -1574,28 +1326,32 @@ function renderFeed(list, home, slug) {
         at: e.at,
         head,
         fresh,
+        to: aimed || (own && where) ? [aimed, where] : null,
         ref: rq ? replyRef(rq) : null,
         cls: `${e.pending ? "partial" : ""} ${fresh && S.thinking.has(e.from) ? "calm" : ""}`,
-        extra: home && e.project ? el("span", { class: "where" }, el("a", { href: project(e.project) ? href(e.project, "chat") : "#/home" }, `#${e.project}`)) : null,
+        extra: aimed || own ? null : where,
         body: [
-          typed
-            ? streamed(id, raw, { live: !!e.live, fresh })
-            : raw
-              ? el("div", { class: "txt" }, lead, el("span", { html: md(text) }), !post && raw.length >= CLIP ? el("span", { class: "clip", "data-tip": L.clipped }, "…") : null)
-              : null,
+          typed ? streamed(id, raw, { live: !!e.live, fresh }) : raw ? el("div", { class: "txt" }, el("span", { html: md(text) }), !post && raw.length >= CLIP ? el("span", { class: "clip", "data-tip": L.clipped }, "…") : null) : null,
           attachedOf(e, { key: e.from, at: e.at }),
         ],
-        data: e.pending
-          ? null
-          : { text, canReply: agent && !!member(e.from).agent, sid: sidOf(`p|${e.id ?? `${e.at}|${e.from}|${to.join(",")}`}`), conv: slug ? feedKey(slug) : feedKey(project(e.project) ? e.project : null) },
+        data: e.pending ? null : { text, canReply: agent && !!member(e.from).agent, sid: feedSid(e), conv: slug ? feedKey(slug) : feedKey(project(e.project) ? e.project : null) },
       }),
     );
-    prev = { ...e, t };
+    prev = { from: e.from, aim: aim.join(), project: e.project, t };
   }
-  return out;
+  // Now that a round's length is known, its line can say it; what is new inside it is marked above.
+  return joinLines(
+    out.flatMap((x) => {
+      if (!x.fold) return [x];
+      const news = !x.open && !marked && x.items.some((it) => !it.run && isNew(it) && !isOwner(it.from));
+      if (news) marked = true;
+      return [news ? newLine() : null, foldRow(x.fold, x.items, x.open)];
+    }),
+  );
 }
+const feedSid = (e) => sidOf(`p|${e.id ?? `${e.at}|${e.from}|${sendsTo(e).join(",")}`}`);
 // Who still owes the owner an answer: everyone the owner's latest message went to, until a word from them arrives.
-// Not while they are running (the live line shows their work then), and not after THINK_MS.
+// Not while they are running (their line shows their work then), and not after THINK_MS.
 const THINK_MS = 90_000;
 function awaiting(list, to, isRunning) {
   const mine = [...list].reverse().find((x) => isOwner(x.from) && !x.pending && (x.kind === "post" || x.kind == null));
@@ -1613,11 +1369,11 @@ function awaiting(list, to, isRunning) {
 }
 function thinkingRows(keys) {
   S.thinking = new Set(keys);
-  // A thinking row fades in once, when it first appears; repaints while it waits leave it still.
-  return keys.map((k) => msgRow({ key: k, head: true, cls: `thinking ${arrived(`think|${k}|${S.thinkFor}`) ? "enter" : ""}`, body: el("div", { class: "txt" }, shimmer(L.live.thinking)) }));
+  const alone = S.route.view !== "chat" && S.route.view !== "activity";
+  return keys.map((k) => busyRow(k, L.live.thinking, null, alone));
 }
 const chanKey = (slug) => `#${slug ?? "team"}`;
-const chanName = (slug) => slug ?? L.ch.activity;
+const chanName = (slug) => (slug ? projectName(slug) : L.ch.activity);
 // The agents a message @mentions, in the order written.
 const mentionsIn = (text) =>
   [...new Set([...text.matchAll(/(?:^|[^\w/])@([a-z][a-z0-9-]{0,40})\b/g)].map((m) => m[1]))].filter((k) => dmMembers().some((x) => x.key === k)).slice(0, 5);
@@ -1631,17 +1387,22 @@ function sendError() {
   S.sendError = null;
   return err;
 }
-async function sendToChannel(slug, typed, ta, reply, files = []) {
+// One thing that stops the team from working, and the one button that fixes it.
+function needNote(quiet) {
+  const a = S.st?.agent;
+  if (!a) return null;
+  const N = L.need;
+  const note = (text, label, run) => el("div", { class: "note act" }, el("span", {}, text), el("button", { class: "set-btn grey", type: "button", onclick: run }, label));
+  if (a.down) return note(a.known ? N.stopped : N.notRunning, N.start, () => openCommand({ title: N.startTitle, command: a.start, done: () => S.st?.agent?.down === false }));
+  if (!connected() && !quiet) return note(N.noProvider, L.home.addProvider, addProvider);
+  return null;
+}
+// `ask` are the agents picked on the composer; a reply goes to whoever wrote what it answers, and @mentions add to both.
+// Nobody at all means the lead.
+async function sendToChannel(slug, typed, reply, files = [], ask = []) {
   const ck = chanKey(slug);
-  // A reply goes to whoever wrote the message it answers, as well as anyone @mentioned.
-  const to = [...new Set([...(reply ? [reply.key] : []), ...mentionsIn(typed)])].slice(0, 5);
-  if (!to.length && !S.st?.lead) {
-    ta.value = typed;
-    if (files.length) putBack(ck, files);
-    autosize(ta);
-    S.sendError = L.needMention;
-    return paintChannel();
-  }
+  const to = [...new Set([...(reply ? [reply.key] : []), ...ask, ...mentionsIn(typed)])].slice(0, 5);
+  if (!to.length && !S.st?.lead) return unsent(ck, new Error(L.needMention), typed, reply, files);
   const text = reply ? `${quoteOf(reply)}\n${typed}` : typed;
   S.newSince = null;
   const p = outgoing({ from: "owner", kind: "post", text, to: to.length ? to : [S.st.lead], project: slug, at: new Date().toISOString() }, files);
@@ -1652,88 +1413,82 @@ async function sendToChannel(slug, typed, ta, reply, files = []) {
     released(files);
   } catch (err) {
     S.pending[ck] = (S.pending[ck] || []).filter((x) => x !== p);
-    unsent(ck, err, typed, ta, reply, files);
+    unsent(ck, err, typed, reply, files);
   }
   S.chV = null;
   loadChannel();
 }
+const sameFiles = (a, b) => (a.files?.length ?? 0) === (b.files?.length ?? 0);
+// A message just sent shows at once, dimmed, until the bridge has recorded it.
+function stillPending(ck, landed) {
+  return (S.pending[ck] = (S.pending[ck] || []).filter((p) => !landed.some((x) => isOwner(x.from) && x.text === p.text && sameFiles(x, p) && new Date(x.at) >= new Date(p.at) - 5000)));
+}
+// What the owner sees counts as read, unless they marked it unread themselves.
+function seen(k, list) {
+  const last = [...list].reverse().find((x) => !isOwner(x.from))?.at;
+  if (!document.hidden && S.holdUnread !== S.chKey && markSeen(k, last)) renderSidebar();
+}
+const foot = (...kids) => part("foot", END.node, kids);
+const scroller = (...kids) => part("scroller", el("div", { class: "air" }), kids);
 function viewFeed(data, slug) {
   freezeNew(data);
   const ck = chanKey(slug);
-  // A message just sent shows at once, dimmed, until the bridge has recorded it.
-  const pend = (S.pending[ck] || []).filter(
-    (p) => !data.some((x) => x.kind === "post" && isOwner(x.from) && x.text === p.text && (x.files?.length ?? 0) === (p.files?.length ?? 0) && new Date(x.at) >= new Date(p.at) - 5000),
-  );
-  S.pending[ck] = pend;
+  const pend = stillPending(ck, data.filter((x) => x.kind === "post"));
   const all = [...data, ...pend.map((p) => ({ ...p, pending: true }))];
-  const rows = renderFeed(all, !slug, slug);
-  // Thinking rows follow the owner's latest message; a reply that lands in their place doesn't slide in again.
-  const think = S.q ? [] : awaiting(all, (x) => (Array.isArray(x.to) ? x.to : x.to ? [x.to] : []), (k) => runningOf(k).some((r) => (slug ? r.project === slug : true)));
-  rows.push(...thinkingRows(think));
-  S.hot = think.length > 0 || data.some((x) => x.live) || (slug ? liveIn(slug) : S.st?.running || []).length > 0;
-  // The top of a channel names what it covers in full: the project's own name, or the company.
-  const intro = welcome(el("span", { class: "welcome-ico" }, icon("hash")), slug ? (project(slug)?.name ?? slug) : META.company);
+  const live = slug ? liveIn(slug) : S.st.running || [];
+  // Rounds that are over fold when the chat is opened, never while it is being read.
+  if (S.foldFor !== S.chKey) (S.foldFor = S.chKey), (S.folds = slug && !S.jumpTo ? roundsOf(data.map((e) => ({ at: Date.parse(e.at), from: e.from, id: feedId(e) })), runsOf(slug).map(startOf), live.length > 0) : []);
+  const rows = renderFeed(all, slug);
+  const think = S.q ? [] : awaiting(all, sendsTo, (k) => runningOf(k).some((r) => !slug || r.project === slug));
+  if (!S.q) rows.push(liveBlock(live), thinkingRows(think));
+  S.hot = think.length > 0 || data.some((x) => x.live) || live.length > 0;
+  const p = project(slug);
+  const closed = p && p.status !== "active";
+  const name = chanName(slug);
+  const to = asked(ck);
   keepScroll(() =>
     patchView(
-      el(
-        "div",
-        { class: "scroller" },
-        S.q ? null : intro,
-        rows.length ? rows : S.q ? noResults() : slug ? emptyState(L.noMessages) : emptyState(L.noActivity, S.st?.agent?.down ? null : [L.giveOrder, orderHref()]),
-      ),
-      el(
-        "div",
-        { class: "foot" },
+      scroller(rows.flat(Infinity).some(Boolean) ? rows : S.q ? noResults() : nothing(L.noMessages)),
+      foot(
         needNote() ?? (pend.length ? bridgeNote(S.st?.bridge) : null),
         sendError(),
         composer({
           key: ck,
           mentions: true,
-          where: `#${chanName(slug)}`,
-          placeholder: tr(L.messageChannel, { name: chanName(slug) }),
-          label: tr(L.messageChannel, { name: chanName(slug) }),
-          onSend: (text, ta, reply, files) => sendToChannel(slug, text, ta, reply, files),
+          disabled: closed,
+          where: name,
+          placeholder: closed ? L.projectClosed : slug ? tr(L.messageTo, { name }) : L.messageTeam,
+          label: slug ? tr(L.messageTo, { name }) : L.messageTeam,
+          left: closed ? null : whoControl(to ?? S.st.lead, (k) => ask(ck, k)),
+          onSend: (text, reply, files) => sendToChannel(slug, text, reply, files, to && !reply ? [to] : []),
         }),
-        liveBox(`feed:${slug ?? ""}`),
       ),
     ),
   );
-  const last = [...data].reverse().find((x) => !isOwner(x.from))?.at;
-  if (!document.hidden && S.holdUnread !== S.chKey && markSeen(feedKey(slug), last)) renderSidebar();
+  seen(feedKey(slug), data);
+}
+// Who the composer of a channel writes to: the lead, or whoever was picked on it.
+const ASK = new Map();
+const asked = (ck) => (ASK.has(ck) && dmMembers().some((m) => m.key === ASK.get(ck)) ? ASK.get(ck) : null);
+function ask(ck, key) {
+  ASK.set(ck, key);
+  paintChannel();
+  COMP.ta?.focus();
 }
 
-// ---------- #commands: the Manager's channel ----------
+// ---------- the Manager ----------
 // The same conversation as the Manager's channel on Discord, mirrored both ways by the bridge: what the owner writes
 // there, on WhatsApp or here, the Manager's answers, and what the team posts there. Everything written here goes to
 // the Manager, so there is no @mention list; a reply quotes the message it answers on Discord too.
 const VIA = { discord: "Discord", wa: "WhatsApp" };
 function jumpToCid(id) {
   const hit = chEl().querySelector(`.msg[data-cid="${CSS.escape(String(id))}"]`);
-  if (!hit) return toast(L.commands.tooOld, "x");
-  hit.scrollIntoView({ block: "center", behavior: RM.matches ? "auto" : "smooth" });
-  hit.classList.remove("flash");
-  void hit.offsetWidth;
-  hit.classList.add("flash");
+  hit ? showRow(hit) : toast(L.act.notFound, "x");
 }
 function cmdRef(r) {
   const name = r.from ? member(r.from).name : (r.name ?? null);
   const text = r.text || (r.att ? L.commands.kind[r.att] : name ? "" : L.commands.deleted);
-  const go = () => r.id && jumpToCid(r.id);
-  return el(
-    "div",
-    {
-      class: `reply-ref ${r.text ? "" : "quiet"}`,
-      role: "button",
-      tabindex: "0",
-      "data-tip": L.jumpToReply,
-      onclick: (e) => !e.target.closest(".av") && go(),
-      onkeydown: (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), go()),
-    },
-    name ? avatar(r.from ?? "system", 16) : null,
-    name ? el("span", { class: "rr-name" }, `@${name}`) : null,
-    el("span", { class: "rr-text" }, text),
-    !r.text && r.att ? icon(r.att === "audio" ? "mic" : r.att === "image" ? "imagePlus" : "file", "ico-14 rr-ico") : null,
-  );
+  return refRow(name, text, () => r.id && jumpToCid(r.id));
 }
 function renderCommands(list) {
   const out = [];
@@ -1757,7 +1512,6 @@ function renderCommands(list) {
     const t = new Date(e.at).getTime();
     const head = !!e.reply || !(prev && prev.from === e.from && prev.name === name && prev.via === e.via && t - prev.t < GROUP_MS);
     const fresh = arrived(id);
-    const via = own && VIA[e.via] ? el("span", { class: "via", "data-tip": tr(L.commands.viaTip, { where: VIA[e.via] }) }, logo(e.via === "wa" ? "whatsapp" : e.via, "ico-12"), VIA[e.via]) : null;
     const row = msgRow({
       key: sys ? "system" : e.from,
       name,
@@ -1766,7 +1520,7 @@ function renderCommands(list) {
       fresh,
       ref: e.reply ? cmdRef(e.reply) : null,
       cls: `${e.pending ? "partial" : ""} ${fresh && S.thinking.has(e.from) ? "calm" : ""}`,
-      extra: via,
+      extra: own && VIA[e.via] ? el("span", { class: "via", role: "img", "aria-label": tr(L.commands.viaTip, { where: VIA[e.via] }), "data-tip": tr(L.commands.viaTip, { where: VIA[e.via] }) }, logo(e.via === "wa" ? "whatsapp" : e.via, "ico-14")) : null,
       body: [
         // Answers here come whole from Discord, so they just appear: text streams only while an agent writes live.
         e.text ? el("div", { class: "txt" }, el("span", { html: md(e.text) }), e.edited ? el("span", { class: "edited" }, ` ${L.commands.edited}`) : null) : null,
@@ -1782,8 +1536,7 @@ function renderCommands(list) {
   }
   return out;
 }
-// The Manager "thinks" after the owner's latest message until an answer comes, while its session sits idle. Once it
-// starts working, the line under the composer says so instead.
+// The Manager "thinks" after the owner's latest message until an answer comes, while its session sits idle.
 function managerAwaited(all) {
   const mine = [...all].reverse().find((x) => isOwner(x.from) && !x.pending);
   if (!mine || managerNow()?.state !== "idle") return [];
@@ -1794,7 +1547,7 @@ function managerAwaited(all) {
   S.thinkTimer = setTimeout(() => paintChannel(), left + 50);
   return ["manager"];
 }
-async function sendCommands(typed, ta, reply, files = []) {
+async function sendCommands(typed, reply, files = []) {
   S.newSince = null;
   const quoted = reply ? { id: reply.cid ?? "", from: isOwner(reply.key) ? "owner" : reply.key === "system" ? null : reply.key, ...(reply.name ? { name: reply.name } : {}), text: snippet(reply.text) } : null;
   const p = outgoing({ from: "owner", via: "hq", text: typed, at: new Date().toISOString(), pending: true, ...(quoted ? { reply: quoted } : {}) }, files);
@@ -1805,7 +1558,7 @@ async function sendCommands(typed, ta, reply, files = []) {
     released(files);
   } catch (err) {
     S.pending[CMD] = (S.pending[CMD] || []).filter((x) => x !== p);
-    unsent(CMD, err, typed, ta, reply, files);
+    unsent(CMD, err, typed, reply, files);
   }
   S.chV = null;
   loadChannel();
@@ -1813,250 +1566,49 @@ async function sendCommands(typed, ta, reply, files = []) {
 function viewCommands(d) {
   const list = d.messages ?? [];
   freezeNew(list);
-  // A message just sent shows at once, dimmed, until the bridge has it on Discord.
-  const pend = (S.pending[CMD] || []).filter(
-    (p) => !list.some((x) => isOwner(x.from) && x.via === "hq" && x.text === p.text && (x.files?.length ?? 0) === (p.files?.length ?? 0) && new Date(x.at) >= new Date(p.at) - 5000),
-  );
-  S.pending[CMD] = pend;
+  const pend = stillPending(CMD, list.filter((x) => x.via === "hq"));
   const all = [...list, ...pend];
   const rows = renderCommands(all);
+  const mg = managerNow();
   const think = S.q ? [] : managerAwaited(all);
   rows.push(...thinkingRows(think));
-  const mg = managerNow();
+  if (mg?.state === "busy" && !S.q) rows.push(busyRow("manager", L.live.working, mg.since, true));
   S.hot = think.length > 0 || mg?.state === "busy";
-  const intro = el("div", { class: "welcome" }, el("span", { class: "welcome-ico" }, icon("hash")), el("h2", {}, L.commands.welcome));
+  const name = member("manager").name;
   keepScroll(() =>
     patchView(
-      el("div", { class: "scroller" }, S.q ? null : intro, rows.length ? rows : S.q ? noResults() : emptyState(L.noMessages)),
-      el(
-        "div",
-        { class: "foot" },
+      scroller(rows.length ? rows : S.q ? noResults() : nothing(L.noMessages)),
+      foot(
         d.sync && !d.sync.ok && !S.st?.agent?.down ? el("p", { class: "note err" }, d.sync.stale ? L.commands.syncStale : tr(L.commands.syncError, { msg: d.sync.error ?? "" })) : null,
         needNote() ?? [mg?.state === "down" ? el("p", { class: "note" }, L.commands.managerDown) : null, pend.length ? bridgeNote(d.bridge) : null],
         sendError(),
-        composer({
-          key: CMD,
-          where: `#${L.ch.commands}`,
-          placeholder: tr(L.messageChannel, { name: L.ch.commands }),
-          label: tr(L.messageChannel, { name: L.ch.commands }),
-          onSend: (text, ta, reply, files) => sendCommands(text, ta, reply, files),
-        }),
-        liveBox("mgr:"),
+        composer({ key: CMD, where: name, placeholder: tr(L.messageTo, { name }), label: tr(L.messageTo, { name }), right: modelControl("manager"), onSend: sendCommands }),
       ),
     ),
   );
-  const last = [...list].reverse().find((x) => !isOwner(x.from))?.at;
-  if (!document.hidden && S.holdUnread !== S.chKey && markSeen(CMD, last)) renderSidebar();
+  seen(CMD, list);
 }
 
-// ---------- the task board, as a forum channel ----------
-const TAGS = [
-  ["blocked", "var(--red)"],
-  ["doing", "var(--blue)"],
-  ["todo", "var(--muted)"],
-  ["done", "var(--green)"],
-];
-const tagColor = (k) => TAGS.find((t) => t[0] === k)?.[1] ?? "var(--accent)";
-function post(t, slug) {
-  const done = t.status === "done";
-  // Only a task in progress can be the one its owner is working on right now.
-  const working = t.status === "doing" && runningOf(t.owner).some((x) => x.project === slug);
-  const card = el(
-    "article",
-    { class: "post" },
-    el("h3", { class: "post-title" }, el("span", { class: "post-id" }, `#${t.id}`), t.title),
-    t.note && !done ? el("p", { class: "post-note", "data-tip": t.note }, t.note) : null,
-    el(
-      "div",
-      { class: "post-foot" },
-      el("span", { class: "owner-link", "data-key": t.owner, role: "button", tabindex: "0" }, avatar(t.owner, 16), member(t.owner).name),
-      t.deps.length && !done ? [el("span", { class: "sep" }, "•"), el("span", {}, tr(L.waitingFor, { list: t.deps.map((x) => `#${x}`).join(", ") }))] : null,
-      working ? [el("span", { class: "sep" }, "•"), el("span", { class: "live-now" }, icon("terminal", "ico-12"), L.workingOnIt)] : null,
-      t.updated ? [el("span", { class: "sep" }, "•"), el("span", { "data-tip": fullDate(t.updated) }, ago(t.updated))] : null,
-    ),
-  );
-  POSTDATA.set(card, { t, slug });
-  return card;
-}
-function viewBoard(d) {
-  const by = {};
-  for (const t of d.tasks) (by[t.status] ||= []).push(t);
-  const known = new Set(TAGS.map((g) => g[0]));
-  const order = [...TAGS.map((t) => t[0]), ...Object.keys(by).filter((s) => !known.has(s))].filter((k) => by[k]?.length);
-  const chip = (k, text) =>
-    el(
-      "button",
-      {
-        class: "chip",
-        type: "button",
-        "aria-pressed": S.tag === k ? "true" : "false",
-        onclick: () => {
-          S.tag = S.tag === k ? null : k;
-          paintChannel();
-        },
-      },
-      k ? el("span", { class: "sq", style: `--c:${tagColor(k)}` }) : null,
-      text,
-    );
-  const groups = order
-    .filter((k) => !S.tag || S.tag === k)
-    .map((k) => {
-      let ts = by[k].filter((t) => matches(t.title, t.note, `#${t.id}`, member(t.owner).name)).sort((a, b) => b.id - a.id);
-      const hidden = k === "done" && !S.showAllDone && !S.q ? Math.max(0, ts.length - 12) : 0;
-      if (hidden) ts = ts.slice(0, 12);
-      return ts.length
-        ? [
-            el("h2", { class: "forum-group" }, el("span", { class: "sq", style: `--c:${tagColor(k)}` }), `${L.groups[k] ?? k} — ${by[k].length}`),
-            ts.map((t) => post(t, d.slug)),
-            hidden ? el("button", { class: "more-btn", type: "button", onclick: () => ((S.showAllDone = true), paintChannel()) }, tr(L.showMoreDone, { n: hidden })) : null,
-          ]
-        : null;
-    })
-    .filter(Boolean);
-  keepScroll(() =>
-    patchView(
-      el(
-        "div",
-        { class: "forum" },
-        d.tasks.length ? el("div", { class: "forum-tags", role: "group", "aria-label": L.filterTasks }, order.map((k) => chip(k, L.groups[k] ?? k))) : null,
-        groups.length ? groups : d.tasks.length ? (S.q ? noResults() : emptyState(L.noMatch)) : emptyState(L.emptyBoard),
-      ),
-    ),
-  );
-}
-
-// ---------- what a new install still needs ----------
-// Where a new order goes: #commands, or the lead when this server has no such channel.
-const orderHref = () => (S.st.commands ? CMD_HREF : S.st.lead ? href("dm", "dm", S.st.lead) : "#/team");
-// One thing that stops the team from working, and the one button that fixes it.
-function needNote(quiet) {
-  const a = S.st?.agent;
-  if (!a) return null;
-  const N = L.need;
-  const note = (text, label, run) => el("div", { class: "note act" }, el("span", {}, text), el("button", { class: "set-btn grey", type: "button", onclick: run }, label));
-  if (a.down) return note(a.known ? N.stopped : N.notRunning, N.start, () => openCommand({ title: N.startTitle, command: a.start, done: () => S.st?.agent?.down === false }));
-  if (a.provider === false && !quiet) return note(N.noProvider, N.addProvider, () => (location.hash = "#/settings/providers"));
-  return null;
-}
-function startCard() {
-  const s = S.st.setup;
-  if (!s || S.q) return null;
-  const T = L.start;
-  const to = (x) => (x.to === "commands" ? orderHref() : x.to === "team" ? "#/team" : `#/settings/${x.to}`);
-  const hide = async () => {
-    S.st.setup = null;
-    paintChannel();
-    await api("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: "hq.setup.dismiss", args: {} }) }).catch(() => {});
-  };
-  return el(
-    "section",
-    { class: "start", "aria-label": T.title },
-    el("header", { class: "start-head" }, el("h2", {}, T.title), el("span", { class: "start-n num" }, tr(T.count, { n: s.items.filter((x) => x.done).length, all: s.items.length })), el("button", { class: "icon-btn", type: "button", "aria-label": T.hide, "data-tip": T.hide, onclick: hide }, icon("x", "ico-16"))),
-    el(
-      "ol",
-      {},
-      s.items.map((x) => el("li", {}, el("a", { class: `start-row ${x.done ? "done" : ""}`, href: to(x) }, el("span", { class: "start-box", role: "img", "aria-label": x.done ? T.done : T.open }, x.done ? icon("check", "ico-14") : null), el("span", { class: "start-l" }, x.label), x.optional && !x.done ? el("span", { class: "start-opt" }, T.optional) : null, icon("chevR", "ico-16")))),
-    ),
-  );
-}
-// Opening the Team page (or its settings) is all "Meet your team" asks for.
-function teamSeen() {
-  const it = S.st?.setup?.items.find((x) => x.id === "team");
-  if (!it || it.done || !/^#\/(team|settings\/team)/.test(location.hash)) return;
-  it.done = true;
-  api("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: "hq.setup.seen", args: { id: "team" } }) }).catch(() => {});
-}
-
-// ---------- overview ----------
-function viewOverview() {
-  const ps = activeProjects().filter((p) => matches(p.name, p.slug));
-  const T = L.table;
-  const down = S.st.agent?.down;
-  keepScroll(() =>
-    patchView(
-      el(
-        "div",
-        { class: "page" },
-        needNote(!!S.st.setup),
-        startCard(),
-        ps.length
-          ? el(
-              "table",
-              { class: "table" },
-              el("thead", {}, el("tr", {}, el("th", {}, `${L.activeProjects} — ${ps.length}`), el("th", { class: "r" }, T.done), el("th", { class: "r" }, T.blocked), el("th", { class: "r hide-sm" }, T.queued), el("th", {}, T.working), el("th", { class: "hide-sm" }, T.created))),
-              el(
-                "tbody",
-                {},
-                ps.map((p) => {
-                  const c = p.counts;
-                  const total = Object.values(c).reduce((a, b) => a + b, 0);
-                  const workers = liveIn(p.slug);
-                  return el(
-                    "tr",
-                    { onclick: (e) => !e.target.closest("[data-key], a") && (location.hash = href(p.slug, "chat")) },
-                    el("td", {}, el("a", { class: "pname", href: href(p.slug, "chat") }, p.name), el("span", { class: "slug" }, `#${p.slug}`)),
-                    el("td", { class: "r num" }, `${c.done || 0}/${total}`),
-                    el("td", { class: `r num ${c.blocked ? "bad" : "zero"}` }, c.blocked || 0),
-                    el("td", { class: `r hide-sm num ${c.todo ? "" : "zero"}` }, c.todo || 0),
-                    el("td", {}, workers.length ? el("span", { class: "stack" }, workers.map((w) => el("span", { "data-key": w.agent, "data-tip": member(w.agent).name, "aria-label": member(w.agent).name }, avatar(w.agent, 24)))) : el("span", { class: "zero", "aria-label": L.nobody }, "—")),
-                    el("td", { class: "hide-sm when num" }, p.created ? fmtDate(p.created) : ""),
-                  );
-                }),
-              ),
-            )
-          : S.q
-            ? noResults()
-            : S.st.setup // the steps above already say what comes next
-              ? null
-              : emptyState(L.noProjects, down ? null : [L.giveOrder, orderHref()]),
-      ),
-    ),
-  );
-}
-
-// ---------- team: everyone, grouped like the member list ----------
+// ---------- team: everyone, as a list or as a graph ----------
 function teamRow(m) {
   const run = runningOf(m.key)[0];
-  const go = m.agent ? href("dm", "dm", m.key) : null;
-  return el(
-    "div",
-    {
-      class: "frow",
-      "data-key": m.key,
-      role: go ? "link" : "button",
-      tabindex: "0",
-      onclick: (e) => {
-        if (e.target.closest("a")) return;
-        if (go) location.hash = go;
-        else openPop(m.key, e.currentTarget.querySelector(".av"));
-      },
-    },
-    avatar(m.key, 32, true),
-    el("span", { class: "frow-text" }, el("span", { class: "frow-name" }, m.name), run ? el("span", { class: "frow-sub" }, shimmer(stepPhrase(run.step)), ` · #${run.project}`) : null),
-    el(
-      "span",
-      { class: "frow-actions" },
-      m.agent ? el("a", { class: "round", href: go, "data-tip": L.sendMessage, "aria-label": `${L.sendMessage}: ${m.name}` }, icon("message", "ico-18")) : null,
-      run ? el("a", { class: "round", href: runHref("hq", run), "data-tip": L.viewWorkLog, "aria-label": `${L.viewWorkLog}: ${m.name}` }, icon("watch", "ico-18")) : null,
-    ),
-  );
+  const kids = [avatar(m.key, 24), el("span", { class: "lrow-name" }, m.name), run ? shimmer(stepPhrase(run.step), "lrow-what") : null, run && run.project !== "general" ? el("span", { class: "lrow-in" }, projectName(run.project)) : null];
+  return m.agent ? el("a", { class: "lrow", href: href("dm", "dm", m.key), "data-key": m.key }, kids) : el("button", { type: "button", class: "lrow", "data-key": m.key, onclick: (e) => (e.stopPropagation(), openPop(m.key, e.currentTarget.querySelector(".av"))) }, kids);
 }
 function viewTeam() {
   if (S.route.mode !== "list") return viewGraph();
   const everyone = S.st.members.filter((m) => !m.gone && matches(m.name, m.key, m.role));
-  const by = (st) => everyone.filter((m) => statusOf(m) === st);
   const groups = [
-    [L.mg.working, by("working")],
-    [L.mg.online, by("online")],
-    [L.mg.standby, by("idle")],
+    [L.status.working, everyone.filter((m) => statusOf(m) === "working")],
+    [L.status.idle, everyone.filter((m) => statusOf(m) !== "working")],
   ].filter(([, list]) => list.length);
-  keepScroll(() => patchView(el("div", { class: "team" }, groups.length ? groups.map(([name, list]) => [el("h2", { class: "sec-label" }, `${name} — ${list.length}`), list.map(teamRow)]) : noResults())));
+  keepScroll(() => patchView(part("page list", groups.length ? groups.map(([name, list]) => [el("h2", { class: "group" }, name, el("span", { class: "num" }, list.length)), list.map(teamRow)]) : noResults())));
 }
 
 // ---------- team graph: who leads whom, who is at work, who works with whom ----------
 // The Team page's default view. The team is a tree read left to right: the owner, the Manager who passes the owner's
 // orders on, the lead and any workspace leads, then the people they lead. A working agent's line back to the owner
-// turns green and flows; a wake or message that lands while the graph is open travels between the two as an orange
+// lights up and flows; a wake or message that lands while the graph is open travels between the two as an orange
 // pulse. Selecting someone shows who they work with (agents/_edges.jsonl) and what they do. Narrow screens get the
 // same tree as an indented outline. Calm when the team is idle: grey lines, quiet cards.
 const GN = { w: 212, h: 42, gx: 56, gy: 8, gap: 14, ind: 22 };
@@ -2357,14 +1909,13 @@ function fitGraph(glide = false) {
 function nodeKids(m, st, run) {
   const busy = st === "working";
   const sub = run ? shimmer(stepPhrase(run.step)) : busy ? shimmer(L.live.working) : shortRole(isOwner(m.key) ? L.ownerRole : m.role);
-  // The speaking ring around someone at work keeps the page clock, so a rebuilt card doesn't restart it.
   return [
-    inStep(avatar(m.key, 28, true), 2400),
+    avatar(m.key, 28),
     el(
       "span",
       { class: "gn-text" },
-      el("span", { class: "gn-name" }, el("span", {}, m.name), isOwner(m.key) ? icon("crown", "ico-12 crown") : null),
-      el("span", { class: `gn-sub ${busy ? "act" : ""}` }, busy ? icon("terminal", "ico-12") : null, sub),
+      el("span", { class: "gn-name" }, m.name),
+      el("span", { class: "gn-sub" }, sub),
     ),
   ];
 }
@@ -2406,7 +1957,7 @@ function drawGraph() {
     if (n.parentNode !== G.box) G.box.append(n);
   }
 
-  // Lines: grey, lit green on the way to someone at work, lighter next to the one selected.
+  // Lines: faint, lit on the way to someone at work, lighter next to the one selected.
   const edges = [];
   const flows = [];
   for (const [c, p] of model.up) {
@@ -2416,7 +1967,7 @@ function drawGraph() {
     edges.push(svgEl("path", { d, class: `ge ${model.live.has(c) ? "live" : ""} ${on ? "on" : ""} ${dim ? "dim" : ""}` }));
     if (model.live.has(c) && !RM.matches) flows.push(inStep(svgEl("path", { d, class: "ge-flow" }), 1200));
   }
-  // Live lines go on top, so a trunk shared with idle siblings shows green.
+  // Live lines go on top, so a trunk shared with idle siblings is lit.
   edges.sort((a, b) => a.classList.contains("live") - b.classList.contains("live"));
   fill(G.edges, edges, flows);
   const arcs = [];
@@ -2485,21 +2036,21 @@ function inspector(key, ws) {
   const st = statusOf(m);
   const run = runningOf(key)[0];
   const go = m.agent ? href("dm", "dm", key) : null;
-  const status = st === "working" ? [icon("terminal", "ico-12"), shimmer(run ? stepPhrase(run.step) : L.live.working)] : tr(L.status[st] ?? st);
-  const facts = [run ? tr(L.live.inProject, { p: run.project, when: fmtSince(run.since) }) : null, m.model ? modelName(m.model) : null].filter(Boolean).join(" · ");
+  const status = st === "working" ? shimmer(run ? stepPhrase(run.step) : L.live.working) : L.status[st];
+  const facts = [run ? projectName(run.project) : null, m.model ? modelName(m.model) : null].filter(Boolean).join(" · ");
   return [
     el(
       "div",
       { class: "gi-head" },
-      avatar(key, 40, true),
-      el("div", { class: "gi-id" }, el("div", { class: "gi-name" }, el("span", {}, m.name), isOwner(key) ? icon("crown", "ico-14 crown") : null), el("div", { class: `gi-status ${st}` }, status)),
+      avatar(key, 40),
+      el("div", { class: "gi-id" }, el("div", { class: "gi-name" }, m.name), el("div", { class: `gi-status ${st}` }, status)),
       el("button", { type: "button", class: "gi-x", "aria-label": L.graph.close, "data-tip": L.graph.close, onclick: () => selectNode(null) }, icon("x", "ico-16")),
     ),
     m.role ? el("p", { class: "gi-role" }, m.role) : null,
     facts ? el("p", { class: "gi-model" }, facts) : null,
     ws.length
       ? [
-          el("h3", { class: "sec-label gi-label" }, L.graph.worksWith),
+          el("h3", { class: "group" }, L.graph.worksWith),
           el(
             "div",
             { class: "gi-links" },
@@ -2515,7 +2066,7 @@ function inspector(key, ws) {
           ),
         ]
       : null,
-    go || run ? el("div", { class: "gi-acts" }, go ? el("a", { class: "btn", href: go }, L.sendMessage) : null, run ? el("a", { class: "btn grey", href: runHref("hq", run) }, L.viewWorkLog) : null) : null,
+    go || run ? el("div", { class: "gi-acts" }, go ? el("a", { class: "btn", href: go }, L.sendMessage) : null, run ? el("a", { class: "btn grey", href: runHref(run) }, L.act.openLog) : null) : null,
   ];
 }
 function selectNode(key) {
@@ -2551,183 +2102,32 @@ function viewGraph() {
   drawGraph();
 }
 
-// ---------- work logs: a channel's runs, newest first, like Discord's thread browser ----------
-function viewLogs(runs, server) {
-  const rows = [];
-  let day = null;
-  for (const x of runs) {
-    if (!matches(member(x.agent).name, x.project)) continue;
-    const at = fileTime(x.file);
-    const [dv, nd] = dayRow(at, day);
-    day = nd;
-    if (dv) rows.push(dv);
-    const row = el(
-        "a",
-        { class: "frow log", href: runHref(server, x) },
-        avatar(x.agent, 32),
-        el(
-          "span",
-          { class: "frow-text" },
-          el("span", { class: "frow-name" }, member(x.agent).name, x.running ? el("span", { class: "live-tag" }, L.liveTag) : null),
-          el("span", { class: "frow-sub" }, [server === "hq" ? `#${x.project}` : null, fmtTime(new Date(at))].filter(Boolean).join(" · ")),
-        ),
-        icon("chevR", "ico-16 frow-go"),
-      );
-    LOGDATA.set(row, { x, server });
-    rows.push(row);
-  }
-  keepScroll(() => patchView(el("div", { class: "team logs" }, rows.length ? rows : S.q ? noResults() : emptyState(L.noLogs))));
-}
-
-// ---------- run log ----------
-function toolRow(item, idx, running, head, agent, opening = false) {
-  const key = `${S.chKey}#${idx}`;
-  const open = S.open.has(key);
-  const pending = running && item.out == null;
-  const state = pending ? inStep(icon("loader", "ico-12 wait"), 1000) : item.err ? icon("x", "ico-12 bad") : item.out != null ? icon("check", "ico-12 ok") : null;
-  const wrap = msgRow({
-    key: agent,
-    head,
-    cls: "tool-row",
-    id: `t${idx}`,
-    body: [
-      el(
-        "button",
-        {
-          class: "tool",
-          type: "button",
-          "aria-expanded": open ? "true" : "false",
-          onclick: () => {
-            const opened = !S.open.has(key);
-            opened ? S.open.add(key) : S.open.delete(key);
-            wrap.replaceWith(toolRow(item, idx, running, head, agent, opened));
-          },
-        },
-        icon("chevR", "ico-12 chev"),
-        el("span", { class: "cmd" }, `/${item.name}`),
-        pending ? shimmer(item.sum, "tool-sum") : el("span", { class: "tool-sum" }, item.sum),
-        state,
-      ),
-      open
-        ? el(
-            "div",
-            { class: `tool-detail ${opening ? "enter" : ""}` },
-            el("h4", {}, L.input),
-            el("pre", {}, item.input),
-            el("h4", {}, item.err ? L.error : L.output),
-            el("pre", { class: item.err ? "err" : "" }, item.out ?? (pending ? L.waitingResult : L.noOutput)),
-          )
-        : null,
-    ],
-  });
-  TOOLDATA.set(wrap.querySelector(".tool"), item);
-  return wrap;
-}
-// What the agent of an open work log is doing this moment, from the log itself (fresher than the team's state).
-function runStep(d) {
-  if (d.partial) return { kind: "write" };
-  for (let i = d.items.length - 1; i >= 0; i--) {
-    const it = d.items[i];
-    if (it.t === "tool") return it.out == null ? { kind: "tool", name: it.name, sum: it.sum, desc: it.desc } : { kind: "think" };
-    if (it.t === "text" || it.t === "start") break;
-  }
-  return { kind: "think" };
-}
-function viewRun(d) {
-  const agent = d.agent;
-  const out = [];
-  // The text being written streams in; when it is done it becomes a message that carries on from what was shown.
-  const pk = `p:${d.file}`;
-  const was = REVEAL.get(pk);
-  if (!d.partial) REVEAL.delete(pk);
-  if (d.trimmed && !S.q) out.push(el("div", { class: "day" }, tr(L.earlierSteps, { n: d.trimmed })));
-  let open = false; // a group head has been shown since the last system row
-  let lastAt = null;
-  d.items.forEach((it, i) => {
-    const idx = d.trimmed + i;
-    if (it.at) lastAt = it.at;
-    if (S.q) {
-      // While searching, only the agent's text and tool calls that match are shown, each with its own head.
-      arrived(`t${idx}`);
-      if (it.t === "text" && matches(it.text)) out.push(msgRow({ key: agent, at: lastAt, head: true, id: `t${idx}`, body: el("div", { class: "txt", html: md(it.text) }), data: { text: it.text } }));
-      else if (it.t === "tool" && matches(it.name, it.sum, it.input, it.out)) out.push(toolRow(it, idx, d.running, true, agent));
-      return;
-    }
-    if (it.t === "start") {
-      const tasks = it.tasks?.length ? it.tasks.map((t) => (typeof t === "object" ? `#${t.id} ${t.title ?? ""}` : `#${t}`)) : [];
-      const proj = d.meta.project;
-      out.push(
-        sysRow(
-          "arrow",
-          "",
-          it.at,
-          who(agent),
-          L.startedWorkIn,
-          el("a", { class: "where-link", href: proj && project(proj) ? href(proj, "chat") : "#/home" }, `#${proj || L.general}`),
-          tasks.length ? el("span", { class: "sys-tasks" }, tasks.join("\n")) : null,
-        ),
-      );
-      open = false;
-    } else if (it.t === "text") {
-      const id = `t${idx}`;
-      const fresh = arrived(id);
-      // Only text that was streaming live carries on streaming; a step that arrives whole just appears.
-      const cont = fresh && !!was && it.text.startsWith(was.text.slice(0, 40));
-      const seed = cont ? was.shown : 0;
-      const typed = cont || revealing(id);
-      out.push(msgRow({ key: agent, at: lastAt, head: !open, fresh: fresh && !seed, body: typed ? streamed(id, it.text, { fresh, seed }) : el("div", { class: "txt", html: md(it.text) }), data: { text: it.text } }));
-      open = true;
-    } else if (it.t === "tool") {
-      out.push(toolRow(it, idx, d.running, !open, agent));
-      open = true;
-    } else if (it.t === "result") {
-      const parts = [it.ms ? tr(L.inDur, { d: dur(it.ms) }) : null, it.turns ? tr(L.steps, { n: it.turns }) : null, it.cost != null ? tr(L.cost, { c: Number(it.cost).toFixed(2) }) : null].filter(Boolean).join(", ");
-      out.push(sysRow(it.ok ? "check" : "x", it.ok ? "" : "red", null, it.ok ? L.finished : L.failed, parts));
-      open = false;
-    } else if (it.t === "end") {
-      out.push(sysRow("stop", "grey", it.at, tr(L.runEnded, { code: it.code })));
-      open = false;
-    }
-  });
-  if (d.partial && !S.q) out.push(msgRow({ key: agent, head: !open, cls: "writing", body: streamed(pk, d.partial, { live: true, fresh: !S.firstPaint && !was }) }));
-  S.hot = !!d.running;
-  const live = (S.st?.running || []).find((x) => x.agent === agent && x.file === d.file);
-  keepScroll(() =>
-    patchView(
-      el("div", { class: "scroller" }, out.length ? out : S.q ? noResults() : emptyState(L.runStarted)),
-      el(
-        "div",
-        { class: "foot" },
-        d.running ? typingBox(`${agent}|${stepPhrase(runStep(d))}`, liveLine([{ agent, since: live?.since ?? Date.parse(d.meta?.at), step: runStep(d) }])) : typingBox("", null),
-      ),
-    ),
-  );
-}
-
 // ---------- composer ----------
 function autosize(ta) {
   ta.style.height = "auto";
   ta.style.height = `${Math.min(ta.scrollHeight, window.innerHeight * 0.4)}px`;
 }
-// One composer per conversation, kept across repaints so the caret and an open @ list survive new messages.
-// A draft stays with its conversation when you switch away and back, as in Discord: its words and its files.
-// Files come from the + button, a paste (a screenshot, a copied file, or text too long for one message) or a drop
-// anywhere on the window; they wait in a tray above the composer.
+// One composer per conversation, kept across repaints so the caret and an open @ list survive new messages. A draft
+// stays with its conversation when you switch away and back: its words and its files. Files come from the + button, a
+// paste (a screenshot, a copied file, or text too long for one message) or a drop anywhere on the window; they wait in
+// a tray on top. `left` and `right` are the controls of the conversation (see home.js), drawn anew with it.
 const TEXT_MAX = 1880;
-const COMP = { key: null, node: null, ta: null, btn: null, plus: null, opts: null, rbar: null, tray: null, files: [], drafts: new Map(), fileDrafts: new Map() };
+const COMP = { key: null, node: null, ta: null, btn: null, plus: null, opts: null, rbar: null, tray: null, left: null, right: null, send: null, files: [], drafts: new Map(), fileDrafts: new Map() };
 function composer(opts) {
   if (COMP.key !== opts.key || !COMP.node) {
     if (COMP.ta) COMP.drafts.set(COMP.key, COMP.ta.value);
     if (COMP.key && COMP.files.length) COMP.fileDrafts.set(COMP.key, COMP.files);
     COMP.files = COMP.fileDrafts.get(opts.key) ?? [];
     COMP.fileDrafts.delete(opts.key);
-    const ta = el("textarea", { rows: 1, maxlength: TEXT_MAX });
-    const btn = el("button", { class: "send", type: "submit", "aria-label": L.send, "data-tip": L.send }, icon("send", "ico-20"));
+    const ta = el("textarea", { rows: opts.key === "home" ? 2 : 1, maxlength: TEXT_MAX });
+    const btn = el("button", { class: "send", type: "submit", "aria-label": L.send, "data-tip": L.send }, icon("arrowUp", "ico-18"));
     const picker = opts.mentions ? mentionPicker(ta) : null;
     const rbar = el("div", { class: "reply-bar", hidden: true });
     const tray = el("div", { class: "att-tray", hidden: true, role: "list", "aria-label": L.upload.attached });
     const pick = el("input", { type: "file", multiple: true, hidden: true, tabindex: "-1", onchange: (e) => (addFiles(e.target.files), (e.target.value = "")) });
-    const plus = el("button", { class: "attach", type: "button", "aria-label": L.upload.attach, "data-tip": L.upload.attach, onclick: () => pick.click() }, icon("plusCircle", "ico-20"));
+    const plus = el("button", { class: "icon-btn", type: "button", "aria-label": L.upload.attach, "data-tip": L.upload.attach, onclick: () => pick.click() }, icon("plus", "ico-18"));
+    const left = el("div", { class: "ctls" });
+    const right = el("div", { class: "ctls" });
     const send = () => {
       const text = ta.value.trim();
       const files = COMP.files.slice();
@@ -2737,16 +2137,18 @@ function composer(opts) {
       paintReply();
       ta.value = "";
       autosize(ta);
+      ready();
       picker?.close();
       COMP.files = [];
       paintTray();
       toEnd(false);
-      COMP.opts.onSend(text, ta, reply, files);
+      COMP.opts.onSend(text, reply, files);
     };
+    const ready = () => form.classList.toggle("ready", !!ta.value.trim() || COMP.files.length > 0);
     ta.addEventListener("paste", (e) => {
       const files = [...(e.clipboardData?.files ?? [])];
       if (files.length) return void (e.preventDefault(), addFiles(files));
-      // Text too long for one message comes along as a file instead, as on Discord.
+      // Text too long for one message comes along as a file instead.
       const text = e.clipboardData?.getData("text/plain") ?? "";
       if (text.length > TEXT_MAX - ta.value.length + (ta.selectionEnd - ta.selectionStart)) {
         e.preventDefault();
@@ -2754,7 +2156,7 @@ function composer(opts) {
         toast(L.upload.longText, "fileText");
       }
     });
-    ta.addEventListener("input", () => autosize(ta));
+    ta.addEventListener("input", () => (autosize(ta), ready()));
     ta.addEventListener("keydown", (e) => {
       if (picker?.keydown(e)) return;
       if (e.key === "Escape" && S.reply[COMP.key]) {
@@ -2770,19 +2172,22 @@ function composer(opts) {
         send();
       }
     });
-    const mic = typeof dictateButton === "function" ? dictateButton(ta, autosize) : null;
-    const form = el("form", { class: "composer with-attach", onsubmit: (e) => (e.preventDefault(), send()) }, plus, ta, mic, btn);
-    Object.assign(COMP, { key: opts.key, ta, btn, plus, rbar, tray, node: el("div", { class: "composer-wrap" }, picker?.box, rbar, tray, form, pick) });
+    const mic = dictateButton(ta, autosize);
+    const form = el("form", { class: "composer", onsubmit: (e) => (e.preventDefault(), send()) }, rbar, tray, ta, el("div", { class: "comp-row" }, plus, left, right, mic, btn));
+    // A click anywhere on the card is a click on the text.
+    form.addEventListener("mousedown", (e) => e.target.matches(".composer, .comp-row, .ctls") && (e.preventDefault(), ta.focus()));
+    Object.assign(COMP, { key: opts.key, ta, btn, plus, rbar, tray, left, right, send, ready, node: el("div", { class: "composer-wrap" }, picker?.box, form, pick) });
     ta.value = COMP.drafts.get(opts.key) ?? "";
     paintTray();
     requestAnimationFrame(() => autosize(ta));
   }
   COMP.opts = opts;
   COMP.ta.placeholder = opts.placeholder;
-  COMP.ta.disabled = !!opts.disabled;
   COMP.ta.setAttribute("aria-label", opts.label);
-  COMP.btn.disabled = !!opts.disabled;
-  COMP.plus.disabled = !!opts.disabled;
+  COMP.ta.disabled = COMP.btn.disabled = COMP.plus.disabled = !!opts.disabled;
+  patchKids(COMP.left, [opts.left]);
+  patchKids(COMP.right, [opts.right]);
+  COMP.ready();
   paintReply();
   return COMP.node;
 }
@@ -2818,6 +2223,7 @@ function putBack(ck, files) {
 function paintTray() {
   if (!COMP.tray) return;
   COMP.tray.hidden = !COMP.files.length;
+  COMP.ready();
   fill(
     COMP.tray,
     COMP.files.map((x) =>
@@ -2852,16 +2258,12 @@ function paintTray() {
     ),
   );
 }
-// Discord's reply bar sits on top of the composer: "Replying to Backend Dev", and a button (or Escape) to drop it.
+// "Replying to Backend Dev" on top of the composer, and a button (or Escape) to drop it.
 function paintReply() {
   if (!COMP.rbar) return;
   const r = S.reply[COMP.key];
   COMP.rbar.hidden = !r;
-  COMP.node.classList.toggle("replying", !!r);
-  fill(
-    COMP.rbar,
-    r ? [el("span", { class: "rb-text" }, `${L.replyingTo} `, el("b", {}, r.name ?? member(r.key).name)), el("button", { type: "button", class: "rb-x", "aria-label": L.cancelReply, "data-tip": L.cancelReply, onclick: () => (delete S.reply[COMP.key], paintReply(), COMP.ta.focus()) }, icon("x", "ico-14"))] : null,
-  );
+  patchKids(COMP.rbar, r ? [el("span", {}, `${L.replyingTo} `, el("b", {}, r.name ?? member(r.key).name)), el("button", { type: "button", class: "icon-btn", "aria-label": L.cancelReply, onclick: () => (delete S.reply[COMP.key], paintReply(), COMP.ta.focus()) }, icon("x", "ico-14"))] : []);
 }
 function startReply(d) {
   if (!COMP.node?.isConnected) return;
@@ -2888,24 +2290,16 @@ function parseReply(raw) {
   const m = /^> @([a-z0-9-]+): ([^\n]*)\n([\s\S]*)$/.exec(raw);
   return m && knownMember(m[1]) ? { key: m[1], text: m[2], body: m[3] } : null;
 }
-// The reference above a reply, as in Discord: a curved line from the avatar, the face and name of whom it answers,
-// and their first words. Clicking it scrolls to that message and lights it up.
-function replyRef(rq) {
-  return el(
+// The reference above a reply: whom it answers and their first words. Clicking it scrolls to that message and lights it.
+const refRow = (name, text, go) =>
+  el(
     "div",
-    {
-      class: "reply-ref",
-      role: "button",
-      tabindex: "0",
-      "data-tip": L.jumpToReply,
-      onclick: (e) => !e.target.closest(".av") && jumpToQuoted(rq, e.currentTarget.closest(".msg")),
-      onkeydown: (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), jumpToQuoted(rq, e.currentTarget.closest(".msg"))),
-    },
-    avatar(rq.key, 16),
-    el("span", { class: "rr-name" }, `@${member(rq.key).name}`),
-    el("span", { class: "rr-text" }, rq.text),
+    { class: "ref", role: "button", tabindex: "0", "data-tip": L.jumpToReply, onclick: go, onkeydown: (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), go(e)) },
+    icon("reply", "ico-12"),
+    name ? el("b", {}, name) : null,
+    el("span", {}, text),
   );
-}
+const replyRef = (rq) => refRow(member(rq.key).name, rq.text, (e) => jumpToQuoted(rq, e.currentTarget.closest(".msg")));
 function jumpToQuoted(rq, from) {
   const want = rq.text.replace(/…$/, "").slice(0, 40);
   let hit = null;
@@ -2914,11 +2308,7 @@ function jumpToQuoted(rq, from) {
     const d = MSGDATA.get(n);
     if (d && d.key === rq.key && snippet(d.text).startsWith(want)) hit = n;
   }
-  if (!hit) return;
-  hit.scrollIntoView({ block: "center", behavior: RM.matches ? "auto" : "smooth" });
-  hit.classList.remove("flash");
-  void hit.offsetWidth;
-  hit.classList.add("flash");
+  if (hit) showRow(hit);
 }
 // Typing @ opens a list of the agents to mention; ↑ ↓ choose, Enter or Tab inserts, Esc closes.
 function mentionPicker(ta) {
@@ -2939,7 +2329,6 @@ function mentionPicker(ta) {
   const paint = () =>
     fill(
       box,
-      el("div", { class: "jump-h" }, L.mentionHeading),
       st.items.map((m, i) =>
         el(
           "div",
@@ -2992,136 +2381,80 @@ function mentionPicker(ta) {
 }
 
 // ---------- direct messages ----------
-// A stretch of an agent's run mirrored into a direct message, folded into one row the way AI chats show tool use:
-// "Ran 3 commands, read 2 files · 5 steps" when done; while it runs, what the agent is doing now, shimmering.
-// It opens to the steps, each like a work log's tool call.
-function activityRow(g, live, opening = false) {
-  const k = `${S.chKey}#act:${g.steps[0].id}`;
-  const open = S.open.has(k);
-  const last = g.steps[g.steps.length - 1];
-  const row = msgRow({
-    key: g.from,
-    at: g.at,
-    head: g.head,
-    fresh: g.fresh,
-    cls: `act-row ${live ? "live" : ""}`,
-    body: [
-      el(
-        "button",
-        {
-          class: "activity",
-          type: "button",
-          "aria-expanded": open ? "true" : "false",
-          onclick: () => {
-            open ? S.open.delete(k) : S.open.add(k);
-            row.replaceWith(activityRow(g, live, !open));
-          },
-        },
-        live ? inStep(icon("loader", "ico-14 wait"), 1000) : icon("listChecks", "ico-14 act-ico"),
-        live ? shimmer(stepPhrase(last.out == null ? { kind: "tool", ...last } : { kind: "think" }), "act-label") : el("span", { class: "act-label" }, summarize(g.steps)),
-        el("span", { class: "act-n" }, tr(L.steps, { n: g.steps.length })),
-        icon("chevR", "ico-12 chev"),
-      ),
-      open ? el("div", { class: `steps ${opening ? "enter" : ""}` }, g.steps.map((s, i) => stepRow(s, live && s === last, false, opening ? i : -1))) : null,
-    ],
-  });
-  return row;
+// A run the owner's message started is mirrored into the conversation step by step; the steps between two messages fold
+// into one line of work, which says how long the run took once it is over.
+function dmTimeline(all) {
+  const out = [];
+  let group = null; // the steps since the last message
+  let last = null; // the newest group of the run still going
+  for (const e of all) {
+    if (e.kind === "tool") {
+      if (!group) out.push((group = { steps: [], from: e.from, at: e.at, id: e.id }));
+      group.steps.push(e);
+      last = group;
+    } else if (e.kind === "done") {
+      if (last) Object.assign(last, { ms: e.ms, bad: !e.ok, over: true });
+      else if (!e.ok) out.push({ steps: [], from: e.from, at: e.at, id: e.id, ms: e.ms, bad: true, over: true });
+      group = last = null;
+    } else {
+      group = null;
+      if (isOwner(e.from)) last = null;
+      out.push(e);
+    }
+  }
+  return out;
 }
-function stepRow(s, pending, opening = false, i = -1) {
-  const k = `${S.chKey}#step:${s.id}`;
-  const open = S.open.has(k);
-  const wait = pending && s.out == null;
-  const btn = el(
-    "button",
-    {
-      class: "tool",
-      type: "button",
-      "aria-expanded": open ? "true" : "false",
-      onclick: () => {
-        open ? S.open.delete(k) : S.open.add(k);
-        row.replaceWith(stepRow(s, pending, !open));
-      },
-    },
-    icon("chevR", "ico-12 chev"),
-    el("span", { class: "cmd" }, `/${s.name.startsWith("mcp__") ? s.name.split("__").pop() : s.name}`),
-    wait ? shimmer(s.desc || s.sum, "tool-sum") : el("span", { class: "tool-sum" }, s.desc || s.sum),
-    wait ? inStep(icon("loader", "ico-12 wait"), 1000) : s.err ? icon("x", "ico-12 bad") : s.out != null ? icon("check", "ico-12 ok") : null,
-  );
-  TOOLDATA.set(btn, s);
-  const row = el(
-    "div",
-    { class: "step" },
-    btn,
-    open
-      ? el(
-          "div",
-          { class: `tool-detail ${opening ? "enter" : ""}` },
-          el("h4", {}, L.input),
-          el("pre", {}, s.input),
-          el("h4", {}, s.err ? L.error : L.output),
-          el("pre", { class: s.err ? "err" : "" }, s.out ?? (wait ? L.waitingResult : L.noOutput)),
-        )
-      : null,
-  );
-  if (i >= 0) row.style.setProperty("--i", Math.min(i, 10));
-  return row;
+async function sendDM(key, typed, reply, files = []) {
+  const text = reply ? `${quoteOf(reply)}\n${typed}` : typed;
+  S.newSince = null;
+  const p = outgoing({ from: "owner", text, at: new Date().toISOString() }, files);
+  (S.pending[key] ||= []).push(p);
+  S.chV = null;
+  paintChannel();
+  try {
+    await deliver(`/api/dm/${key}`, { text }, files, p);
+    released(files);
+  } catch (err) {
+    S.pending[key] = (S.pending[key] || []).filter((x) => x !== p);
+    unsent(dmKey(key), err, typed, reply, files);
+  }
+  loadChannel();
 }
 function viewDM(d, key) {
   const m = member(key);
-  const msgs = d.messages.slice();
+  const msgs = d.messages;
   freezeNew(msgs);
-  const pend = (S.pending[key] || []).filter((p) => !msgs.some((x) => isOwner(x.from) && x.text === p.text && (x.files?.length ?? 0) === (p.files?.length ?? 0) && new Date(x.at) >= new Date(p.at) - 5000));
-  S.pending[key] = pend;
+  const pend = stillPending(key, msgs);
   const run = runningOf(key)[0];
   const all = [...msgs, ...pend.map((p) => ({ ...p, pending: true }))];
-  const lastTool = all.findLastIndex((x) => x.kind === "tool");
-  const lastDone = all.findLastIndex((x) => x.kind === "done");
+  const items = dmTimeline(all);
+  const now = run && items.findLast((x) => x.steps && !x.over && items.indexOf(x) === items.findLastIndex((y) => y.steps));
   const out = [];
   let prev = null;
   let day = null;
   let marked = false;
-  let group = null; // the run steps since the last message, folded into one activity row
-  const flush = () => {
-    if (!group) return;
-    out.push(activityRow(group, !!run && group.end === lastTool && lastDone < lastTool));
-    prev = { from: group.from, t: Date.parse(group.steps[group.steps.length - 1].at) };
-    group = null;
-  };
-  all.forEach((e, i) => {
-    if (e.kind === "tool") {
-      if (S.q && !matches(e.name, e.sum, e.desc)) return;
-      if (!group) {
-        const [dv, nd] = dayRow(e.at, day);
-        day = nd;
-        if (dv) out.push(dv), (prev = null);
-        const t = Date.parse(e.at);
-        group = { from: e.from, at: e.at, steps: [], head: !(prev && prev.from === e.from && t - prev.t < GROUP_MS), fresh: arrived(`act|${e.id}`) };
-      }
-      group.steps.push(e);
-      group.end = i;
-      return;
-    }
-    flush();
-    if (e.kind === "done") {
-      if (S.q) return;
-      const parts = [e.ms ? tr(L.inDur, { d: dur(e.ms) }) : null, e.turns ? tr(L.steps, { n: e.turns }) : null].filter(Boolean).join(", ");
-      out.push(sysRow(e.ok ? "check" : "x", e.ok ? "" : "red", e.at, e.ok ? L.finished : L.failed, parts));
+  for (const e of items) {
+    const [dv, nd] = dayRow(e.at, day);
+    if (e.steps) {
+      if (S.q && !e.steps.some((s) => matches(s.name, s.sum, s.desc))) continue;
+      day = nd;
+      if (dv) out.push(dv);
+      out.push(stepsRow(e, e === now));
       prev = null;
-      return;
+      continue;
     }
     // The owner's own message keeps one identity from "sending" to "sent", so it animates once.
     const id = isOwner(e.from) ? `own|${e.text}|${e.files?.length ?? 0}` : (e.id ?? `${e.at}|${e.from}|${String(e.text).slice(0, 48)}`);
     if (!matches(e.text, ...(e.files ?? []).map((f) => f.name))) {
       arrived(id);
-      return;
+      continue;
     }
-    const [dv, nd] = dayRow(e.at, day);
     day = nd;
     if (dv) out.push(dv), (prev = null);
     if (e.from === "system") {
-      out.push(sysRow("message", "grey", e.at, e.text));
+      out.push(sysRow(e.text));
       prev = null;
-      return;
+      continue;
     }
     if (!marked && isNew(e) && !isOwner(e.from)) out.push(newLine()), (marked = true), (prev = null);
     const t = new Date(e.at).getTime();
@@ -3143,126 +2476,99 @@ function viewDM(d, key) {
       }),
     );
     prev = { from: e.from, t };
-  });
-  flush();
+  }
   const think = S.q || !d.canChat ? [] : awaiting(all, () => [key], () => !!run);
   out.push(...thinkingRows(think));
+  // At work on something this conversation doesn't show: its line comes last, as in a project's chat.
+  if (run && !now && !S.q) out.push(liveBlock(runningOf(key), true));
   S.hot = think.length > 0 || !!run || all.some((x) => x.live);
-  const note = !d.canChat ? el("p", { class: "note" }, tr(L.noWebChat, { name: m.name })) : bridgeNote(d.bridge);
-  const send = async (typed, ta, reply, files = []) => {
-    const text = reply ? `${quoteOf(reply)}\n${typed}` : typed;
-    S.newSince = null;
-    const p = outgoing({ from: "owner", text, at: new Date().toISOString() }, files);
-    (S.pending[key] ||= []).push(p);
-    S.chV = null;
-    if (files.length) paintChannel();
-    try {
-      await deliver(`/api/dm/${key}`, { text }, files, p);
-      released(files);
-    } catch (err) {
-      S.pending[key] = (S.pending[key] || []).filter((x) => x !== p);
-      unsent(dmKey(key), err, typed, ta, reply, files);
-    }
-    loadChannel();
-  };
+  const note = !d.canChat ? el("p", { class: "note" }, tr(L.noWebChat, { name: m.name })) : (needNote() ?? (pend.length ? bridgeNote(d.bridge) : null));
   keepScroll(() =>
     patchView(
-      el(
-        "div",
-        { class: "scroller" },
-        out.length ? out : S.q ? noResults() : null,
-      ),
-      el(
-        "div",
-        { class: "foot" },
+      scroller(out.length ? out : S.q ? noResults() : nothing(L.noMessages)),
+      foot(
         note,
         sendError(),
         composer({
           key: dmKey(key),
           disabled: !d.canChat,
-          where: `@${m.name}`,
+          where: m.name,
           placeholder: d.canChat ? tr(L.messageTo, { name: m.name }) : L.dmUnavailable,
-          label: tr(L.messageFor, { name: m.name }),
-          onSend: send,
+          label: tr(L.messageTo, { name: m.name }),
+          right: d.canChat ? modelControl(key) : null,
+          onSend: (text, reply, files) => sendDM(key, text, reply, files),
         }),
-        liveBox(`dm:${key}`),
       ),
     ),
   );
-  const last = [...msgs].reverse().find((x) => !isOwner(x.from))?.at;
-  if (!document.hidden && S.holdUnread !== S.chKey && markSeen(dmKey(key), last)) renderSidebar();
+  seen(dmKey(key), msgs);
 }
 
 // ---------- loading ----------
 function channelEndpoint() {
   const r = S.route;
-  const run = (a, b) => `/api/run/${encodeURIComponent(a)}/${encodeURIComponent(b)}`;
-  if (r.server === "dm") return r.view === "dm" && r.a ? `/api/dm/${encodeURIComponent(r.a)}` : null;
-  if (r.view === "run" && r.a && r.b) return run(r.a, r.b);
-  if (r.view === "logs") return r.server === "hq" ? "/api/runs" : `/api/runs?project=${encodeURIComponent(r.server)}`;
-  if (r.server === "hq") return r.view === "activity" ? "/api/feed" : r.view === "commands" ? "/api/commands" : null;
+  if (r.view === "dm") return `/api/dm/${encodeURIComponent(r.a)}`;
   if (r.view === "chat") return `/api/feed?project=${encodeURIComponent(r.server)}`;
-  if (r.view === "board") return `/api/board/${encodeURIComponent(r.server)}`;
-  return null;
+  if (r.view === "run") return `/api/run/${encodeURIComponent(r.a)}/${encodeURIComponent(r.b)}`;
+  return { activity: "/api/feed", logs: "/api/runs", commands: "/api/commands" }[r.view] ?? null;
 }
-const localView = () => (S.route.server === "hq" && S.route.view === "overview") || (S.route.server === "dm" && S.route.view === "team");
+// Drawn from the team's state alone, without a request of its own.
+const localView = () => S.route.view === "home" || S.route.view === "team";
 function seenKeyOfRoute() {
   const r = S.route;
-  if (r.server === "dm") return r.view === "dm" ? dmKey(r.a) : null;
-  if (r.server === "hq") return r.view === "activity" ? "f:all" : r.view === "commands" ? CMD : null;
-  return r.view === "chat" ? feedKey(r.server) : null;
+  return { dm: dmKey(r.a), activity: "f:all", commands: CMD, chat: feedKey(r.server) }[r.view] ?? null;
 }
 function paintChannel() {
   const r = S.route;
-  if (localView()) {
-    if (!S.st) return;
-    return r.server === "dm" ? viewTeam() : viewOverview();
-  }
+  if (!S.st || S.chKey !== viewKey()) return;
+  if (r.view === "home") return viewHome();
+  if (r.view === "team") return viewTeam();
   if (!S.ch) return;
   if (r.view === "commands") viewCommands(S.ch);
-  else if (r.view === "activity" || r.view === "chat") viewFeed(S.ch, r.server === "hq" ? null : r.server);
-  else if (r.view === "board") viewBoard(S.ch);
+  else if (r.view === "activity") viewFeed(S.ch, null);
+  else if (r.view === "chat") viewFeed(S.ch, r.server);
   else if (r.view === "dm") viewDM(S.ch, r.a);
   else if (r.view === "run") viewRun(S.ch);
-  else if (r.view === "logs") viewLogs(S.ch, r.server);
+  else if (r.view === "logs") viewWork(S.ch);
 }
 let loadingCh = false;
 async function loadChannel() {
   if (loadingCh) return;
   loadingCh = true;
+  const key = viewKey();
   try {
     const ep = channelEndpoint();
-    const key = location.hash;
     if (S.chKey !== key) {
       S.chKey = key;
       S.chV = null;
       S.ch = null;
       S.firstPaint = true;
       S.enter = true;
+      S.foldFor = null;
+      ROWS.clear();
       const sk = seenKeyOfRoute();
       S.newSince = sk ? seenAt(sk) : null;
       S.newUntil = null;
-      fill(chEl(), skeleton());
+      if (ep) fill(chEl(), skeleton());
     }
-    if (!ep) {
-      if (localView()) paintChannel();
-      else fill(chEl(), emptyState(L.channelNotFound));
-      return;
-    }
+    if (!ep) return paintChannel();
     const j = await api(`${ep}${ep.includes("?") ? "&" : "?"}v=${encodeURIComponent(S.chV || "")}`);
-    if (S.chKey !== location.hash) return;
+    if (viewKey() !== key) return;
     if (!j.same) {
       S.chV = j.v;
       S.ch = j.data;
       paintChannel();
+      renderPanel(); // its Files come from the chat
       jumpPending();
     }
   } catch (err) {
     // Also when the answer came but couldn't be drawn: anything is better than a page that keeps loading.
-    if (err.message !== "401" && S.chKey === location.hash && (!S.ch || chEl().querySelector(".skel"))) fill(chEl(), el("p", { class: "empty" }, el("b", {}, L.channelFailed), tr(L.channelFailedText, { msg: err.message })));
+    if (err.message !== "401" && viewKey() === key && (!S.ch || chEl().querySelector(".skel"))) fill(chEl(), nothing(L.channelFailed, tr(L.channelFailedText, { msg: err.message })));
   } finally {
     loadingCh = false;
   }
+  // Somewhere else was opened while this was loading.
+  if (viewKey() !== key) loadChannel();
 }
 async function loadState() {
   const j = await api(`/api/state?v=${encodeURIComponent(S.stV || "")}`);
@@ -3273,69 +2579,59 @@ async function loadState() {
     S.stV = j.v;
     S.st = j.data;
     initSeen();
-    if (typeof hqStateChanged === "function") hqStateChanged(prev, S.st);
+    hqStateChanged(prev, S.st);
   }
   if (!j.same || before !== runsCache.v) {
     renderAll();
-    if (localView()) paintChannel();
-    else paintLive();
+    paintChannel();
   }
-  teamSeen();
   commandLanded();
+  homeReady();
   serverBuild(j.build);
 }
 
-// ---------- profile popout ----------
+// ---------- profiles ----------
+// One card, in the panel beside a direct message and as a popout wherever a name or a face is clicked.
+function profileCard(key, size) {
+  const m = member(key);
+  const [mlogo, mname] = m.model ? modelFace(m.model) : [];
+  return el(
+    "div",
+    { class: "profile" },
+    el("div", { class: "prof-head" }, editableAvatar(key, size), el("div", {}, el("p", { class: "prof-name" }, m.name), m.agent ? el("p", { class: "prof-key" }, `@${m.key}`) : null)),
+    m.role ? el("p", { class: "prof-role" }, m.role) : null,
+    mname ? el("p", { class: "prof-line" }, mlogo ? logo(mlogo, "ico-16") : null, mname) : null,
+    runningOf(key).map((x) => el("a", { class: "prof-line live", href: runHref(x) }, shimmer(stepPhrase(x.step)), el("span", { class: "prof-at" }, x.project === "general" ? null : projectName(x.project)), icon("chevR", "ico-14"))),
+  );
+}
 function closePop() {
   $("#popout").hidden = true;
 }
 function openPop(key, anchor) {
   popAnchor = anchor;
   const m = member(key);
-  const run = runningOf(key);
   const pop = $("#popout");
-  fill(
-    pop,
-    el("div", { class: "pop-banner", style: `--hue:${hueOf(key)}` }, bannerEdit(key)),
-    el(
-      "div",
-      { class: "pop-body" },
-      editableAvatar(key, 80),
-      el("p", { class: "pop-name" }, m.name, agentTag(key)),
-      el("p", { class: "pop-key" }, `${m.key} · ${L.status[statusOf(m)]}`),
-      el("div", { class: "pop-card" }, profileSections(key).map((n) => (n?.querySelector?.(".btn") ? (n.querySelector(".btn").remove(), n) : n))),
-      m.agent || run[0]
-        ? el(
-            "div",
-            { class: "pop-actions" },
-            m.agent ? el("a", { class: "btn", href: href("dm", "dm", key) }, L.sendMessage) : null,
-            run[0] ? el("a", { class: "btn grey", href: runHref("hq", run[0]) }, L.viewWorkLog) : null,
-          )
-        : null,
-    ),
-  );
+  const here = S.route.view === "dm" && S.route.a === key;
+  fill(pop, profileCard(key, 56), m.agent && !here ? el("a", { class: "btn", href: href("dm", "dm", key) }, L.sendMessage) : null);
   pop.hidden = false;
   pop.style.animation = "none";
   void pop.offsetWidth;
   pop.style.animation = "";
   const r = anchor.getBoundingClientRect();
-  const w = 290;
+  const w = pop.offsetWidth;
   const h = pop.offsetHeight;
   const right = r.left < window.innerWidth / 2;
   pop.style.setProperty("--ox", right ? "left" : "right");
-  let left = right ? r.right + 10 : r.left - w - 10;
-  left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
-  pop.style.left = `${left}px`;
+  const left = right ? r.right + 10 : r.left - w - 10;
+  pop.style.left = `${Math.max(8, Math.min(left, window.innerWidth - w - 8))}px`;
   pop.style.top = `${Math.max(8, Math.min(r.top, window.innerHeight - h - 8))}px`;
 }
 function popTrigger(target) {
-  const t = target.closest("[data-key]");
-  if (!t || target.closest("#popout") || target.closest("a") || target.closest(".frow, .gnode, .g-insp")) return null;
-  return t.matches(".who, .mention, .mrow, .av, .owner-link") || t.closest(".members:not(.wide), .stack") ? t : null;
+  const t = target.closest(".who, .mention, .av, .owner-link");
+  return !t?.dataset.key || target.closest("#popout, a, .run-head, .gnode, .g-insp, .ctl, .title-btn, .menu, .set-pop, .mention-pop, .profile") ? null : t;
 }
 document.addEventListener("click", (e) => {
   if (e.target.closest("#ctx, #ctx-sub, #pins")) return;
-  if (!e.target.closest("#menu, #server-btn")) closeMenu();
   const t = popTrigger(e.target);
   if (t) {
     e.preventDefault();
@@ -3345,55 +2641,56 @@ document.addEventListener("click", (e) => {
   if (!e.target.closest("#popout")) closePop();
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") {
-    if (avatarEditorOpen()) return;
-    closePop();
-    closeMenu();
-    if (document.activeElement === $("#q") && S.q) clearSearch();
-  }
+  if (e.key === "Escape" && !avatarEditorOpen()) closePop();
   if ((e.key === "Enter" || e.key === " ") && e.target.matches(".who, .mention, .owner-link")) {
     e.preventDefault();
     openPop(e.target.dataset.key, e.target);
   }
-  if (e.key === "Enter" && e.target.matches(".frow")) e.target.click();
 });
 
-// ---------- search (filters what this channel already shows) ----------
-function clearSearch() {
-  S.q = "";
+// ---------- find: filters what is already on screen ----------
+// Ctrl/Cmd+F opens it in the header; pressed again, the browser's own search opens instead.
+const finding = () => !$("#find").hidden;
+function openFind() {
+  $("#find").hidden = false;
+  $("#q").focus();
+  $("#q").select();
+}
+function closeFind(repaint = true) {
+  if (!finding()) return;
+  $("#find").hidden = true;
   $("#q").value = "";
-  paintSearch();
+  setFind("", repaint);
 }
-function searchIcon() {
-  const box = $("#search");
-  box.classList.toggle("has-q", !!S.q);
-  box.querySelector("button")?.remove();
-  box.querySelector(".ico")?.remove();
-  box.append(S.q ? el("button", { type: "button", "aria-label": L.clearSearch, "data-tip": L.clearSearch, onclick: clearSearch }, icon("x", "ico-14")) : icon("search", "ico-14"));
-}
-function paintSearch() {
-  searchIcon();
+function setFind(q, repaint = true) {
+  if (S.q === q) return;
+  S.q = q;
+  if (!repaint) return;
   S.firstPaint = true;
   paintChannel();
+  renderPanel();
 }
-$("#q").addEventListener("input", () => {
-  S.q = $("#q").value;
-  paintSearch();
+$("#find").append(icon("search", "ico-14"), $("#q"), el("button", { type: "button", "aria-label": L.closeFind, "data-tip": L.closeFind, onclick: () => closeFind() }, icon("x", "ico-14")));
+$("#q").addEventListener("input", () => setFind($("#q").value));
+$("#q").addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  e.preventDefault();
+  e.stopPropagation();
+  closeFind();
+  COMP.ta?.isConnected && COMP.ta.focus();
 });
-searchIcon();
+document.addEventListener("keydown", (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "f" || $("#app").hidden || settingsOpen() || J.open || document.activeElement === $("#q") || S.route.view === "home") return;
+  e.preventDefault();
+  openFind();
+});
 
 $("#nav-toggle").append(icon("menu", "ico-20"));
-$("#jump-mobile").append(icon("search", "ico-20"));
 $("#nav-toggle").addEventListener("click", () => $(".app").classList.toggle("nav-open"));
-$("#scrim").addEventListener("click", () => $(".app").classList.remove("nav-open", "show-members"));
-$("#members-toggle").addEventListener("click", () => {
-  const app = $(".app");
-  const wide = window.innerWidth > 1180;
-  app.classList.toggle(wide ? "no-members" : "show-members");
-  const shown = wide ? !app.classList.contains("no-members") : app.classList.contains("show-members");
-  $("#members-toggle").classList.toggle("on", shown);
-  $("#members-toggle").setAttribute("aria-pressed", String(shown));
-});
+$("#team-btn").append(icon("users", "ico-18"));
+$("#panel-toggle").append(icon("panel", "ico-18"));
+$("#panel-toggle").addEventListener("click", () => togglePanel());
+$("#scrim").addEventListener("click", () => ($(".app").classList.remove("nav-open"), panelOpen() && innerWidth <= 1180 && togglePanel()));
 
 // ---------- live: what the agents are doing this moment ----------
 const RM = matchMedia("(prefers-reduced-motion: reduce)");
@@ -3435,35 +2732,12 @@ function stepPhrase(s) {
   if (n === "TodoWrite") return T.planning;
   return tr(T.using, { x: n.startsWith("mcp__") ? n.split("__").pop().replace(/_/g, " ") : n });
 }
-// A finished stretch of work in one line: "Ran 3 commands, read 2 files, edited 1 file".
-const KIND = (n) =>
-  n === "Bash"
-    ? "commands"
-    : n === "Read"
-      ? "reads"
-      : /^(Edit|MultiEdit|Write|NotebookEdit)$/.test(n)
-        ? "edits"
-        : /^(Grep|Glob|WebSearch)$/.test(n)
-          ? "searches"
-          : n === "WebFetch"
-            ? "pages"
-            : n === "Task" || n === "Agent"
-              ? "tasks"
-              : n === "TodoWrite"
-                ? "plans"
-                : "other";
-function summarize(steps) {
-  const c = {};
-  for (const s of steps) c[KIND(s.name)] = (c[KIND(s.name)] || 0) + 1;
-  const txt = Object.keys(L.did)
-    .filter((k) => c[k])
-    .map((k) => tr(L.did[k], { n: c[k] }))
-    .join(", ");
-  return txt.charAt(0).toUpperCase() + txt.slice(1);
-}
-// How long someone has been at it, counting up every second.
+// How long someone has been at it, counting up: seconds for the first minute, then minutes.
 const sinceMs = (since) => (typeof since === "number" ? since : Number(since) || Date.parse(since));
-const fmtElapsed = (since) => (since == null || isNaN(sinceMs(since)) ? "" : dur(Math.max(0, Date.now() - sinceMs(since))));
+const fmtElapsed = (since) => {
+  const ms = Math.max(0, Date.now() - sinceMs(since));
+  return since == null || isNaN(ms) ? "" : ms < 60_000 || ms >= 3_600_000 ? dur(ms) : tr(L.dur.min, { m: Math.floor(ms / 60_000) });
+};
 const elapsed = (since) => el("span", { class: "elapsed", "data-since": since, "aria-hidden": "true" }, fmtElapsed(since));
 setInterval(() => {
   if (document.hidden) return;
@@ -3472,8 +2746,7 @@ setInterval(() => {
 }, 1000);
 
 // ---------- streaming text ----------
-// Only text an agent is writing live streams; a message that arrives whole just appears. Live text shows the way
-// Claude's apps show it: it arrives a word at a time and each word fades in out of a slight blur, so the reply settles
+// Only text an agent is writing live streams; a message that arrives whole just appears. Live text arrives a word at a time and each word fades in out of a slight blur, so the reply settles
 // into place instead of ticking out letter by letter. What arrives at once (a few chunks) is let out over about a
 // second. With reduced motion the text simply appears.
 const REVEAL = new Map(); // message id → { shown, text, live, node, raf, len, waves }
@@ -3543,7 +2816,7 @@ function revealStep(id, r) {
     if (!r.live) REVEAL.delete(id);
     return;
   }
-  const sc = r.node.closest(".scroller");
+  const sc = r.node.closest(".scroller, .steps, .panel-body");
   const stick = sc && sc.scrollHeight - sc.scrollTop - sc.clientHeight < 80;
   const left = r.text.length - r.shown;
   // Fast at first, easing into a reading pace: about a second for any length, always up to the end of a word.
@@ -3590,7 +2863,7 @@ async function copyText(text, done = L.act.copiedText) {
 }
 const absUrl = (h) => `${location.origin}${location.pathname}${h}`;
 
-// ---------- tooltips: Discord's dark bubbles ----------
+// ---------- tooltips ----------
 // Anything with a title (or data-tip) gets one. The title moves to data-tip on first hover, so the browser's own
 // tooltip doesn't show as well. data-tip-side="right" puts it beside the element instead of above.
 const TIP = { node: el("div", { class: "tip", role: "tooltip", hidden: true }), on: null, timer: 0, warm: 0 };
@@ -3647,7 +2920,7 @@ document.addEventListener("pointerover", (e) => {
   if (n === TIP.on) return;
   hideTip();
   if (!n) return;
-  // Moving from one tooltip to the next shows it at once, as in Discord.
+  // Moving from one tooltip to the next shows it at once.
   TIP.timer = setTimeout(() => n.isConnected && showTip(n), Date.now() - TIP.warm < 500 ? 0 : 300);
 });
 document.addEventListener("pointerout", (e) => !e.relatedTarget && hideTip());
@@ -3660,10 +2933,10 @@ for (const ev of ["pointerdown", "keydown", "wheel"]) document.addEventListener(
 document.addEventListener("scroll", hideTip, { capture: true, passive: true });
 
 // ---------- right-click menus ----------
-// Discord's context menus: right-click (Shift+F10 or the menu key, or a long press on a phone) on a message, a
-// person, a channel, a direct message, a work log, a task or a tool call lists what can be done with it. Anywhere
-// else, and on links, code and selected text, the browser's own menu stays. Under 760px the menu is a sheet from the
-// bottom, as in Discord's app.
+// Right-click (Shift+F10 or the menu key, or a long press on a phone) on a message, a person, a project, a direct
+// message, a run, a task or a tool call lists what can be done with it. Anywhere else, and on links, code and selected
+// text, the browser's own menu stays. The same menu opens under a button (menuAt). Under 760px it is a sheet from the
+// bottom.
 const SEP = "-";
 const CTX = {
   node: el("div", { class: "menu ctx", id: "ctx", role: "menu", hidden: true }),
@@ -3674,15 +2947,18 @@ const CTX = {
   at: 0,
   subOf: null,
 };
-const TOOLDATA = new WeakMap();
-const LOGDATA = new WeakMap();
-const POSTDATA = new WeakMap();
+// The menu of a button, right below it. A second click on the button only closes it (the press already has).
+function menuAt(btn, items, label) {
+  if (CTX.last === btn && Date.now() - CTX.closedAt < 300) return;
+  const b = btn.getBoundingClientRect();
+  btn.setAttribute("aria-expanded", "true");
+  openCtx(items, { x: b.left, y: b.bottom + 4 }, btn, label);
+}
 function openCtx(items, at, from, label) {
   const list = items.filter(Boolean).filter((x, i, a) => x !== SEP || (i > 0 && i < a.length - 1 && a[i - 1] !== SEP && a.slice(i + 1).some((y) => y && y !== SEP)));
   if (!list.length || list[0] === SEP) return false;
   hideTip();
   closePop();
-  closeMenu();
   CTX.from = from;
   CTX.at = Date.now();
   const sheet = innerWidth <= 760;
@@ -3710,16 +2986,18 @@ function openCtx(items, at, from, label) {
   CTX.node.querySelector("button").focus({ preventScroll: true });
   return true;
 }
-// One row of a menu: a separator, something of its own (the quick reactions), or an item with its icon first, as in
-// Discord. An item with a submenu shows a chevron and opens it on hover, click or →.
+// One row of a menu: a separator, a heading, something of its own (the quick reactions), or an item with its icon first.
+// An item with a submenu shows a chevron and opens it on hover, click or →; one of a set shows a check when it is on.
 function menuItem(x) {
   if (x === SEP) return el("div", { class: "menu-sep", role: "separator" });
   if (x.node) return x.node;
+  if (x.head) return el("p", { class: "menu-h" }, x.head);
   const b = el(
     "button",
     {
       type: "button",
-      role: "menuitem",
+      role: "on" in x ? "menuitemradio" : "menuitem",
+      "aria-checked": "on" in x ? String(!!x.on) : null,
       class: x.danger ? "danger" : "",
       "aria-haspopup": x.sub ? "menu" : null,
       "aria-expanded": x.sub ? "false" : null,
@@ -3729,8 +3007,9 @@ function menuItem(x) {
         x.run();
       },
     },
-    x.icon ? icon(x.icon, "ico-18") : null,
+    "on" in x ? icon("check", `ico-16 ${x.on ? "" : "off"}`) : x.icon ? icon(x.icon, "ico-16") : null,
     el("span", {}, x.label),
+    x.dot ? unreadDot() : null,
     x.sub ? icon("chevR", "ico-16 sub-arrow") : null,
   );
   // Hover opens a submenu beside the menu; a sheet (narrow screens) waits for a tap, since it swaps its whole content.
@@ -3772,8 +3051,9 @@ function closeCtx(restore = true) {
   CTX.node.hidden = true;
   CTX.back.hidden = true;
   TOOLS.node.classList.remove("pinned");
+  CTX.from?.removeAttribute?.("aria-expanded");
   if (restore && CTX.from?.isConnected) CTX.from.focus?.({ preventScroll: true });
-  CTX.from = null;
+  Object.assign(CTX, { last: CTX.from, closedAt: Date.now(), from: null });
 }
 function menuKeys(box, e, inSub) {
   const items = [...box.querySelectorAll("button")];
@@ -3812,13 +3092,13 @@ const go = (h) => () => (location.hash = h);
 function personItems(key, anchor) {
   const m = member(key);
   const run = runningOf(key)[0];
-  const here = S.route.server === "dm" && S.route.a === key;
+  const here = S.route.view === "dm" && S.route.a === key;
   const canMention = !!m.agent && !!COMP.opts?.mentions && !!COMP.node?.isConnected;
   return [
     { label: L.act.profile, icon: "user", run: () => anchor?.isConnected && openPop(key, anchor) },
-    m.agent && !here ? { label: L.act.message, icon: "message", run: go(href("dm", "dm", key)) } : null,
+    m.agent && !here ? { label: L.act.message, icon: "chat", run: go(href("dm", "dm", key)) } : null,
     canMention ? { label: L.act.mention, icon: "at", run: () => insertMention(key) } : null,
-    run ? { label: L.act.watch, icon: "watch", run: go(runHref(project(run.project) ? run.project : "hq", run)) } : null,
+    run ? { label: L.act.watch, icon: "watch", run: go(runHref(run)) } : null,
     SEP,
     PEEP && knownMember(key) ? { label: L.act.changeAvatar, icon: "pencil", run: () => openAvatarEditor(key, anchor) } : null,
     { label: L.act.copyUsername, icon: "copy", run: () => copyText(isOwner(key) ? META.owner : key) },
@@ -3830,61 +3110,36 @@ function linkItems(h) {
     { label: L.act.copyLink, icon: "link", run: () => copyText(absUrl(h), L.act.copiedLink) },
   ];
 }
-function channelItems(slug) {
-  const sk = feedKey(slug);
-  const last = slug ? act().projects?.[slug] : act().all;
-  const server = slug ?? "hq";
-  return [
-    isUnread(sk, last) ? { label: L.act.markRead, icon: "checks", run: () => markSeen(sk, last) && renderSidebar() } : null,
-    SEP,
-    !(S.route.server === server && ["chat", "activity"].includes(S.route.view)) ? { label: L.act.openChat, icon: "hash", run: go(slug ? href(slug, "chat") : "#/home") } : null,
-    slug ? { label: L.act.tasks, icon: "listChecks", run: go(href(slug, "board")) } : null,
-    { label: L.act.logs, icon: "thread", run: go(href(server, "logs")) },
-    SEP,
-    ...linkItems(slug ? href(slug, "chat") : "#/home"),
-  ];
+const readItem = (sk, last) => (isUnread(sk, last) ? { label: L.act.markRead, icon: "checks", run: () => markSeen(sk, last) && renderSidebar() } : null);
+const projectItems = (slug) => [
+  readItem(feedKey(slug), act().projects?.[slug]),
+  SEP,
+  { label: L.act.tasks, icon: "listChecks", run: go(href(slug, "tasks")) },
+  { label: L.act.logs, icon: "watch", run: go(href(slug, "logs")) },
+  SEP,
+  ...linkItems(href(slug, "chat")),
+];
+function dmItems(key, row) {
+  const face = row.querySelector(".av");
+  if (key === "manager") return [readItem(CMD, act().commands), SEP, ...linkItems(CMD_HREF), SEP, personItems(key, face).find((x) => x?.icon === "pencil")];
+  return [readItem(dmKey(key), act().dms?.[key]), { label: L.act.closeDM, icon: "x", run: () => closeDM(key) }, SEP, ...personItems(key, face).filter((x) => x?.icon !== "chat")];
 }
-function commandsItems() {
-  const last = act().commands;
-  return [
-    isUnread(CMD, last) ? { label: L.act.markRead, icon: "checks", run: () => markSeen(CMD, last) && renderSidebar() } : null,
-    SEP,
-    !(S.route.server === "hq" && S.route.view === "commands") ? { label: L.act.openChat, icon: "hash", run: go(CMD_HREF) } : null,
-    SEP,
-    ...linkItems(CMD_HREF),
-  ];
-}
-function dmItems(key, anchor) {
-  const last = act().dms?.[key];
-  return [
-    isUnread(dmKey(key), last) ? { label: L.act.markRead, icon: "checks", run: () => markSeen(dmKey(key), last) && renderSidebar() } : null,
-    { label: L.act.closeDM, icon: "x", run: () => closeDM(key) },
-    SEP,
-    ...personItems(key, anchor.querySelector(".av") || anchor).filter((x) => x?.icon !== "message"),
-  ];
-}
-function logItems({ x, server }, anchor) {
-  const h = runHref(server, x);
-  return [{ label: L.act.openLog, icon: "thread", run: go(h) }, ...linkItems(h), SEP, ...personItems(x.agent, anchor.querySelector(".av") || anchor).slice(0, 2)];
+function logItems(x, anchor) {
+  return [x.file ? { label: L.act.openLog, icon: "watch", run: go(runHref(x)) } : null, ...(x.file ? linkItems(runHref(x)) : []), SEP, ...personItems(x.agent, anchor.querySelector(".av")).slice(0, 2)];
 }
 function taskItems({ t, slug }, anchor) {
   const ow = member(t.owner);
   return [
-    ow.agent ? { label: tr(L.act.askAbout, { name: ow.name, id: t.id }), icon: "message", run: () => askAbout(t, slug) } : null,
+    ow.agent ? { label: tr(L.act.askAbout, { name: ow.name, id: t.id }), icon: "chat", run: () => draftTo(chanKey(slug), `@${t.owner} #${t.id} `, href(slug, "chat")) } : null,
     { label: L.act.copyTask, icon: "copy", run: () => copyText(`#${t.id} ${t.title}`) },
     SEP,
-    { label: L.act.profile, icon: "user", run: () => openPop(t.owner, anchor.querySelector(".owner-link") || anchor) },
+    { label: L.act.profile, icon: "user", run: () => openPop(t.owner, anchor.querySelector(".av")) },
   ];
-}
-// "Ask Backend Dev about #98": the project's chat opens with the question started, addressed to the task's owner.
-function askAbout(t, slug) {
-  draftTo(chanKey(slug), `@${t.owner} #${t.id} `, href(slug, "chat"));
 }
 function toolItems(item) {
   return [{ label: L.act.copyInput, icon: "copy", run: () => copyText(item.input) }, item.out != null ? { label: L.act.copyOutput, icon: "copy", run: () => copyText(item.out) } : null];
 }
-// Discord's message menu, minus what the web app has no use for (threads, reminders, apps, reports): quick reactions on
-// top, then replying and forwarding, then the rest.
+// Quick reactions on top, then replying and forwarding, then the rest.
 function messageItems(d) {
   const own = isOwner(d.key);
   const sk = seenKeyOfRoute();
@@ -3936,25 +3191,18 @@ function markUnread(sk, at) {
 // What a right-click on this element offers, or null for the browser's own menu.
 function ctxFor(t) {
   if (!t.closest("#app") || t.closest("input, textarea, [contenteditable], .txt a, .attach-img, .attach-file, pre, #ctx, #ctx-sub")) return null;
-  if (String(getSelection() ?? "").trim() && t.closest(".txt, .tool-detail")) return null;
-  const tool = t.closest(".tool");
+  if (String(getSelection() ?? "").trim() && t.closest(".txt, .step-body")) return null;
+  const tool = t.closest(".step");
   if (tool && TOOLDATA.has(tool)) return { items: toolItems(TOOLDATA.get(tool)), from: tool };
-  const vu = t.closest(".voice-user");
-  if (vu) {
-    const its = personItems(vu.dataset.agent, vu.querySelector(".av"));
-    const watch = its.find((x) => x?.icon === "watch");
-    return { items: [watch, SEP, ...its.filter((x) => x !== watch)], from: vu, label: member(vu.dataset.agent).name };
-  }
   const dm = t.closest(".ch.dm");
   if (dm) return { items: dmItems(dm.dataset.key, dm), from: dm, label: member(dm.dataset.key).name };
   const ch = t.closest(".ch[data-chan]");
-  if (ch?.dataset.chan === "commands") return { items: commandsItems(), from: ch, label: ch.textContent };
-  if (ch) return { items: channelItems(ch.dataset.chan === "hq" ? null : ch.dataset.chan), from: ch, label: ch.textContent };
-  const log = t.closest(".frow.log");
+  if (ch) return { items: projectItems(ch.dataset.chan), from: ch, label: projectName(ch.dataset.chan) };
+  const log = t.closest(".run, .lrow");
   if (log && LOGDATA.has(log)) return { items: logItems(LOGDATA.get(log), log), from: log };
-  const person = t.closest(".who, .mention, .msg > .av, .reply-ref .av, .mrow, .owner-link, .stack [data-key], .frow[data-key], .gnode[data-key], .pop-body .av, .prof-av .av, #me-av");
-  if (person?.dataset.key) return { items: personItems(person.dataset.key, person), from: person, label: member(person.dataset.key).name };
-  const card = t.closest(".post");
+  const person = t.closest(".who, .mention, .msg > .av, .owner-link, .lrow[data-key], .gnode[data-key], .profile .av");
+  if (person?.dataset.key) return { items: personItems(person.dataset.key, person.querySelector?.(".av") ?? person), from: person, label: member(person.dataset.key).name };
+  const card = t.closest(".task");
   if (card && POSTDATA.has(card)) return { items: taskItems(POSTDATA.get(card), card), from: card };
   const msg = t.closest(".msg");
   if (msg && MSGDATA.has(msg)) return { items: messageItems(MSGDATA.get(msg)), from: msg, label: L.act.messageActions };
@@ -4004,7 +3252,7 @@ document.addEventListener(
 
 // ---------- reactions, pins, forwarding, links to messages ----------
 // A message's id: a 53-bit hash of what names it, in base 36. The same message gets the same id wherever it shows
-// (its project's chat and #team-activity), so a reaction or a pin follows it, and a link to it can find it.
+// (its project's chat and the team's activity), so a reaction or a pin follows it, and a link to it can find it.
 function sidOf(str) {
   let a = 0xdeadbeef;
   let b = 0x41c6ce57;
@@ -4025,7 +3273,7 @@ function convHref(conv) {
   const k = conv.slice(2);
   if (conv.startsWith("c:")) return CMD_HREF;
   if (conv.startsWith("d:")) return href("dm", "dm", k);
-  return k === "all" ? "#/home/activity" : href(k, "chat") + "/chat";
+  return k === "all" ? href("hq", "activity") : `${href(k, "chat")}/chat`;
 }
 const msgHref = (conv, sid) => `${convHref(conv)}/${sid}`;
 function setMarks(m) {
@@ -4107,7 +3355,7 @@ function quickRow(d) {
 }
 const emojiGrid = (pick) => el("div", { class: "emoji-grid", role: "group", "aria-label": L.act.emojiPicker }, EMOJI.map((e) => emoButton(e, false, emojiName(e), pick)));
 
-// Pins: what the owner wants to keep at hand in a conversation, listed from the pin in the header.
+// Pins: what the owner wants to keep at hand in a conversation, listed from the menu under its name.
 function togglePin(d) {
   const before = marksNow();
   const was = pinOf(d.sid);
@@ -4119,29 +3367,20 @@ function togglePin(d) {
     (ok) => ok && toast(was ? L.act.unpinnedToast : L.act.pinnedToast, was ? "pinOff" : "pin"),
   );
 }
-// #team-activity gathers every channel, so its pins do too.
+// The team's activity gathers every channel, so its pins do too.
 const pinsFor = (sk) => marksNow().pins.filter((p) => (sk === "f:all" ? p.conv.startsWith("f:") : p.conv === sk)).reverse();
-const PINS = { node: el("div", { class: "pins", id: "pins", role: "dialog", hidden: true }), btn: null };
-function pinsButton() {
-  if (PINS.btn) return PINS.btn;
-  PINS.btn = el("button", { class: "icon-btn", id: "pins-btn", type: "button", "aria-haspopup": "dialog", "aria-expanded": "false", "aria-label": L.pins.button, "data-tip": L.pins.button }, icon("pin", "ico-20"));
-  PINS.btn.addEventListener("click", () => (PINS.node.hidden ? openPins() : closePins()));
-  $("#topbar-tools").prepend(PINS.btn);
-  return PINS.btn;
-}
+const PINS = { node: el("div", { class: "pins", id: "pins", role: "dialog", tabindex: "-1", hidden: true }) };
 function openPins() {
   closeCtx(false);
   closePop();
   PINS.node.hidden = false;
-  PINS.btn.setAttribute("aria-expanded", "true");
   paintPins();
-  PINS.node.querySelector("button")?.focus({ preventScroll: true });
+  PINS.node.focus({ preventScroll: true });
 }
 function closePins(restore = false) {
   if (PINS.node.hidden) return;
   PINS.node.hidden = true;
-  PINS.btn?.setAttribute("aria-expanded", "false");
-  if (restore) PINS.btn?.focus();
+  if (restore) $(".title-btn")?.focus();
 }
 function paintPins() {
   if (PINS.node.hidden) return;
@@ -4150,7 +3389,7 @@ function paintPins() {
   PINS.node.setAttribute("aria-label", L.pins.title);
   fill(
     PINS.node,
-    el("header", { class: "pins-head" }, icon("pin", "ico-18"), el("b", {}, L.pins.title)),
+    el("h2", {}, L.pins.title),
     el(
       "div",
       { class: "pins-list" },
@@ -4179,20 +3418,23 @@ function paintPins() {
               ),
             ),
           )
-        : el("div", { class: "pins-none" }, el("b", {}, L.pins.none)),
+        : nothing(L.pins.none),
     ),
   );
-  const r = PINS.btn.getBoundingClientRect();
-  PINS.node.style.top = `${Math.round(r.bottom + 8)}px`;
-  PINS.node.style.right = `${Math.max(8, Math.round(innerWidth - r.right))}px`;
+  const r = $(".title-btn").getBoundingClientRect();
+  PINS.node.style.top = `${Math.round(r.bottom + 4)}px`;
+  PINS.node.style.left = `${Math.max(8, Math.min(Math.round(r.left), innerWidth - PINS.node.offsetWidth - 8))}px`;
 }
 PINS.node.addEventListener("keydown", (e) => e.key === "Escape" && (e.stopPropagation(), closePins(true)));
-document.addEventListener("pointerdown", (e) => !PINS.node.hidden && !e.target.closest("#pins, #pins-btn, #ctx, #ctx-sub") && closePins(), true);
+document.addEventListener("pointerdown", (e) => !PINS.node.hidden && !e.target.closest("#pins, #ctx, #ctx-sub") && closePins(), true);
 
 // A link to a message opens its conversation scrolled to it; within the open conversation it just scrolls there.
 function rowOf(sid) {
-  for (const n of chEl().querySelectorAll(".msg")) if (MSGDATA.get(n)?.sid === sid) return n;
-  return null;
+  const find = () => [...chEl().querySelectorAll(".msg")].find((n) => MSGDATA.get(n)?.sid === sid);
+  if (find() || !S.folds.length) return find();
+  S.folds = []; // it may be inside a round that is folded
+  paintChannel();
+  return find();
 }
 function showRow(row) {
   row.scrollIntoView({ block: "center", behavior: RM.matches ? "auto" : "smooth" });
@@ -4223,7 +3465,7 @@ function forwardMsg(d) {
   openJump("", document.activeElement, { forward: d });
 }
 function forwardTo(d, it) {
-  const where = d.conv?.startsWith("f:") ? `#${d.conv === "f:all" ? L.ch.activity : d.conv.slice(2)}` : "";
+  const where = d.conv?.startsWith("f:") ? chanName(d.conv === "f:all" ? null : d.conv.slice(2)) : "";
   const head = `> ${tr(L.act.forwarded, { name: member(d.key).name, where })}`;
   const body = String(d.text).slice(0, 1600).split("\n").map((l) => `> ${l}`).join("\n");
   draftTo(it.draft, `${head}\n${body}\n`, it.to);
@@ -4294,8 +3536,7 @@ function speak(d) {
 }
 
 // ---------- the toolbar on a hovered message ----------
-// Discord's message toolbar, top right of the hovered message: Reply, Copy Text, and More for the full menu.
-// One toolbar moves from message to message instead of one per message.
+// Top right of the hovered message: a reaction, Reply, and More for the full menu. One toolbar moves from message to message instead of one per message.
 const TOOLS = { node: el("div", { class: "msg-tools", role: "toolbar" }), row: null };
 function attachTools(row, pinned = false) {
   const d = MSGDATA.get(row);
@@ -4317,7 +3558,7 @@ function attachTools(row, pinned = false) {
           run(e.currentTarget);
         },
       },
-      icon(ic, "ico-18"),
+      icon(ic, "ico-16"),
     );
   const below = (btn) => {
     const r = btn.getBoundingClientRect();
@@ -4360,7 +3601,7 @@ chEl().addEventListener("focusin", (e) => {
 });
 
 // ---------- the image viewer ----------
-// An image opens over everything, as on Discord: who sent it and when at the top left; zoom, the original, a download
+// An image opens over everything: who sent it and when at the top left; zoom, the original, a download
 // and close at the top right; the channel's other images an arrow away. Escape, a click beside the image or a swipe
 // down closes it, and focus goes back to the image it came from. Clicking the image zooms; drag to look around.
 const VIEW = { node: null, items: [], i: 0, from: null, zoomed: false, dragged: false };
@@ -4426,7 +3667,7 @@ function viewerNode() {
   return VIEW.node;
 }
 function openViewer(a) {
-  const scope = a.closest(".scroller") ?? a.parentElement;
+  const scope = a.closest(".scroller, .pics") ?? a.parentElement;
   const list = [...scope.querySelectorAll("a.attach-img[data-view]")];
   VIEW.items = list.map((x) => ({ url: x.getAttribute("href"), name: x.dataset.fname, key: x.dataset.key || "system", who: x.dataset.who, at: x.dataset.at }));
   VIEW.i = Math.max(0, list.indexOf(a));
@@ -4501,7 +3742,7 @@ document.addEventListener(
   },
   true,
 );
-chEl().addEventListener("click", (e) => {
+$(".app").addEventListener("click", (e) => {
   const up = e.target.closest("[data-cancel]");
   if (up) return UPLOADS.live.get(up.dataset.cancel)?.abort();
   const a = e.target.closest("a.attach-img[data-view]");
@@ -4511,7 +3752,7 @@ chEl().addEventListener("click", (e) => {
 });
 
 // ---------- dropping files on the window ----------
-// Files dragged anywhere over the web app go to the open conversation's composer, as on Discord; a card says where.
+// Files dragged anywhere over the web app go to the open conversation's composer; a card says where.
 const DROP = el("div", { class: "drop-zone", hidden: true }, el("div", { class: "dz-card" }, el("span", { class: "dz-ico" }, icon("upload", "ico-28")), el("b", { class: "dz-title" })));
 document.body.append(DROP);
 let dragDepth = 0;
@@ -4553,8 +3794,8 @@ PRECOPY.addEventListener("click", async (e) => {
     setTimeout(() => fill(PRECOPY, icon("copy", "ico-16")), 1400);
   }
 });
-chEl().addEventListener("pointerover", (e) => {
-  const pre = e.target.closest(".txt pre, .tool-detail pre");
+$(".app").addEventListener("pointerover", (e) => {
+  const pre = e.target.closest(".txt pre, .step-body pre");
   if (pre && PRECOPY.parentNode !== pre) pre.append(PRECOPY);
 });
 document.body.append(TIP.node, TOAST, CTX.back, CTX.node, CTX.sub, PINS.node);
@@ -4572,16 +3813,20 @@ async function tick() {
       stateAt = Date.now();
     }
     await loadChannel();
-    if (S.offline) (S.offline = false), renderTitlebar();
+    await loadPanel();
+    if (S.offline) (S.offline = false), renderSidebar();
   } catch (err) {
     if (err.message === "401") return;
-    if (!S.offline) (S.offline = true), S.st && renderTitlebar();
+    if (!S.offline) (S.offline = true), S.st && renderSidebar();
   }
   // The desktop app is there to tell you about a message while its window is closed.
   timer = setTimeout(tick, document.hidden ? (window.chatforceDesktop ? 5000 : 15000) : S.hot ? 700 : 2500);
 }
+let hiddenAt = 0;
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && !$("#app").hidden) {
+  if (document.hidden) hiddenAt = Date.now();
+  else if (!$("#app").hidden) {
+    if (Date.now() - hiddenAt > 10 * 60_000) S.foldFor = null; // back after a while: rounds that ended meanwhile fold
     S.chV = null; // repaint so the open channel counts as read
     tick();
   }
@@ -4594,23 +3839,18 @@ async function start() {
   } catch {
     return;
   }
-  // A new install opens on the page that says what's left to do.
-  if (!location.hash && S.st.setup) {
-    history.replaceState(null, "", "#/home/overview");
-    S.route = parseRoute();
-  }
   $("#app").hidden = false;
-  if (window.innerWidth <= 1180) {
-    $("#members-toggle").classList.remove("on");
-    $("#members-toggle").setAttribute("aria-pressed", "false");
-  }
+  panelRoute();
   renderAll();
   tick();
-  if (typeof settingsRoute === "function") settingsRoute();
+  settingsRoute();
 }
-const ask = (path) => fetch(path).then((r) => r.json()).catch(() => ({}));
-Promise.all([ask("/api/meta"), ask("/api/setup")]).then(([m, first]) => {
-  applyMeta(m);
-  if (first.needed) showSetup();
-  else start();
+// Once every script is here: the page has several, and all of them take part in the first paint.
+document.addEventListener("DOMContentLoaded", () => {
+  const get = (path) => fetch(path).then((r) => r.json()).catch(() => ({}));
+  Promise.all([get("/api/meta"), get("/api/setup")]).then(([m, first]) => {
+    applyMeta(m);
+    if (first.needed) showSetup();
+    else start();
+  });
 });

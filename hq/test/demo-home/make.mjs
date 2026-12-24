@@ -67,11 +67,16 @@ const EDGES = [
   [70, "qa", "backend", "msg", "field-app", "Forecast returns yesterday's wind after midnight UTC. Steps are in the task."],
   [52, "backend", "qa", "msg", "field-app", "Found it: the cache key ignored the date. Fix is on the way."],
   [36, "ceo", "designer", "wake", "brand-refresh", "Three directions for the logo, please. Keep the kite."],
-  [12, "ceo", "frontend", "wake", "kite-store", "Quantity editing should not reload the page."],
+  [13, "ceo", "frontend", "wake", "kite-store", "Quantity editing should not reload the page."],
+  [12, "ceo", "backend", "wake", "kite-store", "Return the new total with every quantity change."],
+  [11, "ceo", "qa", "wake", "kite-store", "Try the cart on a phone while it is being built."],
+  [6, "backend", "frontend", "msg", "kite-store", "The PATCH answer now carries the new total, so one request is enough."],
 ];
 const POSTS = [
   [310, "owner", "kite-store", "Can customers change the quantity in the cart without leaving the page?", ["ceo"]],
-  [308, "ceo", "kite-store", "Yes, that's task 4. Frontend starts on it today and QA tests it on a phone."],
+  [308, "ceo", "kite-store", "Not yet. I'll have it designed first, then built on the new endpoints."],
+  [176, "ceo", "kite-store", "The cart is designed and its endpoints are live:\n\n- Screens for phone and desktop, with the empty and sold-out states\n- Stock is checked on every change\n\nThe page itself is being built. One thing is stuck: payment webhooks need the provider's **test key**."],
+  [14, "owner", "kite-store", "Good. Quantity editing should feel instant, also on a phone.", ["ceo"]],
   [44, "designer", "brand-refresh", "Direction A is ready: a single folded kite that also reads as an arrow. B and C follow today."],
   [30, "owner", "brand-refresh", "A looks good. Try it in one color too.", ["designer"]],
   [28, "designer", "brand-refresh", "Will do. One color works better at small sizes anyway."],
@@ -185,11 +190,16 @@ export function make(home, kind = "v2") {
   });
   for (const [k, list] of Object.entries(DMS)) put(`agents/${k}/chat/hq-owner-${k}.jsonl`, lines(list.map(([m, from, text]) => ({ from, text, at: at(m) }))));
 
-  // Work logs: one finished run each, and Frontend and Designer at work right now.
+  // Work logs: what finished today, and five people at work right now, four of them on the store.
   const file = (min, project) => `${at(min).replace(/[:.]/g, "-")}__${project}.jsonl`;
   const call = (id, name, input) => ({ type: "assistant", message: { content: [{ type: "tool_use", id, name, input }] } });
   const result = (id, content, is_error = false) => ({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content, is_error }] } });
   const say = (text) => ({ type: "assistant", message: { content: [{ type: "text", text }] } });
+  let calls = 0;
+  const use = (name, input, out, bad) => {
+    const id = `c${++calls}`;
+    return [call(id, name, input), ...(out == null ? [] : [result(id, out, bad)])];
+  };
   const run = (agent, project, min, tasks, steps, over) => {
     const f = file(min, project);
     put(`agents/${agent}/live/${f}`, lines([{ type: "cf_start", agent, project, at: at(min), tasks }, ...steps, ...(over ? [{ type: "result", subtype: "success", duration_ms: over * MIN, num_turns: steps.length, total_cost_usd: 0.42 }, { type: "cf_end", code: 0, at: at(min - over) }] : [])]));
@@ -197,7 +207,14 @@ export function make(home, kind = "v2") {
   };
   run("backend", "field-app", 62, [{ id: 3, title: "Forecast service with caching" }], [say("The cache key leaves out the date, so the first request after midnight reads yesterday's file."), call("b1", "Edit", { file_path: "src/forecast/cache.ts" }), result("b1", "Updated"), call("b2", "Bash", { command: "bun test forecast", description: "Run the forecast tests" }), result("b2", "14 pass, 0 fail")], 14);
   run("writer", "help-center", 130, [{ id: 1, title: "Twelve articles from the support inbox" }], [say("Seven articles drafted. The returns article needs a decision on the 30-day window.")], 33);
+  run("ceo", "kite-store", 309, [], [...use("Read", { file_path: "projects/kite-store/project.json" }, "8 tasks"), ...use("Bash", { command: "bun tools/board.mjs add", description: "Add two tasks to the board" }, "#4 and #5 added")], 2);
+  run("designer", "kite-store", 298, [{ id: 1, title: "Product page, phone and desktop" }], [...use("Read", { file_path: "docs/brief.md" }, "# Kite Store"), ...use("Write", { file_path: "docs/design/cart.html" }, "File created"), ...use("Write", { file_path: "docs/design/cart-empty.html" }, "File created"), say("Cart screens are in docs/design.")], 35);
+  run("backend", "kite-store", 238, [{ id: 3, title: "Cart endpoints with stock checks" }], [...use("Read", { file_path: "docs/api/cart.md" }, "PATCH /cart/items/:id"), ...use("Edit", { file_path: "src/cart/routes.ts" }, "Updated"), ...use("Bash", { command: "bun test cart", description: "Run the cart tests" }, "1 fail: stock is not checked on update", true), ...use("Edit", { file_path: "src/cart/stock.ts" }, "Updated"), ...use("Bash", { command: "bun test cart", description: "Run the cart tests again" }, "22 pass, 0 fail")], 47);
+  run("ceo", "kite-store", 180, [], [...use("Read", { file_path: "projects/kite-store/project.json" }, "8 tasks"), say("Reporting to the owner.")], 4);
   put("agents/_running.json", {
+    "backend@kite-store": run("backend", "kite-store", 11, [{ id: 3, title: "Cart endpoints with stock checks" }], [...use("Edit", { file_path: "src/cart/routes.ts" }, "Updated"), ...use("Bash", { command: "bun test cart", description: "Running the cart tests" })]),
+    "qa@kite-store": run("qa", "kite-store", 7, [{ id: 7, title: "Full purchase on a phone" }], [...use("mcp__playwright__browser_navigate", { url: "https://preview.kitelabs.example/cart" })]),
+    "writer@kite-store": run("writer", "kite-store", 3, [{ id: 8, title: "Product descriptions for 24 kites" }], [...use("Read", { file_path: "docs/products.csv" }, "24 rows"), say("Shortening the cart's messages.")]),
     "frontend@kite-store": run("frontend", "kite-store", 9, [{ id: 4, title: "Cart page with quantity editing" }], [say("Quantity editing updates the row in place and asks the API for the new total."), call("f1", "Read", { file_path: "docs/api/cart.md" }), result("f1", "PATCH /cart/items/:id { quantity }"), call("f2", "Edit", { file_path: "src/cart/CartRow.tsx" })]),
     "designer@brand-refresh": run("designer", "brand-refresh", 4, [{ id: 1, title: "Three logo directions" }], [call("d1", "Write", { file_path: "docs/brand/direction-b.svg" }), result("d1", "File created"), say("Direction B turns the tail into a loose line that can carry the name.")]),
   });

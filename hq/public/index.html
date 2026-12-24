@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#27282c">
+<meta name="theme-color" content="#0f0f11">
 <meta name="color-scheme" content="dark">
 <title>Chatforce</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -15,7 +15,7 @@
 <body>
 <div id="login" class="login" data-tauri-drag-region hidden>
   <form class="login-card" id="login-form" novalidate>
-    <p class="login-mark"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#cf-mark"/></svg><span id="login-brand">Chatforce</span></p>
+    <p class="login-mark"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#cf-mark"/></svg></p>
     <h1 id="login-title">Log in</h1>
     <label for="pw" id="pw-label">Password</label>
     <input id="pw" type="password" autocomplete="current-password" required aria-describedby="login-err">
@@ -26,47 +26,32 @@
 
 <div id="setup" class="login" data-tauri-drag-region hidden></div>
 
+<!-- data-tauri-drag-region: in the desktop app these bars move the window (hq/desktop). -->
 <div id="app" class="app" hidden>
-  <!-- data-tauri-drag-region: in the desktop app this bar moves the window (hq/desktop). -->
-  <header class="titlebar" data-tauri-drag-region="deep">
-    <p class="tb-brand" id="tb-brand"></p>
-    <button class="jump-btn" id="jump-btn" type="button" aria-haspopup="dialog"></button>
-    <div class="tb-right"><p id="tb-status" role="status"></p><button class="tb-update" id="tb-update" type="button" hidden></button></div>
-  </header>
-  <div class="frame">
-    <aside class="sidebar" id="sidebar">
-      <header class="side-head" id="side-head"></header>
-      <nav class="side-scroll" id="channels"></nav>
-    </aside>
-    <main class="main">
-      <header class="topbar">
-        <button class="icon-btn only-mobile" id="nav-toggle" type="button"></button>
-        <h1 class="topbar-title" id="topbar-title"></h1>
-        <nav class="tabs" id="topbar-tabs"></nav>
-        <p class="topbar-topic" id="topbar-topic"></p>
-        <div class="topbar-tools" id="topbar-tools">
-          <button class="icon-btn only-mobile" id="jump-mobile" type="button" aria-haspopup="dialog"></button>
-          <button class="icon-btn on" id="members-toggle" type="button" aria-pressed="true"></button>
-          <div class="search" id="search">
-            <input id="q" type="search" autocomplete="off" spellcheck="false">
-          </div>
-        </div>
-      </header>
-      <div class="content">
-        <section class="channel" id="channel"></section>
-        <aside class="members" id="members"></aside>
-      </div>
-    </main>
-    <section class="userpanel" id="userpanel">
-      <span class="av av-32" id="me-av" data-key="owner" aria-hidden="true"></span>
-      <b class="up-name" id="me-name">Owner</b>
+  <aside class="sidebar" id="sidebar">
+    <header class="side-top" id="side-top" data-tauri-drag-region="deep"></header>
+    <div class="side-acts" id="side-acts"></div>
+    <nav class="side-scroll" id="channels"></nav>
+    <footer class="side-foot">
       <button class="icon-btn" id="settings-btn" type="button"></button>
-      <button class="icon-btn" id="logout" type="button"></button>
-    </section>
-  </div>
+      <a class="icon-btn" id="team-btn" href="#/team"></a>
+      <p id="tb-status" role="status"></p>
+      <button class="tb-update" id="tb-update" type="button" hidden></button>
+    </footer>
+  </aside>
+  <main class="main">
+    <header class="topbar" data-tauri-drag-region="deep">
+      <button class="icon-btn only-mobile" id="nav-toggle" type="button"></button>
+      <h1 class="topbar-title" id="topbar-title"></h1>
+      <nav class="tabs" id="topbar-tabs"></nav>
+      <div class="find" id="find" role="search" hidden><input id="q" type="search" autocomplete="off" spellcheck="false"></div>
+      <button class="icon-btn" id="panel-toggle" type="button" aria-pressed="false" hidden></button>
+    </header>
+    <section class="channel" id="channel"></section>
+  </main>
   <div class="scrim" id="scrim"></div>
+  <aside class="panel" id="panel" hidden></aside>
   <div class="popout" id="popout" role="dialog" hidden></div>
-  <div class="menu" id="menu" role="menu" hidden></div>
 </div>
 <div class="jump-back" id="jump" hidden></div>
 <div class="modal-back" id="modal" hidden></div>
@@ -85,6 +70,11 @@
 <script src="/settings.js"></script>
 <script src="/forms.js"></script>
 <script src="/workspaces.js"></script>
+<script src="/runs.js"></script>
+<script src="/home.js"></script>
+<script src="/panel.js"></script>
 <script src="/desktop.js"></script>
+<script src="/environments.js"></script>
+<script src="/pieces.js"></script>
 </body>
 </html>

@@ -706,11 +706,78 @@ describe("the page", () => {
     }
   });
 });
-test("links from when #/home was #/hq still open the same place", () => {
+test("an address opens its place, and links from earlier versions still do", () => {
   const at = (hash) => fromPage("app.js", ["parseRoute"], { location: { hash }, S: {} }).parseRoute();
-  for (const rest of ["", "/logs", "/overview", "/run/designer/x.jsonl", "/activity/m1"]) expect(at(`#/hq${rest}`)).toEqual(at(`#/home${rest}`));
-  expect(at("#/home/overview")).toMatchObject({ server: "hq", view: "overview" });
-  expect(at("#/home/activity/m1")).toMatchObject({ view: "activity", m: "m1" });
+  for (const h of ["", "#/", "#/home", "#/home/overview"]) expect(at(h)).toEqual({ server: "hq", view: "home" });
+  expect(at("#/p/store")).toEqual({ server: "store", view: "chat", m: undefined });
+  expect(at("#/p/store/chat/m1")).toMatchObject({ view: "chat", m: "m1" });
+  // What were pages of a project once are tabs beside its chat now; other scripts add more of them.
+  expect(at("#/p/store/tasks")).toEqual({ server: "store", view: "chat", tab: "tasks" });
+  expect(at("#/p/store/logs")).toEqual({ server: "store", view: "chat", tab: "work" });
+  expect(at("#/p/store/changes")).toMatchObject({ view: "chat", tab: "changes" });
+  expect(at("#/p/store/run/qa/x.jsonl")).toEqual({ server: "store", view: "chat", tab: "work", run: { agent: "qa", file: "x.jsonl" } });
+  // The team's own places moved to the Team page.
+  for (const old of ["home", "hq"]) {
+    expect(at(`#/${old}/activity/m1`)).toEqual(at("#/team/activity/m1"));
+    expect(at(`#/${old}/logs`)).toEqual(at("#/team/work"));
+    expect(at(`#/${old}/run/designer/x.jsonl`)).toEqual({ server: "hq", view: "run", a: "designer", b: "x.jsonl" });
+    expect(at(`#/${old}/dm/qa`)).toMatchObject({ server: "dm", view: "dm", a: "qa" });
+  }
+  expect(at("#/team/activity/m1")).toEqual({ server: "hq", view: "activity", m: "m1" });
+  expect(at("#/dm/qa/m2")).toEqual({ server: "dm", view: "dm", a: "qa", m: "m2" });
+});
+
+describe("rounds and runs in a chat", () => {
+  const MIN = 60_000;
+  const { roundsOf } = fromPage("runs.js", ["SILENCE", "roundsOf"]);
+  const chat = (...list) => list.map(([min, from], i) => ({ at: min * MIN, from, id: `m${i}` }));
+  const first = chat([0, "owner"], [1, "ceo"], [5, "ceo"], [40, "designer"], [60, "backend"], [90, "ceo"]);
+  test("a round folds between its order and the last word on it, once it is over", () => {
+    expect(roundsOf(first, [], false)).toEqual([{ from: 0, to: 90 * MIN, keep: "m5" }]);
+    expect(roundsOf(first, [], true)).toEqual([]);
+  });
+  test("the next order ends a round, and only the last one can still be going", () => {
+    const more = [...first, ...chat([100, "owner"], [101, "ceo"], [102, "ceo"], [103, "ceo"], [104, "qa"]).map((m) => ({ ...m, id: `n${m.id}` }))];
+    expect(roundsOf(more, [], true)).toEqual([{ from: 0, to: 90 * MIN, keep: "m5" }]);
+    expect(roundsOf(more, [], false).map((r) => r.keep)).toEqual(["m5", "nm4"]);
+  });
+  test("the Manager's orders count, several orders in a row are one, and a long silence starts anew", () => {
+    const list = chat([0, "manager"], [1, "owner"], [2, "ceo"], [3, "qa"], [4, "qa"], [5, "ceo"], [5 + 7 * 60, "writer"], [6 + 7 * 60, "qa"], [7 + 7 * 60, "qa"], [8 + 7 * 60, "ceo"]);
+    expect(roundsOf(list, [], false)).toEqual([{ from: MIN, to: 5 * MIN, keep: "m5" }, { from: 425 * MIN - 1, to: 428 * MIN, keep: "m9" }]);
+  });
+  test("little to hide stays as it is, and runs count as something to hide", () => {
+    const short = chat([0, "owner"], [1, "ceo"], [30, "ceo"]);
+    expect(roundsOf(short, [], false)).toEqual([]);
+    expect(roundsOf(short, [2 * MIN, 3 * MIN], false)).toEqual([{ from: 0, to: 30 * MIN, keep: "m2" }]);
+    expect(roundsOf(chat([0, "owner"], [1, "owner"]), [2 * MIN, 3 * MIN, 4 * MIN], false)).toEqual([]);
+    expect(roundsOf([], [], false)).toEqual([]);
+  });
+  test("a run in one line", () => {
+    const I18N = new Function("window", `${readFileSync(join(ROOT, "public/i18n.js"), "utf8")};return window.I18N`)({});
+    const { didText } = fromPage("runs.js", ["KIND", "didText"], { L: I18N.en, tr: (v, a) => (typeof v === "function" ? v(a) : v) });
+    expect(didText({ did: { Bash: 3, Read: 1, Edit: 1, Write: 1 }, ok: true })).toBe("Ran 3 commands, read 1 file, edited 2 files");
+    expect(didText({ did: {}, ok: true })).toBe("Worked");
+    expect(didText({ did: { mcp__x__y: 1 }, ok: false })).toBe("Failed · used 1 tool");
+    expect(didText({})).toBe("Worked");
+  });
+  test("finished runs say how they went, a few new logs at a time", async () => {
+    const h = await (await hq()).login();
+    const live = join(h.home, "agents/qa/live");
+    mkdirSync(live, { recursive: true });
+    const at = (m) => new Date(Date.UTC(2026, 0, 2, 3, m)).toISOString();
+    const log = (m, lines) => writeFileSync(join(live, `${at(m).replace(/[:.]/g, "-")}__field-app.jsonl`), lines.map((x) => JSON.stringify(x)).join("\n") + "\n");
+    const call = (name) => ({ type: "assistant", message: { content: [{ type: "tool_use", id: name, name, input: {} }] } });
+    for (let m = 0; m < 10; m++) log(m, [{ type: "cf_start", agent: "qa", project: "field-app", at: at(m) }, call("Read"), call("Bash"), call("Bash"), { type: "result", subtype: m ? "success" : "error", duration_ms: 90_000 }]);
+    const ask = async (v = "") => (await h.call(`/api/runs?project=field-app&v=${encodeURIComponent(v)}`)).j;
+    const one = await ask();
+    const mine = (j) => j.data.filter((r) => r.agent === "qa" && r.file.startsWith("2026-01-02"));
+    expect(mine(one).length).toBe(10);
+    expect(mine(one).some((r) => !r.end)).toBe(true);
+    const two = await ask(one.v);
+    expect(mine(two).every((r) => r.end && r.ms === 90_000 && r.did.Bash === 2 && r.did.Read === 1)).toBe(true);
+    expect(mine(two).at(-1)).toMatchObject({ ok: false, end: new Date(Date.parse(at(0)) + 90_000).toISOString() });
+    expect((await ask(two.v)).same).toBe(true);
+  });
 });
 test("an .env from when the names began with HQ_ still works", async () => {
   const h = await hq("v2", { env: { CHATFORCE_PASSWORD: "", HQ_PASSWORD: PASSWORD, HQ_COMPANY: "Old Name Ltd" } });

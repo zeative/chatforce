@@ -1,6 +1,6 @@
 "use strict";
 // The dialog that makes or changes a workspace: its name, and which projects belong to it. The switcher itself is the
-// menu under the name at the top of the sidebar (openServerMenu in app.js). Uses dialog() and confirmBox() from settings.js.
+// menu under the name at the top of the sidebar (openSpaceMenu in app.js). Uses dialog() and confirmBox() from settings.js.
 
 const spaceCall = (op, args) => api("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op, args }) });
 
@@ -52,7 +52,7 @@ async function editSpace(w) {
               offered.map((p) => {
                 const box = el("input", { type: "checkbox", onchange: () => (box.checked ? mine.add(p.slug) : mine.delete(p.slug)) });
                 box.checked = mine.has(p.slug);
-                return el("label", { class: "ws-row" }, icon("hash", "ico-16"), el("span", {}, p.name), box);
+                return el("label", { class: "ws-row" }, el("span", {}, p.name), box);
               }),
             ),
           ),

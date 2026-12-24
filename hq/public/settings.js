@@ -1,12 +1,34 @@
 "use strict";
-// Settings: a popup over the web app laid out like Discord's settings, at #/settings/<section>. The sidebar groups the
-// sections (Preferences, Agents, Code, Connections, System); each section is cards of rows: a label on the left, a
-// control on the right, and no explanations. `detail` is for facts only ("No key", "Active 2 h ago"). The server
-// describes its sections as data (GET /api/settings, see settings.mjs) and this file draws them; Appearance, Chat,
-// Notifications and Keybindings belong to this browser and are drawn from PREF here. Changes to the agents go to the
-// agent server and come back as a job; the page polls until it lands. Anything that needs typing or choosing opens a
-// dialog: see forms.js. Runs after app.js and uses its helpers (el, fill, icon, ICONS, $, api, toast, store, PREF, S,
-// member, avatar).
+// Settings: a popup over the web app, at #/settings/<section>. The sidebar groups the sections (Preferences, Agents,
+// Code, Connections, System); each section is cards of rows: a label on the left, a control on the right, and no
+// explanations. `detail` is for facts only ("No key", "Active 2 h ago"). The server describes its sections as data
+// (GET /api/settings, see settings.mjs) and this file draws them; Appearance, Chat, Notifications and Keybindings belong
+// to this browser and are drawn from PREF here. Changes to the agents go to the agent server and come back as a job; the
+// page polls until it lands. Anything that needs typing or choosing opens a dialog: see forms.js. Runs after app.js and
+// uses its helpers (el, fill, icon, ICONS, $, api, toast, store, PREF, S, member, avatar).
+//
+// A section of your own, from any script loaded after this one:
+//
+//   window.__cf.settingsSection({
+//     id: "environments",            // its address is #/settings/environments; one that exists is replaced
+//     title: "Environments",
+//     icon: "server",                // a name in ICONS; optional
+//     group: "Connections",          // the heading it goes under; optional
+//     render() {                     // called for every paint: return cards, or an element to draw it all yourself
+//       return [{
+//         title: "This computer", button: { label: "Add", run() {} },
+//         rows: [
+//           { kind: "item", id: "a", label: "Studio", detail: "Signed in", logo: "docker", status: "ok", badge: "This device", actions: [{ label: "Open", run() {} }, { label: "Remove", danger: true, confirm: "Remove Studio?", run() {} }] },
+//           { kind: "toggle", id: "b", label: "Reachable from other devices", value: true, onChange(on) {} },
+//           { kind: "info", label: "Address", value: "192.168.1.4", mono: true },
+//           { kind: "button", label: "Password", button: "Change", run() {} },
+//         ],
+//       }];
+//     },
+//   });
+//   window.__cf.paintSettings();     // when something it shows has changed
+//
+// Every `kind` that row() below draws can be used; `run` and `onChange` are for rows that don't go to the server.
 
 Object.assign(ICONS, {
   gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
@@ -49,7 +71,8 @@ const ACCENTS = {
   purple: { name: "Purple", c: "#9b7bf7", hover: "#ae93f8", text: "#cbbcfb", ink: "#1a1330" },
   yellow: { name: "Yellow", c: "#f0b232", hover: "#f3c158", text: "#f7d58f", ink: "#2a1f06" },
 };
-const TEXT_SIZES = { small: ["Small", 12.5, 17, 11.5, 10.5], default: ["Default", 13.5, 18, 12.5, 11], large: ["Large", 15, 20, 13.5, 12], larger: ["Larger", 16.5, 22, 15, 13] };
+// Name, chat text and its line, the interface, small print.
+const TEXT_SIZES = { small: ["Small", 12.5, 19, 12, 11], default: ["Default", 13.5, 21, 13, 12], large: ["Large", 15, 23, 14, 13], larger: ["Larger", 16.5, 25, 15.5, 14] };
 function applyPrefs() {
   const r = document.documentElement.style;
   const a = ACCENTS[PREF.accent] || ACCENTS.orange;
@@ -63,11 +86,11 @@ function applyPrefs() {
   const t = TEXT_SIZES[PREF.text] || TEXT_SIZES.default;
   r.setProperty("--fs", `${t[1]}px`);
   r.setProperty("--lh", `${t[2]}px`);
-  r.setProperty("--fs-sm", `${t[3]}px`);
-  r.setProperty("--fs-xs", `${t[4]}px`);
+  r.setProperty("--fs-ui", `${t[3]}px`);
+  r.setProperty("--fs-sm", `${t[4]}px`);
   document.body.classList.toggle("compact", !!PREF.compact);
   document.body.classList.toggle("calm", PREF.motion === false);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", "#27282c");
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", "#0f0f11");
 }
 function setPref(k, v) {
   PREF[k] = v;
@@ -75,7 +98,7 @@ function setPref(k, v) {
   applyPrefs();
   if (S.st) {
     renderAll();
-    if (typeof paintChannel === "function" && S.ch) paintChannel();
+    paintChannel();
   }
 }
 applyPrefs();
@@ -92,7 +115,7 @@ function openSettings(section) {
   const box = $("#settings");
   const first = box.hidden || box.classList.contains("closing");
   if (first) {
-    if (box.hidden) SET.from = SET.lastPlace || "#/home";
+    if (box.hidden) SET.from = SET.lastPlace || "#/";
     clearTimeout(SET.hideTimer);
     box.classList.remove("closing");
     box.hidden = false;
@@ -127,7 +150,7 @@ function closeSettings(elsewhere) {
   if (!settingsOpen()) return;
   hideSettings();
   SET.q = "";
-  const to = elsewhere || SET.from || "#/home";
+  const to = elsewhere || SET.from || "#/";
   S.backFromSettings = elsewhere ? null : to;
   if (location.hash !== to) location.hash = to;
   else S.backFromSettings = null;
@@ -154,9 +177,10 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+// `soon`: true asks again shortly, "once" asks although Settings is closed (the composers' controls come from here too).
 async function loadSettings(soon) {
   clearTimeout(SET.timer);
-  if (!settingsOpen()) return;
+  if (!settingsOpen() && !SET.waiting.size && soon !== "once") return;
   try {
     const j = await api(`/api/settings?v=${encodeURIComponent(SET.v || "")}`);
     if (!j.same) {
@@ -166,13 +190,14 @@ async function loadSettings(soon) {
       // Redrawing would throw away what you're typing or close an open list; that update waits for the next poll.
       SET.v = editingRow() ? null : j.v;
       if (settingsOpen() && !editingRow()) paintSettings();
+      paintControls();
     }
     // What the page was opened for (Hire, on the Team page), once there is something to show.
     const then = SET.then;
     SET.then = null;
     then?.();
   } catch (err) {
-    if (err.message !== "401" && !SET.data) fill($("#settings .set-body"), el("p", { class: "set-empty" }, `Settings didn't load: ${err.message}`));
+    if (err.message !== "401" && !SET.data && settingsOpen()) fill($("#settings .set-body"), el("p", { class: "set-empty" }, `Settings didn't load: ${err.message}`));
   }
   const busy = SET.waiting.size || SET.data?.jobs?.pending?.length;
   clearTimeout(SET.timer);
@@ -213,6 +238,7 @@ async function applySetting(row, args, rowId) {
   const body = { op: row.op, args: { ...(row.args || {}), ...args } };
   SET.busy.add(rowId);
   paintSettings();
+  paintControls();
   try {
     const j = await api("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     if (j.job) awaitJob(j.job, { rowId });
@@ -227,12 +253,13 @@ async function applySetting(row, args, rowId) {
   } catch (err) {
     SET.busy.delete(rowId);
     paintSettings();
+    paintControls();
     if (err.message !== "401") toast(err.message, "x");
     return false;
   }
 }
 async function runAction(a, rowId, face) {
-  if (a.run) return a.run(rowId);
+  if (a.run) return !a.confirm || (await confirmBox(a.confirm, a.label, a.danger)) ? a.run(rowId) : null;
   if (a.catalog) return openCatalog(a.catalog);
   if (a.command) return openCommand(a, face);
   if (a.inputs?.length) return openForm(a, { face, rowId });
@@ -327,9 +354,9 @@ function localSection(id) {
         title: "Desktop notifications",
         rows: [
           perm === "unsupported" ? { kind: "info", label: "This browser can't show notifications.", value: "" } : { kind: "toggle", id: "notify", label: "Notify me", detail: perm === "denied" ? (DESK ? "Blocked in System Settings" : "Blocked by the browser") : null, value: !!PREF.notify && perm === "granted", local: true, off: perm === "denied" },
-          { kind: "toggle", id: "nCommands", label: "Replies in #commands", value: PREF.nCommands !== false, local: true, off: !PREF.notify },
+          { kind: "toggle", id: "nCommands", label: "Replies from the Manager", value: PREF.nCommands !== false, local: true, off: !PREF.notify },
           { kind: "toggle", id: "nDms", label: "Direct messages", value: PREF.nDms !== false, local: true, off: !PREF.notify },
-          { kind: "toggle", id: "nChannels", label: "Every project channel", value: !!PREF.nChannels, local: true, off: !PREF.notify },
+          { kind: "toggle", id: "nChannels", label: "Every project", value: !!PREF.nChannels, local: true, off: !PREF.notify },
         ],
       },
     ];
@@ -341,7 +368,8 @@ function localSection(id) {
       {
         title: "Everywhere",
         rows: [
-          { kind: "keys", label: "Jump to a channel or person", keys: [MOD, "K"] },
+          { kind: "keys", label: "Jump to a project or person", keys: [MOD, "K"] },
+          { kind: "keys", label: "Find in what is open", keys: [MOD, "F"] },
           { kind: "keys", label: "Open or close Settings", keys: [MOD, ","] },
           { kind: "keys", label: "Close a menu, popout or this page", keys: ["Esc"] },
           { kind: "keys", label: "Move through a list or menu", keys: ["↑", "↓"] },
@@ -381,17 +409,29 @@ async function setLocal(row, v) {
 }
 
 // ---------- drawing ----------
-function sectionsOf() {
-  const d = SET.data;
-  const nav = d?.nav || [];
-  return nav.flatMap((g) => g.items.filter((it) => it.only !== "phone").map((it) => ({ ...it, group: g.heading })));
+// The server's sections, with the ones other scripts added in their place (see the top of this file).
+const OWN = new Map();
+function settingsSection(s) {
+  OWN.set(s.id, { icon: "gear", group: "Connections", ...s });
+  paintSettings();
 }
+function navOf() {
+  const nav = (SET.data?.nav || []).map((g) => ({ ...g, items: g.items.filter((it) => it.only !== "phone").map((it) => (OWN.has(it.id) ? { ...it, title: OWN.get(it.id).title } : it)) }));
+  for (const s of OWN.values()) {
+    if (nav.some((g) => g.items.some((it) => it.id === s.id))) continue;
+    const g = nav.find((x) => x.heading === s.group) ?? nav[nav.push({ heading: s.group, items: [] }) - 1];
+    g.items.push({ id: s.id, title: s.title, icon: s.icon });
+  }
+  return nav.filter((g) => g.items.length);
+}
+const sectionsOf = () => navOf().flatMap((g) => g.items);
 function cardsOf(id) {
-  const all = sectionsOf();
-  const meta = all.find((x) => x.id === id);
-  if (meta?.local) return localSection(id);
-  return SET.data?.sections?.[id] || [];
+  if (OWN.has(id)) return OWN.get(id).render() ?? [];
+  if (sectionsOf().find((x) => x.id === id)?.local) return localSection(id);
+  const cards = SET.data?.sections?.[id] || [];
+  return id === "access" && cards.length ? [...cards, { title: "This device", rows: [{ kind: "button", label: META.owner, button: L.logout, run: logout }] }] : cards;
 }
+const cardList = (id) => [cardsOf(id)].flat().filter((c) => !(c instanceof Node)); // what a search can look through
 const rowText = (r) => [r.label, r.detail, r.value && typeof r.value === "string" ? r.value : "", r.sub].filter(Boolean).join(" ").toLowerCase();
 
 function paintSettings() {
@@ -407,7 +447,7 @@ function paintSettings() {
   const same = box.dataset.shown === SET.section && !SET.q;
   const q = SET.q.trim().toLowerCase();
   const all = sectionsOf();
-  const hits = q ? all.filter((s) => s.title.toLowerCase().includes(q) || cardsOf(s.id).some((c) => (c.title || "").toLowerCase().includes(q) || (c.rows || []).some((r) => rowText(r).includes(q)))) : null;
+  const hits = q ? all.filter((s) => s.title.toLowerCase().includes(q) || cardList(s.id).some((c) => (c.title || "").toLowerCase().includes(q) || (c.rows || []).some((r) => rowText(r).includes(q)))) : null;
   const nav = el(
     "nav",
     { class: "set-nav", "aria-label": "Settings" },
@@ -428,8 +468,8 @@ function paintSettings() {
     el(
       "div",
       { class: "set-nav-scroll" },
-      (d?.nav || []).map((g) => {
-        const items = g.items.filter((it) => it.only !== "phone" && (!hits || hits.some((h) => h.id === it.id)));
+      navOf().map((g) => {
+        const items = g.items.filter((it) => !hits || hits.some((h) => h.id === it.id));
         if (!items.length) return null;
         return el(
           "div",
@@ -458,7 +498,7 @@ function paintSettings() {
       el("h1", { class: "set-title" }, `Results for “${SET.q.trim()}”`),
       hits.length
         ? hits.map((s) => {
-            const cards = cardsOf(s.id)
+            const cards = cardList(s.id)
               .map((c) => ({ ...c, rows: (c.rows || []).filter((r) => rowText(r).includes(q) || (c.title || "").toLowerCase().includes(q) || s.title.toLowerCase().includes(q)) }))
               .filter((c) => c.rows?.length);
             return [el("a", { class: "set-hit-h", href: `#/settings/${s.id}`, onclick: () => (SET.q = "") }, icon(s.icon, "ico-16"), s.title, icon("chevR", "ico-14")), cards.map((c) => card(c, s.id))];
@@ -466,8 +506,8 @@ function paintSettings() {
         : el("p", { class: "set-empty" }, "Nothing matches. Try another word."),
     ];
   } else {
-    const cards = cardsOf(SET.section);
-    body = [el("h1", { class: "set-title" }, meta?.title || "Settings"), d && !meta ? el("p", { class: "set-empty" }, "There's nothing here on this server.") : cards.map((c) => card(c, SET.section))];
+    const cards = [cardsOf(SET.section)].flat();
+    body = [el("h1", { class: "set-title" }, meta?.title || "Settings"), d && !meta ? el("p", { class: "set-empty" }, "There's nothing here on this server.") : cards.map((c) => (c instanceof Node ? c : card(c, SET.section)))];
   }
   const main = el(
     "main",
@@ -478,7 +518,6 @@ function paintSettings() {
       el("button", { class: "icon-btn set-menu", type: "button", "aria-label": "Sections", onclick: () => ((SET.mobileNav = true), paintSettings()) }, icon("chevL", "ico-20")),
       el("span", { class: "set-head-title" }, meta?.title || "Settings"),
       el("button", { class: "icon-btn set-x", type: "button", "aria-label": "Close settings", onclick: () => closeSettings() }, icon("x", "ico-18")),
-      el("span", { class: "set-esc", "aria-hidden": "true" }, "ESC"),
     ),
     el("div", { class: "set-body" }, el("div", { class: "set-page" }, body)),
   );
@@ -589,11 +628,11 @@ function meterBar(label, v, text) {
 
 function row(r, id) {
   const busy = SET.busy.has(id);
-  const change = (v) => (r.local ? setLocal(r, v) : applySetting(r, { [r.valueKey || "value"]: v }, id));
+  const change = (v) => (r.onChange ? r.onChange(v) : r.local ? setLocal(r, v) : applySetting(r, { [r.valueKey || "value"]: v }, id));
   const base = (control, extra = "") => el("div", { class: `set-row ${extra} ${r.off ? "off" : ""}` }, lead(r), texts(r), control ? el("div", { class: "set-ctl" }, busy ? icon("loader", "ico-16 spin") : null, control) : null);
   switch (r.kind) {
     case "toggle":
-      return base([rowActions(r, id, { inMenu: true }), el("button", { class: "set-switch", type: "button", role: "switch", "data-act": `${id}:switch`, "aria-checked": r.value ? "true" : "false", "aria-label": r.label, disabled: busy || r.off || null, onclick: () => (r.local || r.op ? change(!r.value) : null) }, el("i"))], "toggle");
+      return base([rowActions(r, id, { inMenu: true }), el("button", { class: "set-switch", type: "button", role: "switch", "data-act": `${id}:switch`, "aria-checked": r.value ? "true" : "false", "aria-label": r.label, disabled: busy || r.off || null, onclick: () => (r.local || r.op || r.onChange ? change(!r.value) : null) }, el("i"))], "toggle");
     case "pair":
       return pairRow();
     case "select":
@@ -660,11 +699,12 @@ const browserName = () => {
 // A dropdown that can show logos, which the browser's own <select> can't. The list floats over the popup, so it isn't cut
 // off by it. Arrows, Home, End and typing move through it; more than ten entries get a filter. Options with a `group` sit
 // under its heading.
-function pickButton(options, value, { label, id, off, wide, onPick }) {
+// On a composer (`cls`) the button is plain text; an option's `face` is what it says there.
+function pickButton(options, value, { label, id, off, wide, cls, onPick }) {
   const cur = options.find((o) => o.value === value);
   const face = (o) => (o?.avatar ? avatar(o.avatar, 20) : o?.logo ? logo(o.logo, "ico-16") : o?.icon ? icon(o.icon, "ico-16") : null);
-  const btn = el("button", { class: `set-select set-pick ${wide ? "wide" : ""}`, type: "button", "aria-haspopup": "listbox", "aria-expanded": "false", "aria-label": `${label}: ${cur?.label ?? value}`, "data-pick": id, disabled: off || null }, face(cur), el("span", {}, cur?.label ?? value));
-  btn.addEventListener("click", () => (PICK.btn === btn ? closePick() : openList()));
+  const btn = el("button", { class: cls ?? `set-select set-pick ${wide ? "wide" : ""}`, type: "button", "aria-haspopup": "listbox", "aria-expanded": "false", "aria-label": `${label}: ${cur?.label ?? value}`, "data-pick": id, disabled: off || null }, face(cur), el("span", {}, cur?.face ?? cur?.label ?? value), cls ? icon("chevD", "ico-12") : null);
+  btn.addEventListener("click", () => (PICK.id === id ? closePick() : openList()));
   btn.addEventListener("keydown", (e) => ["ArrowDown", "ArrowUp"].includes(e.key) && (e.preventDefault(), openList()));
   function openList() {
     const list = el("div", { class: "set-pop-list", role: "listbox", "aria-label": label });
@@ -715,7 +755,8 @@ function pickButton(options, value, { label, id, off, wide, onPick }) {
 // page scrolls, and closes once the button is out of sight.
 function floatPop(btn, id, pop, min = 220) {
   closePick(false);
-  Object.assign(PICK, { btn, id, node: pop, min });
+  // Under a composer's left controls it starts where they do; anywhere else it ends where its button ends.
+  Object.assign(PICK, { btn, id, node: pop, end: min && !btn.matches(".strip .ctl, .ctls:first-of-type .ctl") });
   btn.setAttribute("aria-expanded", "true");
   (settingsOpen() ? $("#settings") : document.body).append(pop);
   const b = btn.getBoundingClientRect();
@@ -726,9 +767,9 @@ function floatPop(btn, id, pop, min = 220) {
   placePop();
 }
 function placePop() {
-  const { btn, node, min, above } = PICK;
+  const { btn, node, end, above } = PICK;
   const b = btn.getBoundingClientRect();
-  node.style.left = `${Math.max(8, Math.min(min ? b.right - node.offsetWidth : b.left, innerWidth - node.offsetWidth - 8))}px`;
+  node.style.left = `${Math.max(8, Math.min(end ? b.right - node.offsetWidth : b.left, innerWidth - node.offsetWidth - 8))}px`;
   node.style.top = `${above ? Math.max(8, b.top - node.offsetHeight - 4) : b.bottom + 4}px`;
 }
 function followPop(e) {
@@ -743,7 +784,7 @@ function closePick(refocus = true) {
   if (!PICK.node) return;
   PICK.node.remove();
   const id = PICK.id;
-  PICK.btn = PICK.node = null;
+  PICK.btn = PICK.node = PICK.id = null;
   document.querySelectorAll('[data-pick][aria-expanded="true"]').forEach((b) => b.setAttribute("aria-expanded", "false"));
   // The row may have been redrawn while the list was open; its button keeps the same id.
   if (refocus) document.querySelector(`[data-pick="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
@@ -890,7 +931,7 @@ const DICT = { rec: null, chunks: [], stream: null, btn: null, recog: null };
 function dictateButton(ta, after) {
   const engine = () => S.st?.voice?.dictation || "device";
   const Recog = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const btn = el("button", { class: "icon-btn mic-btn", type: "button", "aria-label": "Voice typing", "data-tip": "Voice typing" }, icon("mic", "ico-20"));
+  const btn = el("button", { class: "icon-btn mic-btn", type: "button", "aria-label": "Voice typing", "data-tip": "Voice typing" }, icon("mic", "ico-18"));
   const insert = (text) => {
     if (!text) return;
     const s = ta.selectionStart ?? ta.value.length, e = ta.selectionEnd ?? ta.value.length;
@@ -906,7 +947,7 @@ function dictateButton(ta, after) {
     btn.classList.toggle("on", on);
     btn.classList.toggle("wait", !!wait);
     btn.setAttribute("aria-pressed", on ? "true" : "false");
-    fill(btn, icon(wait ? "loader" : on ? "stop" : "mic", `ico-20 ${wait ? "spin" : ""}`));
+    fill(btn, icon(wait ? "loader" : on ? "stop" : "mic", `ico-18 ${wait ? "spin" : ""}`));
     btn.dataset.tip = wait ? "Turning it into text…" : on ? "Stop" : "Voice typing";
   };
   btn.addEventListener("click", async () => {
@@ -971,9 +1012,9 @@ function hqStateChanged(prev, next) {
     const n = new Notification(title, { body, icon: "/apple-touch-icon.png", tag: to });
     n.onclick = () => (window.focus(), (location.hash = to), n.close());
   };
-  if (PREF.nCommands !== false && b.commands && b.commands !== a.commands) say("#commands", "The Manager answered.", "#/commands");
+  if (PREF.nCommands !== false && b.commands && b.commands !== a.commands) say(member("manager").name, "Sent you a message.", "#/commands");
   if (PREF.nDms !== false) for (const [k, at] of Object.entries(b.dms || {})) if (at && at !== a.dms?.[k]) say(member(k).name, "Sent you a message.", `#/dm/${k}`);
-  if (PREF.nChannels) for (const [p, at] of Object.entries(b.projects || {})) if (at !== a.projects?.[p] && a.projects?.[p]) say(`#${p}`, "New activity.", `#/p/${p}`);
+  if (PREF.nChannels) for (const [p, at] of Object.entries(b.projects || {})) if (at !== a.projects?.[p] && a.projects?.[p]) say(projectName(p), "New activity.", `#/p/${p}`);
 }
 
 // ---------- entry points ----------
@@ -986,4 +1027,4 @@ function hqStateChanged(prev, next) {
     btn.addEventListener("click", () => (location.hash = "#/settings"));
   }
 }
-if (SETTINGS_HASH.test(location.hash)) queueMicrotask(() => !$("#app").hidden && settingsRoute());
+window.__cf = Object.assign(window.__cf ?? {}, { settingsSection, paintSettings });
