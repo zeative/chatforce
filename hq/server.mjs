@@ -18,6 +18,7 @@ import { join, extname } from "node:path";
 import { createHmac, randomUUID } from "node:crypto";
 import { isIP } from "node:net";
 import { settingsModule, authModule } from "./settings.mjs";
+import { pieces } from "./pieces.mjs";
 import { readBytes, readTail, readJson, parseJson, parseLines, plainText, cut, cutStart, clean, isObj, obj, objects, str, num, when } from "./files.mjs";
 
 const DATA = process.env.DATA_DIR || "/data";
@@ -1203,6 +1204,7 @@ Bun.serve({
       return new Response("Bad request", { status: 400 });
     }
     if (url.pathname === "/healthz") return new Response("ok");
+    if (/^\/(p|api\/pieces)\//.test(`${url.pathname}/`)) return pieces(req, url, { DATA, STATE, json, listDir, projects, members, lead, validSession, sameOrigin, smallJson, overLimit, countSent, drop });
     if (url.pathname.startsWith("/api/")) {
       try {
         return await squeeze(req, await api(req, url, server));
