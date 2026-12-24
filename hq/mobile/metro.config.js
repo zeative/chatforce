@@ -10,7 +10,7 @@ const config = getDefaultConfig(__dirname);
 if (process.env.EXPO_PUBLIC_LOOK === 'android') {
   const src = path.join(__dirname, 'src') + path.sep;
   const dev = path.join(__dirname, 'dev') + path.sep;
-  const standIn = { 'expo-router/native-tabs': `${dev}native-tabs.tsx`, 'react-native-safe-area-context': `${dev}safe-area.ts` };
+  const standIn = { 'expo-router/native-tabs': `${dev}native-tabs.tsx`, 'react-native-safe-area-context': `${dev}safe-area.ts`, '@expo/ui/jetpack-compose': `${dev}compose.tsx` };
   config.resolver.resolveRequest = (context, name, platform) => {
     if (platform === 'web' && standIn[name] && context.originModulePath.startsWith(src)) return { type: 'sourceFile', filePath: standIn[name] };
     const found = context.resolveRequest(context, name, platform);

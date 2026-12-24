@@ -9,6 +9,7 @@ import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Asker } from '@/components/asker';
+import { Back } from '@/components/back';
 import { Opening } from '@/components/opening';
 import { S } from '@/components/settings';
 import { android } from '@/platform';
@@ -86,6 +87,7 @@ export default function RootLayout() {
                   <Stack.Screen name="viewer" options={{ presentation: 'fullScreenModal', animation: 'fade', contentStyle: { backgroundColor: '#000' } }} />
                 </Stack.Protected>
               </Stack>
+              <Back />
               <Asker />
             </ThemeProvider>
           </StoreProvider>
