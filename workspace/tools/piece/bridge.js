@@ -137,7 +137,8 @@
     moved();
     new ResizeObserver(moved).observe(doc.body);
   };
-  if (doc.readyState === "complete") ready();
-  else addEventListener("load", ready);
-  doc.fonts?.ready.then(moved);
+  // With its own letters in place, but not waiting long for them.
+  const soon = () => Promise.race([doc.fonts?.ready, new Promise((r) => setTimeout(r, 800))]).then(ready);
+  if (doc.readyState === "complete") soon();
+  else addEventListener("load", soon);
 })();

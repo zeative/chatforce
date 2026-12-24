@@ -1,1 +1,31 @@
-{ "version": "0.1.17-dev", "base": "https://example.invalid", "files": {} }
+{
+  "version": "0.1.17-1",
+  "base": "https://github.com/zeative/chatforce/releases/download/engine-0.1.17-1",
+  "files": {
+    "darwin-arm64": {
+      "name": "chatforce-engine-0.1.17-1-darwin-arm64.tar.gz",
+      "size": 55661524,
+      "sha256": "9f483e9755fc06c61167da3b5d401b731f14e5f5793f61bc7c02961c377c1288"
+    },
+    "darwin-x64": {
+      "name": "chatforce-engine-0.1.17-1-darwin-x64.tar.gz",
+      "size": 60035575,
+      "sha256": "c818b8df75d963c28fca010e54cb63021ccd7b7248c61f46d73e382c4b729435"
+    },
+    "linux-arm64": {
+      "name": "chatforce-engine-0.1.17-1-linux-arm64.tar.gz",
+      "size": 59945724,
+      "sha256": "811170e34fef67df2287e277961fd3904d05563556ccf76dffa26b798850c46f"
+    },
+    "linux-x64": {
+      "name": "chatforce-engine-0.1.17-1-linux-x64.tar.gz",
+      "size": 62821808,
+      "sha256": "781909f5068d8cf0e8c7c1566d21bb9e4b554a72932ff9808d4911ff276f77b6"
+    },
+    "win32-x64": {
+      "name": "chatforce-engine-0.1.17-1-win32-x64.zip",
+      "size": 57640675,
+      "sha256": "18486096e62c66898fff09825976a354ddce85696921bba65b40280a2999a68f"
+    }
+  }
+}

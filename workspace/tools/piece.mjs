@@ -328,7 +328,7 @@ export async function show(p, me, note, { ids = [], exe } = {}) {
   const thumb = pic("thumb.webp");
   const x = {
     by: me, kind: made.kind, title: made.title, note: said(note),
-    views: made.views.map((v) => (looked && seen.sizes?.[viewKey(v)] ? { ...v, h: seen.sizes[viewKey(v)] } : v)),
+    views: made.views.map((v) => (looked && seen.sizes?.[viewKey(v)] ? { ...v, h: seen.sizes[viewKey(v)], auto: undefined } : v)),
     files: put(made.files), built: put(made.built),
     downloads: [...(pdf ? [{ id: "pdf", name: "PDF", body: pdf }] : []), ...made.downloads].map((d) => ({ id: d.id, name: d.name, file: keepFile(p, d.body), size: d.body.length })),
     ...(thumb ? { thumb: keepFile(p, thumb) } : {}), ...(looked && seen.pages ? { pages: seen.pages } : {}), ...(ids.length ? { fixes: ids } : {}),

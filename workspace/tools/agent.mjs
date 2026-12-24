@@ -399,12 +399,13 @@ async function look(refresh = false) {
   const list = await engine.agents({ refresh });
   const agents = list.filter((p) => CODERS[p.driver] && p.instanceId === p.driver).map((p) => ({
     ...CODERS[p.driver], driver: p.driver,
-    state: !p.installed ? "missing" : p.status === "ready" ? "ready" : p.auth?.status === "unauthenticated" ? "signed_out" : p.status === "warning" ? "checking" : "missing",
+    state: p.status === "warning" || p.status === "disabled" ? "checking" : !p.installed ? "missing" : p.status === "ready" ? "ready" : p.auth?.status === "unauthenticated" ? "signed_out" : "missing",
     version: p.version ?? null,
     ...(p.driver === "codex" && p.status === "ready" && !codexSandbox() ? { sandbox: false } : {}),
     models: (p.models ?? []).slice(0, 200).map((m) => ({ id: m.slug, label: m.name ?? m.slug })),
   }));
   sayEngine({ state: "ready", agents });
+  return agents.some((a) => a.state === "checking");
 }
 async function startEngine() {
   for (let wait = 5000; ; wait = Math.min(wait * 2, 5 * 60_000)) {
@@ -412,7 +413,7 @@ async function startEngine() {
       sayEngine({ state: "starting" });
       await engine.ready();
       await configure();
-      await look();
+      for (let i = 0; (await look()) && i < 30; i++) await sleep(500);
       break;
     } catch (e) {
       console.error(`[${new Date().toISOString()}] engine: ${e.message}`);
