@@ -34,7 +34,15 @@ const local = (cwd) => git(cwd, "for-each-ref", "--format=%(refname:short)", "re
 const branch = (cwd) => spawnSync("git", ["symbolic-ref", "--short", "-q", "HEAD"], { cwd, encoding: "utf8" }).stdout.trim() || null;
 const CALL = {
   "vcs.refreshStatus": ({ cwd }) => ({ isRepo: true, refName: branch(cwd), isDefaultRef: branch(cwd) === "main", headSha: has(cwd, "HEAD") ? git(cwd, "rev-parse", "HEAD").trim() : undefined, pr: null }),
-  "review.getDiffPreview": ({ cwd, sourceKind, commitSha, ignoreWhitespace }) => {
+  // Like the engine: a patch is cut after so many characters, a single file is asked for by its name, and with too many
+  // new files (here: a file called "too many") there is no list at all.
+  "review.getDiffPreview": (q) => {
+    const { sources: [s] } = CALL.compared(q);
+    if (q.file) return { sources: [{ ...s, files: undefined, diff: s.diff.split(/^(?=diff --git )/m).filter((p) => p.includes(` b/${q.file.path}\n`)).join("") }] };
+    const most = Number(process.env.PATCH_MAX) || 120_000;
+    return { sources: [{ ...s, ...(existsSync(join(q.cwd, "too many")) ? { files: undefined, truncated: true } : {}), ...(s.diff.length > most ? { diff: `${s.diff.slice(0, most)}\n\n[truncated]`, truncated: true } : {}) }] };
+  },
+  compared: ({ cwd, sourceKind, commitSha, ignoreWhitespace }) => {
     if (commitSha) return { sources: [{ kind: "commit", title: "Commit", commitSubject: git(cwd, "log", "-1", "--format=%s", commitSha).trim(), baseRef: null, headRef: commitSha, ...compare(cwd, has(cwd, `${commitSha}^`) ? `${commitSha}^` : EMPTY, [commitSha], ignoreWhitespace) }] };
     const base = sourceKind === "branch-range" ? "main" : "HEAD";
     // New files are compared as well, on a list of their own: the repository's stays as it is.

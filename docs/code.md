@@ -15,8 +15,9 @@ All answers are JSON. An error is `{ "error": "A sentence." }`; when the agents 
 
 | `GET /api/code/<slug>/…` | |
 | --- | --- |
-| `git?repo=&fresh=1` | `{ repos, repo, is, branch, main, sha, remote, upstream, ahead, behind, files, add, del, pr, busy }`. With `fresh=1` the remote is asked as well |
-| `diff?repo=&of=&space=1` | `of` is `changes`, `branch`, a commit, or `run:<agent>/<log file>`. `{ of, title, base, head, files: [{ path, from, kind, add, del }], patch, cut }`. `space=1` leaves changes of whitespace out |
+| `git?repo=&fresh=1` | `{ repos, repo, is, branch, main, sha, remote, upstream, ahead, behind, files, count, add, del, pr, busy }`. `files` are at most 2,000; `count`, `add` and `del` are about all of them. With `fresh=1` the remote is asked as well |
+| `diff?repo=&of=&space=1` | `of` is `changes`, `branch`, a commit, or `run:<agent>/<log file>`. `{ of, title, base, head, files: [{ path, from, kind, add, del }], count, add, del, patch, cut }`. `space=1` leaves changes of whitespace out |
+| `diff?…&path=&from=` | One file (`from`: its name before): `{ of, path, patch, cut }`. The engine stops a patch after 120,000 characters. Then `cut` is true, `patch` has the files that fit in whole, and the others are asked for like this, up to a megabyte each |
 | `commits?repo=` | The newest 100: `{ commits: [{ sha, subject, at, by }], more }` |
 | `branches?repo=&q=` | `{ branches: [{ name, current, main, remote }], more }` |
 | `files?path=` | One folder: `{ path, entries: [{ path, kind, ignored }], more }` |

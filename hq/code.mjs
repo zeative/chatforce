@@ -13,7 +13,7 @@ const LOOK_MS = 25_000; // how long one request waits for its answer
 const WORK_MS = 1500; // a commit or a push says after this what it is doing, and is asked about again
 const LOST_MS = 10 * 60_000;
 const MAX_SAVE = 4_500_000; // a file's text as JSON
-const READS = { git: ["repo", "fresh"], diff: ["repo", "of", "space"], commits: ["repo"], branches: ["repo", "q"], files: ["path"], find: ["q", "in"], file: ["path"], raw: ["path"] };
+const READS = { git: ["repo", "fresh"], diff: ["repo", "of", "space", "path", "from"], commits: ["repo"], branches: ["repo", "q"], files: ["path"], find: ["q", "in"], file: ["path"], raw: ["path"] };
 const WORK = { commit: ["message", "files", "push", "pr", "branch"], push: [], pr: ["branch"], pull: [], branch: ["name"], switch: ["name"], init: [], publish: ["name", "private"], discard: ["files"], undo: ["undo"], save: ["path", "text", "was", "force"] };
 const SHOWN = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/svg+xml", "application/pdf"]);
 // A picture or a PDF opened by its own address runs nothing and loads nothing.

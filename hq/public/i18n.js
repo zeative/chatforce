@@ -139,6 +139,7 @@ window.I18N = {
       repo: "Repository",
       nFiles: ({ n }) => `${n} ${n === 1 ? "file" : "files"}`,
       ofFiles: ({ n, all }) => `${n} of ${all} ${all === 1 ? "file" : "files"}`,
+      andMore: ({ n }) => `And ${n} more ${n === 1 ? "file" : "files"}`,
       nLines: ({ n }) => `${n} unchanged ${n === 1 ? "line" : "lines"}`,
       kinds: { new: "New", deleted: "Deleted", "rename-pure": "Renamed", "rename-changed": "Renamed" },
       none: "Nothing changed",

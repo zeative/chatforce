@@ -414,8 +414,10 @@ function boxesOf(d) {
   for (const f of files) {
     const text = by.get(f.path) ?? null;
     const old = had.get(f.path);
-    if (old && old.text === text && old.f.kind === f.kind) (old.f = f), next.set(f.path, old), paintBoxHead(old);
-    else {
+    if (old && old.text === text && old.f.kind === f.kind) {
+      (old.f = f), next.set(f.path, old), paintBoxHead(old);
+      if (text == null) old.open ? askBox(old) : (old.rows = null);
+    } else {
       old?.body?.end();
       next.set(f.path, makeBox(d, f, text, of, old?.open ?? (d.opened?.has(`${key}|${f.path}`) || small)));
     }
@@ -485,16 +487,51 @@ function openBox(b, open, quick = true) {
     if (b.node.getBoundingClientRect().top < d.list.getBoundingClientRect().top) b.node.scrollIntoView({ block: "start" });
     return;
   }
-  b.rows ??= b.text == null ? null : patchRows(b.text);
+  if (b.text != null) b.rows ??= patchRows(b.text);
+  fillBox(b, quick);
+}
+// The whole patch has room for so much; a file it left out is asked for by itself, when its box comes into view.
+const LANES = Array.from({ length: 4 }, () => Promise.resolve());
+let lane = 0;
+function askBox(b) {
+  const { d, f } = b;
+  if (b.asking) return;
+  const here = () => b.open && d.boxes.get(f.path) === b;
+  lane = (lane + 1) % LANES.length;
+  b.asking = LANES[lane] = LANES[lane].then(async () => {
+    try {
+      if (!here()) return;
+      const j = await api(codeUrl(d.slug, "diff", { repo: d.repo, of: b.of, path: f.path, ...(f.from ? { from: f.from } : {}), ...(LOOK.space ? { space: 1 } : {}) }));
+      if (!here() || (b.rows && b.own === j.patch)) return;
+      Object.assign(b, { own: j.patch, rows: j.patch || !j.cut ? patchRows(j.patch) : { rows: [], large: true } });
+    } catch (e) {
+      if (e.message === "401" || !here() || b.rows) return;
+      b.rows = { rows: [], says: e.message };
+    } finally {
+      b.asking = null;
+    }
+    fillBox(b, true);
+  });
+}
+function fillBox(b, quick) {
+  const { d, f } = b;
+  b.body?.end();
+  b.body = null;
+  b.inside?.remove();
   const path = pathIn(d, f.path);
-  if (b.rows?.rows.length) {
+  if (!b.rows) {
+    b.inside = el("div", { class: "cf-none" }, shimmer(L.loading));
+    b.inside.body = { draw: () => b.rows ?? askBox(b), clear() {} };
+    b.node.append(b.inside);
+    seenIn(d.list).observe(b.inside);
+  } else if (b.rows.rows.length) {
     b.body = new CodeBody({ scroller: d.list, width: () => d.width, path, what: "changes", label: path, quick, onGap: (body, gap) => fillGap(b, body, gap) });
     b.inside = b.body.node;
     b.node.append(b.inside);
     if (d.width) b.body.set(b.rows.rows, { two: sideBySide(d), wrap: LOOK.wrap });
   } else {
-    const pic = b.rows?.binary && f.kind !== "deleted" && IMAGE.test(f.path) && b.of === "changes";
-    b.inside = el("div", { class: "cf-none" }, pic ? imageTile({ url: rawUrl(d.slug, path), name: nameOfPath(path) }) : b.rows == null ? C.tooLarge : b.rows.binary ? C.binary : (C.kinds[f.kind] ?? C.none));
+    const pic = b.rows.binary && f.kind !== "deleted" && IMAGE.test(f.path) && b.of === "changes";
+    b.inside = el("div", { class: "cf-none" }, pic ? imageTile({ url: rawUrl(d.slug, path), name: nameOfPath(path) }) : b.rows.large ? C.tooLarge : (b.rows.says ?? (b.rows.binary ? C.binary : (C.kinds[f.kind] ?? C.none))));
     b.node.append(b.inside);
   }
 }
@@ -694,12 +731,10 @@ function paintChanges(d) {
   paintCommit(d, at);
   const j = d.diff?.key === d.diffKey || d.diff?.of === sourceOf(d) ? d.diff : null;
   const files = j?.files ?? [];
-  const add = files.reduce((n, f) => n + f.add, 0);
-  const del = files.reduce((n, f) => n + f.del, 0);
   patchKids(bar2, [
     sourceControl(d),
-    files.length ? el("span", { class: "cx-sum num" }, tr(C.nFiles, { n: files.length })) : null,
-    files.length ? plusMinus(add, del) : null,
+    files.length ? el("span", { class: "cx-sum num" }, tr(C.nFiles, { n: j.count })) : null,
+    files.length ? plusMinus(j.add, j.del) : null,
     el("span", { class: "gap-x" }),
     el("button", { type: "button", class: "icon-btn", "aria-label": C.view, "data-tip": C.view, "aria-haspopup": "menu", onclick: (e) => menuAt(e.currentTarget, viewItems(d), C.view) }, icon("sliders")),
   ]);
@@ -709,7 +744,7 @@ function paintChanges(d) {
   d.drawn = key;
   if (!j) return patchKids(d.list, [el("div", { class: "cx-none" }, d.diffErr ? el("p", {}, d.diffErr) : shimmer(L.loading))]);
   const shown = [...d.boxes.values()].filter((b) => matches(b.f.path));
-  patchKids(d.list, shown.length ? [shown.map((b) => b.node), j.cut ? el("p", { class: "cx-cut" }, C.cut) : null] : [el("div", { class: "cx-none" }, S.q && files.length ? noResults() : el("p", {}, C.none))]);
+  patchKids(d.list, shown.length ? [shown.map((b) => b.node), j.count > files.length ? el("p", { class: "cx-cut" }, tr(C.andMore, { n: j.count - files.length })) : null] : [el("div", { class: "cx-none" }, S.q && files.length ? noResults() : el("p", {}, C.none))]);
 }
 const commitKey = (d) => (d.commit ? `${[...d.commit.off]}|${!!d.doing}` : "");
 function viewItems(d) {
@@ -744,8 +779,10 @@ function paintCommit(d, at) {
     d.form = el("form", { class: "cx-commit", onsubmit: (e) => (e.preventDefault(), send()) }, ta, el("footer", {}));
     d.form.ta = ta;
   }
-  const all = d.git.files.length;
-  const n = all - c.off.size;
+  const listed = d.git.files.length;
+  const all = d.git.count;
+  // Everything goes in, or what is ticked in the list: a file beyond its end can't be ticked.
+  const n = c.off.size ? listed - c.off.size : all;
   const every = el("input", { type: "checkbox", class: "tick", checked: n > 0, "data-on": String(n > 0), disabled: !!d.doing, onchange: () => ((d.commit.off = n > 0 ? new Set(d.git.files.map((f) => f.path)) : new Set()), renderPanel()) });
   every.indeterminate = n > 0 && n < all;
   d.form.ta.disabled = !!d.doing;
