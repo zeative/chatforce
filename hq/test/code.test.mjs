@@ -196,6 +196,24 @@ describe("the repository", () => {
     expect(await act("switch", { name: "main" })).toMatchObject({ branch: "main" });
     expect(await act("pull")).toMatchObject({ ok: true, pulled: false });
   });
+  test("others in its folder are left alone, and don't stop it", async () => {
+    // One with a commit and one without: Git would add a bare reference to the first and refuse because of the second.
+    for (const d of ["apps/one", "two"]) mkdirSync(join(root, d), { recursive: true }), git(join(root, d), "init", "-q", "-b", "main"), put(`${d}/index.html`, "hi\n");
+    git(join(root, "apps/one"), "add", "."), git(join(root, "apps/one"), "commit", "-qm", "One");
+    // A newer project, whose board Git was told to ignore from the start.
+    git(root, "rm", "-q", "--cached", "project.json"), git(root, "commit", "-qm", "No board");
+    put("a.txt", "again\n"), put("more.txt", "more\n");
+    const changed = async () => (await get("git")).files.map((f) => f.path);
+    expect(await changed()).toEqual(["a.txt", "more.txt"]);
+    expect((await get("diff?of=changes")).patch).not.toContain("Subproject");
+    const all = await act("discard", { files: null });
+    expect([all.status, await changed(), git(root, "stash", "list").split("\n").length]).toEqual([200, [], 2]);
+    expect(await act("undo", { id: all.undo })).toMatchObject({ ok: true });
+    expect(await act("commit", { message: "Without them", files: null })).toMatchObject({ ok: true, commit: { subject: "Without them" } });
+    expect(git(root, "show", "--name-only", "--format=", "HEAD").trim().split("\n")).toEqual(["a.txt", "more.txt"]);
+    expect([await changed(), readFileSync(join(root, "project.json"), "utf8") === board, existsSync(join(root, "two/index.html")), git(join(root, "apps/one"), "status", "--short")]).toEqual([[], true, true, ""]);
+    for (const d of ["apps", "two"]) rmSync(join(root, d), { recursive: true });
+  });
   test("a second one further down, and a project without any", async () => {
     mkdirSync(join(root, "site"));
     git(join(root, "site"), "init", "-q", "-b", "main");

@@ -129,21 +129,24 @@ function saveFile(root, { path, text, was, force }) {
 
 // ---------- git, for the little the engine has no call for ----------
 // What Git needs to work for the team, given to the engine as settings of its own process: the GitHub account from
-// Settings as the sign-in, and a name for whoever commits when this computer has none.
+// Settings as the sign-in, main as the first branch (as board.mjs makes it), and a name for whoever commits when this
+// computer has none.
 export function gitEnv() {
   const quoted = (v) => `'${String(v).replaceAll("\\", "/").replaceAll("'", "'\\''")}'`;
-  const set = [["credential.https://github.com.helper", `!${[BUN, join(TOOLS, "github-key.mjs"), ROOT, LOCAL ? 1 : 0].map(quoted).join(" ")}`]];
+  const set = [["init.defaultBranch", "main"], ["credential.https://github.com.helper", `!${[BUN, join(TOOLS, "github-key.mjs"), ROOT, LOCAL ? 1 : 0].map(quoted).join(" ")}`]];
   const mail = spawnSync(which("git") ?? "git", ["config", "--global", "user.email"], { encoding: "utf8", windowsHide: true, timeout: 10_000 });
   if (!mail.stdout?.trim()) set.push(["user.name", String(config().owner.name ?? config().owner.title)], ["user.email", "owner@chatforce.local"]);
   return Object.fromEntries([["GIT_CONFIG_COUNT", String(set.length)], ...set.flatMap(([k, v], i) => [[`GIT_CONFIG_KEY_${i}`, k], [`GIT_CONFIG_VALUE_${i}`, v]])]);
 }
 let own = null;
 const FORMAT = "%H%x1f%s%x1f%aI%x1f%an";
-function git(cwd, args, { ok = false } = {}) {
+function git(cwd, args, { ok = false, paths = null } = {}) {
   return new Promise((resolve, reject) => {
     // Looking never writes, and nothing waits for a password.
     const env = { ...baseEnv(), ...(own ??= gitEnv()), ...(process.env.GIT_CONFIG_GLOBAL ? { GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL } : {}), GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" };
-    const p = spawn(which("git") ?? "git", ["-c", "core.quotepath=off", ...args], { cwd, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], timeout: 30_000 });
+    const p = spawn(which("git") ?? "git", ["-c", "core.quotepath=off", ...args, ...(paths ? ["--pathspec-from-file=-", "--pathspec-file-nul"] : [])], { cwd, env, windowsHide: true, stdio: [paths ? "pipe" : "ignore", "pipe", "pipe"], timeout: 30_000 });
+    // Any number of files: a command line has room for a few hundred on Windows.
+    if (paths) p.stdin.on("error", () => {}), p.stdin.end(paths.join("\0"));
     const out = [];
     let err = "";
     let n = 0;
@@ -157,6 +160,10 @@ function git(cwd, args, { ok = false } = {}) {
   });
 }
 const lines = (r) => r.out.split("\n").filter(Boolean);
+const ignored = async (cwd, path) => (await git(cwd, ["check-ignore", "-q", "--", path], { ok: true })).code === 0;
+// Repositories of their own in this one's folder, as a tool leaves them that starts a project in a project. Git takes
+// them for files that are new, and then adds an empty reference, or refuses to do anything at all.
+const strangers = async (cwd) => (await git(cwd, ["ls-files", "-z", "--others", "--exclude-standard"], { ok: true })).out.split("\0").filter((f) => f.endsWith("/")).map((f) => f.slice(0, -1));
 const shelf = async (cwd) => lines(await git(cwd, ["stash", "list", "--format=%H"], { ok: true }));
 
 // What went wrong, in words for someone who doesn't use Git: by what Git or the engine said.
@@ -212,10 +219,11 @@ export function createDesk({ engine, busy = () => false, ready = () => null, wri
 
   async function changedFiles(root, slug, cwd) {
     await known(root, slug);
-    const r = await call("review.getDiffPreview", { cwd, sourceKind: "working-tree", metadataOnly: true });
-    return noBoard((r.sources?.find((s) => s.kind === "working-tree")?.files ?? []).map(fileOf), cwd === root);
+    const [r, not] = await Promise.all([call("review.getDiffPreview", { cwd, sourceKind: "working-tree", metadataOnly: true }), apart(root, cwd)]);
+    return (r.sources?.find((s) => s.kind === "working-tree")?.files ?? []).map(fileOf).filter((f) => !not.includes(f.path));
   }
-  const noBoard = (files, own) => (own ? files.filter((f) => f.path !== BOARD) : files);
+  // What lies in the folder and is no part of its repository: the team's board, and other repositories.
+  const apart = async (root, cwd) => [...(cwd === root ? [BOARD] : []), ...(await strangers(cwd))];
   const fileOf = (f) => ({ path: f.path, from: f.previousPath && f.previousPath !== f.path ? f.previousPath : null, kind: f.changeType ?? "change", add: f.additions, del: f.deletions });
 
   const ops = {
@@ -249,9 +257,9 @@ export function createDesk({ engine, busy = () => false, ready = () => null, wri
       const cwd = repoOf(root, repo);
       await known(root, slug);
       const which = of === "changes" ? { sourceKind: "working-tree" } : of === "branch" ? { sourceKind: "branch-range" } : /^[0-9a-f]{7,64}$/.test(of) ? { commitSha: of } : no("That isn't something to compare.");
-      const r = await call("review.getDiffPreview", { cwd, ...which, ...(space ? { ignoreWhitespace: true } : {}) });
+      const [r, not] = await Promise.all([call("review.getDiffPreview", { cwd, ...which, ...(space ? { ignoreWhitespace: true } : {}) }), apart(root, cwd)]);
       const s = r.sources?.find((x) => (which.commitSha ? x.kind === "commit" : x.kind === which.sourceKind));
-      return { of, title: s?.commitSubject ?? s?.title ?? "", base: s?.baseRef ?? null, head: s?.headRef ?? null, ...patchOf(s?.diff ?? "", s?.files?.map(fileOf), s?.truncated, cwd === root) };
+      return { of, title: s?.commitSubject ?? s?.title ?? "", base: s?.baseRef ?? null, head: s?.headRef ?? null, ...patchOf(s?.diff ?? "", s?.files?.map(fileOf), s?.truncated, not) };
     },
     async commits({ root, repo }) {
       const r = await git(repoOf(root, repo), ["log", "-n", "101", `--format=${FORMAT}`], { ok: true });
@@ -320,10 +328,12 @@ export function createDesk({ engine, busy = () => false, ready = () => null, wri
       const cwd = repoOf(root, repo);
       if (busy(slug)) no("An agent is working in this project. Discard when it is done.", 409);
       const paths = await withOldNames(root, slug, cwd, files);
-      const only = ["--", ...(paths ? paths.map((p) => `:(top,literal)${p}`) : [":(top)", ...(cwd === root ? [`:(top,exclude,literal)${BOARD}`] : [])])];
-      await git(cwd, ["reset", "-q", ...only]); // the stash finds neither a renamed file nor some new ones while they are staged
+      // Git stops when it is told to leave out something it ignores, as it does the board of a newer project.
+      const not = paths ? [] : [...(cwd === root && !(await ignored(cwd, BOARD)) ? [BOARD] : []), ...(await strangers(cwd))];
+      const only = { paths: paths ? paths.map((p) => `:(top,literal)${p}`) : [":(top)", ...not.map((p) => `:(top,exclude,literal)${p}`)] };
+      await git(cwd, ["reset", "-q"], only); // the stash finds neither a renamed file nor some new ones while they are staged
       const before = await shelf(cwd);
-      await git(cwd, ["stash", "push", "--include-untracked", "-m", "Discarded in Chatforce", ...only]);
+      await git(cwd, ["stash", "push", "--include-untracked", "-m", "Discarded in Chatforce"], only);
       const [undo] = await shelf(cwd);
       return undo && undo !== before[0] ? { undo } : no("There is nothing to discard.");
     },
@@ -343,7 +353,7 @@ export function createDesk({ engine, busy = () => false, ready = () => null, wri
   async function stacked({ root, slug, repo, id, message, files, branch }, action) {
     const cwd = repoOf(root, repo);
     await known(root, slug);
-    const paths = action.startsWith("commit") ? await withOldNames(root, slug, cwd, files ?? (cwd === root && (await changesBoard(cwd)) ? (await changedFiles(root, slug, cwd)).map((f) => f.path) : null)) : null;
+    const paths = action.startsWith("commit") ? await withOldNames(root, slug, cwd, files ?? ((await strangers(cwd)).length || (cwd === root && (await changesBoard(cwd))) ? (await changedFiles(root, slug, cwd)).map((f) => f.path) : null)) : null;
     const text = typeof message === "string" ? message.trim().slice(0, 10_000) : "";
     if (!text) await writer().catch((e) => log(`code: the writer: ${redact(e.message)}`));
     let result = null;
@@ -393,8 +403,8 @@ export function createDesk({ engine, busy = () => false, ready = () => null, wri
     const { thread, from, to } = end.turn;
     const r = await call("orchestration.getTurnDiff", { threadId: thread, fromTurnCount: from, toTurnCount: to, ...(space ? { ignoreWhitespace: true } : {}) });
     const more = (r.repositories ?? []).filter((x) => x.diff);
-    const patch = [cutBoard(r.diff), ...more.map((x) => moved(x.diff, x.relativePath))].filter(Boolean).join("\n");
-    return { of: `run:${name}`, title: "", base: null, head: null, ...patchOf(patch, null, false, false) };
+    const patch = [without(r.diff, [BOARD, ...more.map((x) => x.relativePath)]), ...more.map((x) => moved(x.diff, x.relativePath))].filter(Boolean).join("\n");
+    return { of: `run:${name}`, title: "", base: null, head: null, ...patchOf(patch, null, false, []) };
   }
 
   // ---------- the desk itself ----------
@@ -462,9 +472,9 @@ function remoteOf(url, provider) {
   return { kind, name: provider?.name ?? { github: "GitHub", gitlab: "GitLab", bitbucket: "Bitbucket" }[kind] ?? (host || "origin"), url: m ? `https://${host}/${m[2]}` : null };
 }
 // A patch without the part about the board.
-const cutBoard = (patch) => patch.split(/^(?=diff --git )/m).filter((p) => !p.startsWith(`diff --git a/${BOARD} b/${BOARD}\n`)).join("");
-function patchOf(text, files, cut, own) {
-  if (own) (text = cutBoard(text)), (files = files?.filter((f) => f.path !== BOARD));
+const without = (patch, not) => patch.split(/^(?=diff --git )/m).filter((p) => !not.some((f) => p.startsWith(`diff --git a/${f} b/${f}\n`))).join("");
+function patchOf(text, files, cut, not) {
+  if (not.length) (text = without(text, not)), (files = files?.filter((f) => !not.includes(f.path)));
   let patch = text.replace(/\n\n\[truncated\]\s*$/, "\n");
   cut = !!cut || patch.length !== text.length;
   if (patch.length > MAX_PATCH) {

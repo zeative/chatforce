@@ -44,5 +44,6 @@ Work that takes longer than a moment answers `202 { "waiting": "<id>", "step": "
 - A path that leaves the project, by its name or through a link, and everything in `.git`.
 - Discarding and switching branches while an agent works in the project.
 - `project.json`, the team's board, is kept out of the repository (`.git/info/exclude`) unless it was committed before.
+- A repository inside another one's folder, as a tool leaves it that starts a project in a project, has its own place in the panel. The outer one doesn't show, commit or discard it.
 
 The account that was connected under Settings, GitHub is what Git signs in with (`workspace/tools/github-key.mjs`). It never leaves the agents' side.
