@@ -272,7 +272,7 @@ export function createEngine({ dir, env = {}, log = console.log, progress = () =
     origin = `http://127.0.0.1:${port}`;
     for (const until = Date.now() + START_MS; ; await sleep(150)) {
       if (child !== p) throw new Error(`The engine stopped while it was starting. See ${join(dir, "engine.log")}`);
-      const up = await fetch(origin, { signal: AbortSignal.timeout(2000) }).then((r) => r.status < 500, () => false);
+      const up = await fetch(`${origin}/.well-known/t3/environment`, { signal: AbortSignal.timeout(2000) }).then((r) => r.ok, () => false);
       if (up) break;
       if (Date.now() > until) {
         p.kill();

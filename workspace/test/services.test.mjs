@@ -530,7 +530,7 @@ describe("agents", () => {
     order("ceo", "Plan it", { project: "site" });
     start("agent.mjs", ["daemon"]);
     const c = await until("a run", () => calls()[0]);
-    expect(c).toMatchObject({ instance: "ceo--codex", driver: "codex", model: "gpt-x", mode: "auto" });
+    expect(c).toMatchObject({ instance: "ceo--codex", driver: "codex", model: "gpt-x", mode: "full-access" });
     expect(c.input).toStartWith("# You are CEO 👔 at Kite Labs"); // it has no other place for the role
     await until("the end", () => !Object.keys(h.json("agents/_running.json")).length);
     order("ceo", "And now?", { project: "site" });

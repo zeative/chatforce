@@ -235,9 +235,8 @@ async function openPage(cdp, url, { width = 1440, height = 900, scale = 1, touch
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
     return r.result.value;
   };
-  const ready = async () => {
-    await run(`Promise.race([Promise.all([document.fonts?.ready, ...[...document.images].map((i) => i.complete || new Promise((r) => (i.onload = i.onerror = r)))]), new Promise((r) => setTimeout(r, 4000))]).then(() => new Promise((r) => setTimeout(r, ${settle})))`);
-  };
+  const ready = () =>
+    within(8000, run(`Promise.race([Promise.all([document.fonts?.ready, ...[...document.images].map((i) => i.complete || new Promise((r) => (i.onload = i.onerror = r)))]), new Promise((r) => setTimeout(r, 4000))]).then(() => new Promise((r) => setTimeout(r, ${settle})))`));
   await Promise.all([send("Page.enable"), send("Runtime.enable"), send("Log.enable")]);
   await size(width, height);
   if (touch) await send("Emulation.setTouchEmulationEnabled", { enabled: true });

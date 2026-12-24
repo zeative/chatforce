@@ -21,7 +21,9 @@ for (const a of agents) console.log(`${a.instanceId}: ${a.status}, installed ${a
 if (agents.filter((a) => ["claudeAgent", "codex", "opencode"].includes(a.driver)).length < 3) throw new Error("agents are missing from the list");
 // Starting a turn on an agent that isn't there has to say so, not hang.
 const run = await engine.run({ instance: "opencode", model: "x", cwd: work, title: "Smoke", text: "hi" });
-console.log((await run.done).failure);
+const { failure } = await run.done;
+if (!failure?.message) throw new Error("no reason was given");
+console.log(`${failure.class}: ${failure.message}`);
 const pid = engine.pid;
 await engine.close();
 for (let i = 0; i < 50 && alive(pid); i++) await Bun.sleep(100);
