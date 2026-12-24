@@ -57,8 +57,5 @@
     if (META.local) return void go("local");
     login(message);
   };
-  const css = new CSSStyleSheet();
-  css.replaceSync(".login-card .login-envs { margin-top: 8px; background: none; color: var(--muted); font-weight: 600; } .login-card .login-envs:hover { background: rgba(255, 255, 255, 0.04); color: var(--text); }");
-  document.adoptedStyleSheets = [...document.adoptedStyleSheets, css];
-  $("#login-btn").after(el("button", { class: "login-envs", type: "button", onclick: () => DESK.changeHq() }, "Environments"));
+  $("#login-btn").after(el("button", { class: "btn-plain", type: "button", style: "margin-top: 8px; text-align: center", onclick: () => DESK.changeHq() }, "Environments"));
 })();

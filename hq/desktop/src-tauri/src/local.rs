@@ -222,10 +222,10 @@ async fn once(app: &AppHandle, local: &Local, stop: &mut watch::Receiver<bool>) 
     if old_macos().await {
         return End::Refused(NEWER_MACOS.into());
     }
-    let root = runtime::root(app);
-    if let Err(e) = runtime::private(&root.join("logs")) {
-        return End::Refused(format!("Chatforce can't write to {}: {e}", root.display()));
-    }
+    let root = match runtime::own(app).and_then(|root| runtime::private(&root.join("logs")).map(|()| root)) {
+        Ok(root) => root,
+        Err(e) => return End::Refused(format!("Chatforce can't write to {}: {e}", runtime::root(app).display())),
+    };
     let unpacking = {
         let app = app.clone();
         tauri::async_runtime::spawn_blocking(move || runtime::ready(&app))

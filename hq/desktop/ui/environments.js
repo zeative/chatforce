@@ -6,7 +6,7 @@ const STATE = { online: "Online", offline: "Offline", starting: "Starting…", o
 
 function el(tag, props = {}, ...kids) {
   const node = Object.assign(document.createElement(tag), props);
-  node.append(...kids.filter(Boolean));
+  node.append(...kids.filter(Boolean)); // after the text
   return node;
 }
 function closeMenu() {
@@ -30,8 +30,8 @@ function row(e, several) {
   return el(
     "li",
     {},
-    el("span", { className: "name" }, el("b", { textContent: e.name }), e.state ? el("span", { className: `is ${e.state}`, textContent: STATE[e.state] }) : null),
-    el("span", { className: "do" }, dots, el("button", { type: "button", className: "small", textContent: e.state === "failed" ? "Try again" : "Open", onclick: () => call("open_environment", { id: e.id }) })),
+    el("span", { className: "name" }, el("b", { textContent: e.name }, e.current ? el("small", { textContent: "Current" }) : null), e.state ? el("span", { className: `is ${e.state}`, textContent: STATE[e.state] }) : null),
+    el("span", { className: "do" }, dots, el("button", { type: "button", className: "grey", textContent: e.state === "failed" ? "Try again" : "Open", onclick: () => call("open_environment", { id: e.id }) })),
   );
 }
 function draw(rows) {

@@ -573,7 +573,7 @@ fn open_dialog(app: &AppHandle, query: &str) -> tauri::Result<()> {
     }
     let Some(main) = app.get_webview_window("main") else { return Ok(()) };
     let asks = query.starts_with("remove") || query == "stop";
-    let size = (420.0, if asks { 148.0 } else { 292.0 });
+    let size = (420.0, if asks { 114.0 } else if query == "add" { 212.0 } else { 288.0 });
     let own = |url: &Url| url.scheme() == "tauri" || url.host_str() == Some("tauri.localhost") || url.as_str() == "about:blank";
     let mut window = WebviewWindowBuilder::new(app, DIALOG, WebviewUrl::App(format!("dialog.html?{query}").into()))
         .title("Chatforce")

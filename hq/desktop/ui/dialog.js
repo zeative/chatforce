@@ -49,6 +49,7 @@ $("form").addEventListener("submit", async (e) => {
   e.preventDefault();
   wrong("");
   $("go").disabled = true;
+  document.activeElement?.blur(); // what is being looked for doesn't change on the way
   try {
     await run();
   } catch (text) {

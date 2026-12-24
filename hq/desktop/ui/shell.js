@@ -78,7 +78,7 @@
     const css = new CSSStyleSheet();
     css.replaceSync(`
       :host { position: fixed; top: 0; right: 0; z-index: 2147483647; display: flex; height: 32px; }
-      button { all: unset; box-sizing: border-box; width: 44px; height: 32px; display: grid; place-items: center; color: #a1a2a8; }
+      button { all: unset; box-sizing: border-box; width: 44px; height: 32px; display: grid; place-items: center; color: #9a9ba2; }
       button:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
       button:active { background: rgba(255, 255, 255, 0.05); }
       button.close:hover { background: #e5393d; }

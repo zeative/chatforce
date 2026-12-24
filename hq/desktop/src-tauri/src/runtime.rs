@@ -36,6 +36,17 @@ pub fn private(folder: &Path) -> io::Result<()> {
     make.create(folder)
 }
 
+/// The root, for this user only. Also when it was there before and open to others, unless it is a folder you chose.
+pub fn own(app: &AppHandle) -> io::Result<PathBuf> {
+    let root = root(app);
+    private(&root)?;
+    #[cfg(unix)]
+    if env::var_os("CF_HOME").is_none_or(|v| v.is_empty()) {
+        fs::set_permissions(&root, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
+    }
+    Ok(root)
+}
+
 /// Where the program is, unpacked first when this build of it isn't there yet.
 pub fn ready(app: &AppHandle) -> Result<Runtime, String> {
     if cfg!(debug_assertions) {

@@ -2,7 +2,8 @@ name: Desktop app
 # A change to the app on main becomes a release by itself, and installed apps update to it. The version is 1.0.<run>.
 on:
   push:
-    branches: [main]
+    # local-first builds and tests, and publishes nothing: only main does.
+    branches: [main, local-first]
     paths: [hq/desktop/**, .github/workflows/desktop.yml, "!hq/desktop/**.md"]
   pull_request:
     paths: [hq/desktop/**, .github/workflows/desktop.yml, "!hq/desktop/**.md"]
@@ -20,15 +21,19 @@ jobs:
   build:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
+    env:
+      BUNDLE: src-tauri/target/release/bundle
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: macOS, os: macos-latest, args: "--target universal-apple-darwin --bundles app,dmg", out: universal-apple-darwin/release }
-          - { name: Windows, os: windows-latest, args: --bundles nsis, out: release }
+          # One app for each kind of Mac: Bun comes with it, and would come twice in an app for both.
+          - { name: macOS, os: macos-latest, bundles: "app,dmg", update: app }
+          - { name: macOS-Intel, os: macos-26-intel, bundles: "app,dmg", update: app }
+          - { name: Windows, os: windows-latest, bundles: nsis, update: nsis }
           # The oldest Ubuntu there is: an app built on it also runs on newer systems, not the other way round.
-          - { name: Linux, os: ubuntu-22.04, args: "--bundles deb,rpm,appimage", out: release }
+          - { name: Linux, os: ubuntu-22.04, bundles: "deb,rpm,appimage", update: appimage }
     defaults:
       run:
         shell: bash
@@ -45,7 +50,6 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal --no-self-update
           rustup default stable
-          if [ "$RUNNER_OS" = macOS ]; then rustup target add aarch64-apple-darwin x86_64-apple-darwin; fi
           rustc --version | tee "$RUNNER_TEMP/rust"
       - uses: actions/cache@v4
         with:
@@ -61,51 +65,76 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev xvfb xdotool imagemagick openbox dbus-x11
+          sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev xvfb xdotool imagemagick openbox dbus-x11 fuse3 libfuse2
       - run: npm ci
       - name: Tests
-        if: runner.os == 'Linux'
+        if: runner.os != 'Windows'
         run: node scripts/ui.mjs && cd src-tauri && cargo test --release --lib
       - name: Build
+        id: build
         env:
           # Not there in a pull request from someone else: that builds the app without the files for updating.
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          rm -rf src-tauri/target/${{ matrix.out }}/bundle
+          rm -rf "$BUNDLE"
           updates=$([ -n "$TAURI_SIGNING_PRIVATE_KEY" ] && echo true || echo false)
-          npm run build -- ${{ matrix.args }} --config "{\"version\":\"$VERSION\",\"bundle\":{\"createUpdaterArtifacts\":$updates}}"
-          ls -R src-tauri/target/${{ matrix.out }}/bundle | grep -E '\.(dmg|gz|exe|deb|rpm|AppImage|sig)$'
+          npm run build -- --bundles "${{ matrix.bundles }}" --config "{\"version\":\"$VERSION\",\"bundle\":{\"createUpdaterArtifacts\":$updates}}"
+          echo "updates=$updates" >> "$GITHUB_OUTPUT"
+          ls -lR "$BUNDLE" | grep -E '\.(dmg|gz|exe|deb|rpm|AppImage|sig)$'
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-${{ matrix.name }}
           path: |
-            hq/desktop/src-tauri/target/${{ matrix.out }}/bundle/dmg/*.dmg
-            hq/desktop/src-tauri/target/${{ matrix.out }}/bundle/macos/*.tar.gz*
-            hq/desktop/src-tauri/target/${{ matrix.out }}/bundle/nsis/*.exe*
-            hq/desktop/src-tauri/target/${{ matrix.out }}/bundle/deb/*.deb*
-            hq/desktop/src-tauri/target/${{ matrix.out }}/bundle/rpm/*.rpm*
-            hq/desktop/src-tauri/target/${{ matrix.out }}/bundle/appimage/*.AppImage*
+            hq/desktop/src-tauri/target/release/bundle/dmg/*.dmg
+            hq/desktop/src-tauri/target/release/bundle/macos/*.tar.gz*
+            hq/desktop/src-tauri/target/release/bundle/nsis/*.exe*
+            hq/desktop/src-tauri/target/release/bundle/deb/*.deb*
+            hq/desktop/src-tauri/target/release/bundle/rpm/*.rpm*
+            hq/desktop/src-tauri/target/release/bundle/appimage/*.AppImage*
           if-no-files-found: error
-      - name: Install it, open it, sign in
-        timeout-minutes: 8
+      - name: Install it and use it
+        timeout-minutes: 12
         run: |
-          bundle=src-tauri/target/${{ matrix.out }}/bundle
           case "$RUNNER_OS" in
             macOS)
-              hdiutil attach -nobrowse -mountpoint /tmp/dmg "$bundle"/dmg/*.dmg
+              hdiutil attach -nobrowse -mountpoint /tmp/dmg "$BUNDLE"/dmg/*.dmg
               cp -R /tmp/dmg/Chatforce.app /Applications/
               hdiutil detach /tmp/dmg
               codesign --verify --deep --strict --verbose=1 /Applications/Chatforce.app
               lipo -archs /Applications/Chatforce.app/Contents/MacOS/chatforce
+              # As if it came from a browser and was allowed to open: what it unpacks has to run as well.
+              xattr -rw com.apple.quarantine "00c1;00000000;Safari;" /Applications/Chatforce.app
               bun scripts/smoke.mjs /Applications/Chatforce.app/Contents/MacOS/chatforce pictures ;;
             Windows)
-              powershell -Command "Start-Process -Wait -FilePath (Get-Item $bundle/nsis/*.exe) -ArgumentList '/S'"
+              powershell -Command "Start-Process -Wait -FilePath (Get-Item $BUNDLE/nsis/*.exe) -ArgumentList '/S'"
               bun scripts/smoke.mjs "$LOCALAPPDATA/Chatforce/chatforce.exe" pictures ;;
             Linux)
-              sudo apt-get install -y -qq ./"$(ls "$bundle"/deb/*.deb)"
+              sudo apt-get install -y -qq ./"$(ls "$BUNDLE"/deb/*.deb)"
               xvfb-run -s "-screen 0 1440x900x24" dbus-run-session -- sh -c "openbox & sleep 1; bun scripts/smoke.mjs /usr/bin/chatforce pictures" ;;
           esac
+      # The same app as version 0.9 that finds its update on this machine. Updates that don't work can't be repaired with
+      # an update, so no release goes out without this.
+      - name: Build an earlier version
+        id: earlier
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        if: ${{ !cancelled() && steps.build.outputs.updates == 'true' }}
+        run: |
+          mv "$BUNDLE" "$RUNNER_TEMP/now"
+          npm run build -- --bundles ${{ matrix.update }} --config '{"version":"0.9.0","plugins":{"updater":{"endpoints":["http://127.0.0.1:4040/latest.json"],"dangerousInsecureTransportProtocol":true}}}'
+          mv "$BUNDLE" "$RUNNER_TEMP/earlier"
+      - name: It updates itself
+        if: ${{ !cancelled() && steps.earlier.outcome == 'success' }}
+        timeout-minutes: 12
+        run: |
+          test="bun scripts/update-test.mjs build $RUNNER_TEMP/earlier $RUNNER_TEMP/now $VERSION pictures"
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -s "-screen 0 1440x900x24" dbus-run-session -- sh -c "openbox & sleep 1; $test"
+          else
+            $test
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -146,6 +175,7 @@ jobs:
       matrix:
         include:
           - { name: macOS, os: macos-latest }
+          - { name: macOS-Intel, os: macos-26-intel }
           - { name: Windows, os: windows-latest }
           - { name: Linux, os: ubuntu-latest }
     defaults:
@@ -166,9 +196,9 @@ jobs:
           before=$(gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --limit 50 --json tagName -q '[.[].tagName | select(startswith("desktop-v")) | ltrimstr("desktop-v")] | map(select(. != env.VERSION)) | .[0] // ""')
           if [ -z "$before" ]; then echo "This is the first release."; exit 0; fi
           if [ "$RUNNER_OS" = Linux ]; then
-            xvfb-run -s "-screen 0 1440x900x24" dbus-run-session -- sh -c "openbox & sleep 1; bun scripts/update-test.mjs $before $VERSION pictures"
+            xvfb-run -s "-screen 0 1440x900x24" dbus-run-session -- sh -c "openbox & sleep 1; bun scripts/update-test.mjs release $before $VERSION pictures"
           else
-            bun scripts/update-test.mjs "$before" "$VERSION" pictures
+            bun scripts/update-test.mjs release "$before" "$VERSION" pictures
           fi
       - uses: actions/upload-artifact@v4
         if: always()

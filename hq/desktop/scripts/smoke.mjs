@@ -1,116 +1,141 @@
 #!/usr/bin/env bun
-// Starts the built app on a real desktop against a server with made-up data, signs in the way a person does, and takes
-// pictures. Passes when the server saw the app sign in. Runs in CI on all three systems (.github/workflows/desktop.yml).
+// Starts the built app on a real desktop, does what people do, and takes pictures. Runs in CI on every system
+// (.github/workflows/desktop.yml), where there is no Claude Code and no engine: the page has to open all the same.
 // GitHub's Macs run without Notification Center, so there the last picture has no notification.
 //
 //   bun scripts/smoke.mjs <the app's executable> <folder for the pictures>
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+//
+// 1. Nothing saved: this computer's page opens without typing, and nobody else gets in.
+// 2. The app is killed: nothing it started is left. It opens again, and quits without leaving anything either.
+// 3. The saved address of an older version: that server opens, one password, still signed in after a restart, and nothing
+//    was started on this computer.
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, networkInterfaces, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { make } from "../../test/demo-home/make.mjs";
+import { DESKTOP, IN, clear, pagesShown, quit, start, within } from "./desktop.mjs";
 
 const [exe, pictures] = process.argv.slice(2).map((p) => resolve(p));
 const os = process.platform;
-const PASSWORD = "demo-password-1", PORT = 4030, SERVER = `http://localhost:${PORT}`;
 mkdirSync(pictures, { recursive: true });
-
-const run = (cmd, ...args) => {
-  const r = Bun.spawnSync([cmd, ...args], { stdout: "pipe", stderr: "pipe" });
-  const out = `${r.stdout}${r.stderr}`.trim();
-  if (r.exitCode) console.log(`${cmd} → ${r.exitCode} ${out}`);
-  return out;
+const picture = (name) => DESKTOP.picture(join(pictures, `${name}.png`));
+const wrong = [];
+const check = (what, ok, more = "") => {
+  console.log(`${ok ? "✓" : "✗"} ${what}${ok ? "" : ` ${more}`}`);
+  if (!ok) wrong.push(what);
+  return ok;
 };
-const powershell = (script) => run("powershell", "-NoProfile", "-Command", script);
-const osa = (script) => run("osascript", "-e", script);
 
-const DESKTOP = {
-  darwin: {
-    config: join(homedir(), "Library/Application Support/app.chatforce.desktop"),
-    picture: (f) => run("screencapture", "-x", f),
-    front: () => osa('tell application "Chatforce" to activate'),
-    type: (text) => osa(`tell application "System Events" to keystroke "${text}"`),
-    enter: () => osa('tell application "System Events" to key code 36'),
-    settings: () => osa('tell application "System Events" to keystroke "," using command down'),
-    away: () => osa('tell application "System Events" to keystroke "h" using command down'),
-  },
-  win32: {
-    config: join(process.env.APPDATA || "", "app.chatforce.desktop"),
-    picture: (f) => powershell(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object System.Drawing.Bitmap $b.Width,$b.Height; [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size); $i.Save('${f}')`),
-    front: () => powershell("$w=New-Object -ComObject WScript.Shell; $w.AppActivate('Chatforce')"),
-    type: (text) => powershell(`Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('${text}')`),
-    enter: () => powershell("Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')"),
-    settings: () => powershell("Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('^,')"),
-    away: () => powershell("Start-Process explorer"),
-    // The machine doesn't let banners through, so look in the notification center (Win+N).
-    notices: () => powershell(`Add-Type 'using System; using System.Runtime.InteropServices; public class K { [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e); }'; $n=[UIntPtr]::Zero; [K]::keybd_event(0x5B,0,0,$n); [K]::keybd_event(0x4E,0,0,$n); [K]::keybd_event(0x4E,0,2,$n); [K]::keybd_event(0x5B,0,2,$n)`),
-  },
-  linux: {
-    config: join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "app.chatforce.desktop"),
-    picture: (f) => run("import", "-window", "root", f),
-    front: () => {},
-    type: (text) => run("xdotool", "type", "--delay", "30", text),
-    enter: () => run("xdotool", "key", "Return"),
-    settings: () => run("xdotool", "key", "ctrl+comma"),
-    away: () => {},
-  },
-}[os];
+const work = realpathSync(mkdtempSync(join(tmpdir(), "chatforce smoke "))); // a user's folder can have a space in it
+const home = join(work, "home");
+const env = { CF_HOME: home, ...(os === "darwin" ? { SHELL: "/bin/zsh" } : {}) };
+const log = () => (existsSync(join(home, "logs/desktop.log")) ? readFileSync(join(home, "logs/desktop.log"), "utf8") : "");
 
-// ---------- the server ----------
-const dir = mkdtempSync(join(tmpdir(), "smoke-"));
-const at = (name) => (mkdirSync(join(dir, name), { recursive: true }), join(dir, name));
-const home = at("home"), outbox = at("outbox"), state = at("state");
-make(home, "v2");
-const server = Bun.spawn(["bun", resolve(import.meta.dir, "../../server.mjs")], {
-  env: { ...process.env, PORT: String(PORT), DATA_DIR: home, OUTBOX_DIR: outbox, STATE_DIR: state, CHATFORCE_PASSWORD: PASSWORD },
+/** Starts the app and waits for this computer's page. The app says in its log which page the window shows. */
+async function openHere(name) {
+  const before = pagesShown(home).length;
+  const began = Date.now();
+  const app = start(exe, env);
+  let url;
+  const ok = await within(90, () => (url = pagesShown(home).slice(before).find((at) => at.startsWith("http://127.0.0.1:"))));
+  check(`${name}: this computer's page opens (${((Date.now() - began) / 1000).toFixed(1)} s)`, ok, log().slice(-3000));
+  return { app, url: url && new URL(url).origin };
+}
+/** Everything that runs from the app's folder. */
+const left = () => IN.processes().filter((p) => p.command.includes(home) && p.pid !== process.pid);
+
+// ---------- 1. a fresh install ----------
+clear();
+if (os === "darwin") {
+  // A program that only the terminal's settings know about.
+  mkdirSync(join(work, "only-in-zshrc"));
+  appendFileSync(join(homedir(), ".zshrc"), `\nexport PATH="${join(work, "only-in-zshrc")}:$PATH"\n`);
+}
+const first = await openHere("Nothing saved");
+await Bun.sleep(5000);
+picture("1-this-computer");
+if (first.url) {
+  const get = (at, headers) => fetch(at, { headers, redirect: "manual", signal: AbortSignal.timeout(5000) }).then((r) => r.status).catch(() => 0);
+  const { port } = new URL(first.url);
+  check("it stays on this computer's page", pagesShown(home).at(-1).startsWith(`${first.url}/`), pagesShown(home).join(" → "));
+  check("the page is Chatforce on this computer", (await fetch(`${first.url}/api/meta`).then((r) => r.json())).local === true);
+  check("nobody gets in without the app", (await get(`${first.url}/api/state`)) === 401);
+  check("another name for the address is refused", (await get(`${first.url}/api/meta`, { Host: `evil.example:${port}` })) === 421);
+  const away = Object.values(networkInterfaces()).flat().find((n) => n.family === "IPv4" && !n.internal)?.address;
+  if (away) check("other computers can't reach it", (await get(`http://${away}:${port}/healthz`)) === 0);
+}
+if (os === "darwin") check("the PATH of the terminal is known", log().includes(join(work, "only-in-zshrc")), log().slice(-1500));
+check("the program runs from its own folder", left().length >= 5, JSON.stringify(left(), null, 1));
+DESKTOP.front();
+await Bun.sleep(500);
+DESKTOP.settings();
+await Bun.sleep(2500);
+picture("2-settings");
+
+// ---------- 2. a crash, and quitting ----------
+IN.kill(first.app.pid);
+check("a killed app leaves nothing running", await within(25, () => !left().length), JSON.stringify(left(), null, 1));
+const second = await openHere("After a crash");
+check("it has the same address", second.url === first.url, `${first.url} ${second.url}`);
+await quit(exe, env);
+check("the app quits", await within(20, () => second.app.exitCode !== null));
+check("quitting leaves nothing running", await within(5, () => !left().length), JSON.stringify(left(), null, 1));
+
+// ---------- 3. the server of an older version ----------
+const PASSWORD = "demo-password-1", PORT = 4030, SERVER = `http://localhost:${PORT}`;
+const at = (name) => (mkdirSync(join(work, name), { recursive: true }), join(work, name));
+const team = at("team"), outbox = at("outbox"), state = at("state");
+make(team, "v2");
+const server = Bun.spawn([process.execPath, resolve(import.meta.dir, "../../server.mjs")], {
+  env: { ...process.env, PORT: String(PORT), DATA_DIR: team, OUTBOX_DIR: outbox, STATE_DIR: state, CHATFORCE_PASSWORD: PASSWORD },
   stdout: "inherit",
   stderr: "inherit",
 });
-const until = async (what, test, seconds = 40) => {
-  for (let i = 0; i < seconds * 2; i++) {
-    if (await test()) return true;
-    await Bun.sleep(500);
-  }
-  console.log(`✗ ${what}`);
-  return false;
-};
-const answers = () => fetch(`${SERVER}/healthz`).then((r) => r.ok).catch(() => false);
-const signedIn = () => readdirSync(state).some((f) => f.endsWith(".json") && readFileSync(join(state, f), "utf8").includes("Chatforce for "));
-
-// ---------- the app ----------
-await until("the server starts", answers);
+await within(40, () => fetch(`${SERVER}/healthz`).then((r) => r.ok).catch(() => false));
+clear();
+rmSync(home, { recursive: true, force: true });
 mkdirSync(DESKTOP.config, { recursive: true });
-writeFileSync(join(DESKTOP.config, "hq.json"), JSON.stringify({ hq: SERVER }));
-const app = Bun.spawn([exe], { stdout: "inherit", stderr: "inherit" });
+writeFileSync(join(DESKTOP.config, "hq.json"), JSON.stringify({ hq: SERVER, tried: "1.0.1" }));
+let app = start(exe, env);
 await Bun.sleep(12_000);
-DESKTOP.picture(join(pictures, "1-sign-in.png"));
-
-let ok = false;
-for (let i = 0; i < 3 && !ok; i++) {
+picture("3-old-server");
+const session = () => readdirSync(state).filter((f) => f.endsWith(".json")).map((f) => readFileSync(join(state, f), "utf8")).find((text) => text.includes("Chatforce for "));
+let signedIn = false;
+for (let i = 0; i < 3 && !signedIn; i++) {
   DESKTOP.front();
   await Bun.sleep(1000);
   DESKTOP.type(PASSWORD);
   await Bun.sleep(500);
   DESKTOP.enter();
-  ok = await until("the app signs in", signedIn, 12);
+  signedIn = await within(12, session);
 }
-await Bun.sleep(4000);
-DESKTOP.picture(join(pictures, "2-hq.png"));
-DESKTOP.settings();
-await Bun.sleep(2500);
-DESKTOP.picture(join(pictures, "3-settings.png"));
+check("an older version's server opens and takes the password", signedIn);
+await Bun.sleep(3000);
+picture("4-signed-in");
 
 // Someone answers while you work elsewhere.
 DESKTOP.away();
 await Bun.sleep(3000);
-const chat = join(home, "agents/frontend/chat/hq-owner-frontend.jsonl");
+const chat = join(team, "agents/frontend/chat/hq-owner-frontend.jsonl");
 if (existsSync(chat)) appendFileSync(chat, `${JSON.stringify({ from: "frontend", text: "The cart is live on staging.", at: new Date().toISOString() })}\n`);
 await Bun.sleep(7500);
 DESKTOP.notices?.();
 await Bun.sleep(2000);
-DESKTOP.picture(join(pictures, "4-notification.png"));
+picture("5-notification");
 
-const alive = app.exitCode === null;
-app.kill();
+await quit(exe, env);
+await within(20, () => app.exitCode !== null);
+app = start(exe, env);
+await Bun.sleep(12_000);
+DESKTOP.front();
+await Bun.sleep(1000);
+picture("6-still-signed-in");
+check("the app still runs", app.exitCode === null);
+check("nothing was started on this computer", !existsSync(home) && !left().length, JSON.stringify(left(), null, 1));
+await quit(exe, env);
+await within(20, () => app.exitCode !== null);
+IN.kill(app.pid);
 server.kill();
-console.log(ok && alive ? "✓ the app connected and signed in" : `✗ signed in: ${ok}, still running: ${alive}`);
-process.exit(ok && alive ? 0 : 1);
+
+console.log(wrong.length ? `\n${wrong.length} wrong:\n- ${wrong.join("\n- ")}` : "\nAll good.");
+process.exit(wrong.length ? 1 : 0);

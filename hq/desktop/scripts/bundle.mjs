@@ -13,7 +13,7 @@ import { constants, inflateRawSync, zstdCompressSync } from "node:zlib";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const repo = join(desktop, "../..");
-const cache = join(desktop, "node_modules/.cache/bun");
+const cache = join(desktop, "src-tauri/target/bun");
 const out = join(desktop, "src-tauri/runtime");
 const bun = JSON.parse(readFileSync(join(desktop, "bun.json"), "utf8"));
 
