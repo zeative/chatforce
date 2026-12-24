@@ -128,9 +128,12 @@ function seenFrom(world: World, id: string | undefined): World {
 // ---------- the store ----------
 let S: State = initial;
 const subs = new Set<() => void>();
+// Whoever shows a draft. Apart from the rest, so that a keystroke redraws the box it lands in and nothing else.
+const typing = new Set<() => void>();
 function set(patch: Partial<State> | ((s: State) => Partial<State>)) {
   S = { ...S, ...(typeof patch === 'function' ? patch(S) : patch) };
   subs.forEach((f) => f());
+  typing.forEach((f) => f());
 }
 const subscribe = (f: () => void) => {
   subs.add(f);
@@ -558,7 +561,8 @@ const actions = {
     else if (S.mode === 'demo') sendDemo(thread, text, o);
   },
   setDraft(thread: string, d: Draft) {
-    set((s) => ({ drafts: { ...s.drafts, [thread]: d } }));
+    S = { ...S, drafts: { ...S.drafts, [thread]: d } };
+    typing.forEach((f) => f());
     if (S.mode !== 'live') return;
     const { [thread]: _, ...rest } = prefs.drafts ?? {};
     savePrefs({ drafts: d.text ? { ...rest, [thread]: d.text } : rest });
@@ -764,21 +768,15 @@ async function boot() {
   if (prefs.mode === 'demo') return set({ mode: 'demo', ...demoState() });
   const id = prefs.open ?? null;
   if (!id || !hq.sessionOf(id)) return show(id);
-  // Still 'loading' (the opening stays up) until the server answers.
+  // The opening stays up until the first answer, but not for long: after that Home says what it is waiting for.
   hq.use(id);
   rooms.set(id, here);
   const e = env.envOf(prefs, id)!;
   set({ world: blank(env.nameOf(e), hq.hostOf(e.base)), read: new Set(prefs.read ?? []), drafts: typed() });
-  let offline = false;
-  try {
-    // One that never answers counts as one that can't be reached: Android's network library waits forever.
-    await Promise.race([pullState(), new Promise((_, no) => setTimeout(() => no(new Error('No answer')), 12_000))]);
-  } catch (x) {
-    if (x instanceof hq.SignedOut) return signedOut(id, false);
-    // Keep the session and keep trying.
-    offline = true;
-  }
-  set({ mode: 'live', offline });
+  const wrong = await Promise.race([pullState().then(() => null, (x: unknown) => x), new Promise<null>((ok) => setTimeout(() => ok(null), 5000))]);
+  if (wrong instanceof hq.SignedOut) return signedOut(id, false);
+  // Can't be reached: the session is kept, and it keeps trying.
+  set({ mode: 'live', offline: !!wrong });
   listEnvs();
   stateLoop();
 }
@@ -818,6 +816,12 @@ export const useMode = () => useSyncExternalStore(subscribe, modeOf, modeOf);
 export function useSel<T>(sel: (s: State) => T) {
   const get = () => sel(S);
   return useSyncExternalStore(subscribe, get, get);
+}
+
+const EMPTY_DRAFT: Draft = { text: '', photos: [] };
+export function useDraft(thread: string) {
+  const get = () => S.drafts[thread] ?? EMPTY_DRAFT;
+  return useSyncExternalStore((f) => (typing.add(f), () => void typing.delete(f)), get, get);
 }
 
 // Someone a message names who isn't (or is no longer) on the team still gets a face and a name.

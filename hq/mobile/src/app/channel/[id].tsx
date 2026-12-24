@@ -36,11 +36,11 @@ export default function ChannelScreen() {
   const note = offline
     ? `Can't reach ${world.server}. Trying again…`
     : manager && extra?.sync && !extra.sync.ok
-      ? 'Sync with Discord has stopped. New replies may be late.'
+      ? 'Sync with Discord has stopped'
       : bridge && !bridge.ok
         ? bridge.reason === 'outbox'
-          ? "Messages can't be handed to the agents right now."
-          : `${bridge.pending ?? 0} ${bridge.pending === 1 ? 'message waits' : 'messages wait'} for the chat bridge.`
+          ? "Messages can't be handed to the agents right now"
+          : `${bridge.pending ?? 0} ${bridge.pending === 1 ? 'message waits' : 'messages wait'} for the chat bridge`
         : null;
   return (
     <>

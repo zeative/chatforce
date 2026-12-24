@@ -16,7 +16,7 @@ import type { Ask, Msg, PersonId, Run } from '@/data';
 import { layOut, roundsOf, type Done, type Fold } from '@/hq/lines';
 import { dayOf, ms } from '@/hq/map';
 import { android } from '@/platform';
-import { personOf, useActions, useSel, useWorld, type Draft } from '@/store';
+import { personOf, useActions, useDraft, useSel, useWorld, type Draft } from '@/store';
 import { C, F } from '@/theme';
 
 type Props = {
@@ -206,7 +206,6 @@ function ReadOnly({ text }: { text: string }) {
   );
 }
 
-const EMPTY: Draft = { text: '', photos: [] };
 type ComposerProps = { thread: string; placeholder: string; mentions: boolean; lead?: PersonId | null; reply?: Msg; onCancelReply: () => void; onSend: (text: string, photos: string[], to: PersonId | undefined, clear: () => void) => void };
 
 // One card: the text, and under it what goes with it. What is typed is kept until it's sent, wherever you go.
@@ -219,7 +218,7 @@ function Composer({ thread, placeholder, mentions, lead, reply, onCancelReply, o
   const insets = useSafeAreaInsets();
   const { progress } = useReanimatedKeyboardAnimation();
   const { setDraft } = useActions();
-  const { text, photos } = useSel((s) => s.drafts[thread]) ?? EMPTY;
+  const { text, photos } = useDraft(thread);
   const write = (d: Partial<Draft>) => setDraft(thread, { text, photos, ...d });
   const [focus, setFocus] = useState(false);
   const pad = useAnimatedStyle(() => ({ paddingBottom: interpolate(progress.value, [0, 1], [Math.max(insets.bottom, 4) + 8, 8]) }));
@@ -243,7 +242,7 @@ function Composer({ thread, placeholder, mentions, lead, reply, onCancelReply, o
     if (!t && !photos.length) return;
     onSend(t, photos, picked, () => {
       tap();
-      setDraft(thread, EMPTY);
+      setDraft(thread, { text: '', photos: [] });
     });
   };
   const ready = text.trim().length > 0 || photos.length > 0;

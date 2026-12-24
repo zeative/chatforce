@@ -7,7 +7,7 @@ import { C } from '@/theme';
 
 // The main action of an otherwise empty page, as wide as the page. Orange for the one, grey for the other, text for the rest.
 export function BigButton({ label, icon, kind = 'main', busy, onPress, role = 'button' }: { label: string; icon?: IconName; kind?: 'main' | 'tonal' | 'text'; busy?: boolean; onPress: () => void; role?: 'button' | 'link' }) {
-  const color = kind === 'main' ? C.ink : kind === 'tonal' ? C.text : C.accent;
+  const color = kind === 'main' ? C.ink : kind === 'tonal' ? C.text : C.sub;
   let lead: ReactNode = null;
   if (busy) lead = <ActivityIndicator size="small" color={color} />;
   else if (icon) lead = <Icon name={icon} size={24} color={color} />;

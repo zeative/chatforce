@@ -20,7 +20,7 @@ Talk to the AI team on your own server and watch it work
 ```
 Chatforce is a team of AI agents that lives on a server you run. This app is how you reach it from your phone: give an order, see who picks it up, and follow the work while it happens.
 
-You need your own Chatforce server. It is free, open source and runs in Docker. No server yet? Tap "Try the demo" on the first screen and walk through a made-up company. Nothing to sign up for.
+You need your own Chatforce server. It is free, open source and runs in Docker. No server yet? Tap "Add environment", then "Try the demo", and walk through a made-up company. Nothing to sign up for.
 
 TALK TO YOUR TEAM
 • Write in a project's channel, or message one agent directly
@@ -33,12 +33,13 @@ SEE THE WORK
 • Every project with what is done and what is stuck
 
 KEEP IT MOVING
+• Answer an agent that needs a yes, a no or a decision
 • Your notifications in one place: replies, blocked tasks, finished work
 • Add model providers and tools, hire new roles and change instructions from your phone
 • Works on phones, foldables and tablets
 
 CONNECT IN SECONDS
-Open your server in a browser, choose "Connect a phone" and scan the code. You can also type the address and your password.
+Open your server in a browser, choose "Connect a phone" and scan the code. You can also type the address and your password. With more than one server, switch between them with a tap.
 
 YOUR DATA STAYS WITH YOU
 The app sends your messages only to the server address you enter. There are no ads, no tracking and no Chatforce account. What your server sends to AI providers is up to the providers you connect to it.

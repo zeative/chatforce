@@ -3,7 +3,7 @@
 Reviewers must be able to open every part of the app. Fill this in under *App content > Sign-in details*
 ([Google's page](https://support.google.com/googleplay/android-developer/answer/9859455)).
 
-**Is any part of your app restricted?** Yes, parts are behind a sign-in.
+**Is any part of your app restricted?** Yes, parts are behind a sign-in. The app itself opens without one.
 
 | Field | Value |
 | --- | --- |
@@ -13,7 +13,7 @@ Reviewers must be able to open every part of the app. Fill this in under *App co
 | Any other instructions | the text below |
 
 ```
-No account is needed. Open the app and tap "Try the demo" on the first screen.
+No account is needed. Open the app, tap "Add environment" and then "Try the demo".
 
 The demo is a made-up company that runs inside the app: channels, direct messages, live work logs, notifications, team and settings all work without a server.
 

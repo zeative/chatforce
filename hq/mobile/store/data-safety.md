@@ -12,12 +12,12 @@ You sign this form, so read it before you send it, and go through it again whene
 | Looking for updates | To Expo, over https, at every start: version, channel, a random ID of the installation and, once after an update failed to start, which one and the error. Expo stores the ID and the IP address as this app's service provider ([what it sends](https://docs.expo.dev/eas-update/store-privacy-declarations/)). An app from Play asks nobody else; one installed from an APK also reads a file on GitHub | `expo-updates`, `src/update.ts` |
 | The scanner's own diagnostics | To Google, over https: phone model, app version, an installation ID, timings and error codes. Google's ML Kit sends them by itself and passes them to nobody ([what it collects](https://developers.google.com/ml-kit/android-data-disclosure)) | `expo-camera` brings ML Kit |
 | Password or pairing code | To that server, once, to sign in. Never stored | `src/hq/client.ts` |
-| Session cookie | Kept in the Android Keystore with `expo-secure-store`, sent only to that server, deleted on sign out | `src/hq/client.ts` |
+| Session cookie, one for each server | Kept in the Android Keystore with `expo-secure-store`, sent only to the server it is from, deleted on sign out | `src/hq/client.ts` |
 | Device name ("Sam's Pixel") | To that server when pairing by code, so its owner can tell signed-in phones apart | `src/hq/client.ts` |
 | Messages, reactions, settings | To and from that server | `src/store.tsx`, `src/hq/settings.ts` |
 | Photos | Only the ones the user picks in Android's photo picker, to that server | `src/components/chat.tsx` |
 | Camera | Reads the pairing code on the phone. No picture is kept or sent | the scanner |
-| Preferences (last server, what was read, notification choices) | Stay on the phone | `src/store.tsx` |
+| Preferences (the servers' addresses and names, what was read, messages not sent yet, notification choices) | Stay on the phone | `src/store.tsx`, `src/hq/environments.ts` |
 | Reports of AI answers | To `extra.reportUrl` in `app.json`, or to the user's own server while that is empty | `src/app/report.tsx` |
 
 ## The answers

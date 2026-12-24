@@ -1,4 +1,4 @@
-// What people type (or paste) where the app asks for their server, turned into addresses to try. No React Native in
+// What people type (or paste) where the app asks for an address, turned into addresses to try. No React Native in
 // here, so it can be tested on its own (scripts/check.mjs).
 
 export type PairLink = { base: string; code: string };
@@ -18,7 +18,7 @@ export function isLocal(host: string) {
   return !h.includes('.') || /\.(local|lan|home|internal|localhost|home\.arpa)$/.test(h);
 }
 
-const BAD = "That doesn't look like a server address.";
+const BAD = "That doesn't look like an address.";
 
 // The addresses worth trying, best first. Spaces, a missing https://, capitals, a trailing slash and a whole page address
 // ("https://chat.example.com/#/commands") are all fine.

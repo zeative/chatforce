@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewInstance } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
@@ -9,12 +9,15 @@ import { TopBar } from '@/components/topbar';
 import { Avatar, Icon, Press, T, tap } from '@/components/ui';
 import { channels, people, scriptFor, workLogs, type Step } from '@/data';
 import { android } from '@/platform';
+import { useMode } from '@/store';
 import { C, F } from '@/theme';
 
-// A real server's work logs are named agent~file; the demo's are l1, l2…
+// Real work logs are named agent~file; the demo's are l1, l2… and show in the demo only.
 export default function WorkLogScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  return id?.includes('~') ? <LiveWorkLog id={id} /> : <DemoWorkLog />;
+  const demo = useMode() === 'demo';
+  if (demo) return <DemoWorkLog />;
+  return id?.includes('~') ? <LiveWorkLog id={id} /> : <Redirect href="/" />;
 }
 
 // A Discord thread: the task on top, then the agent's words and each tool step as a slash command.

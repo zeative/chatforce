@@ -111,11 +111,16 @@ const creds = (s: Session): RequestCredentials => (native && s.cookie ? 'omit' :
 
 async function call<T>(path: string, init?: RequestInit & { headers?: Record<string, string> }, s: Open | null = session): Promise<T> {
   if (!s) throw new SignedOut();
+  // Android's network library would wait forever for an answer. Something being sent may take as long as it needs.
+  const stop = init?.method ? null : new AbortController();
+  const t = stop && setTimeout(() => stop.abort(), 15_000);
   let r: Response;
   try {
-    r = await fetch(`${s.base}${path}`, { ...init, headers: headers(s, init?.headers), credentials: creds(s) });
+    r = await fetch(`${s.base}${path}`, { ...init, headers: headers(s, init?.headers), credentials: creds(s), signal: stop?.signal });
   } catch {
     throw new Error(`Can't reach ${hostOf(s.base)}.`);
+  } finally {
+    if (t) clearTimeout(t);
   }
   if (r.status === 401) throw new SignedOut(s.id);
   const j = (await r.json().catch(() => ({}))) as T & { error?: string };
