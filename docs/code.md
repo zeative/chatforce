@@ -11,7 +11,7 @@ It is the same in the container and on your own computer. The engine (T3 Code's 
 
 ## Reading
 
-All answers are JSON. An error is `{ "error": "A sentence." }`; while the engine starts it is 503 with `"starting": true`. `repo` is a folder inside the project, empty for the project's own.
+All answers are JSON. An error is `{ "error": "A sentence." }`; when the agents are of an older version without this, everything answers 404 and the page leaves the tabs out; while the engine starts it is 503 with `"starting": true`. `repo` is a folder inside the project, empty for the project's own.
 
 | `GET /api/code/<slug>/…` | |
 | --- | --- |

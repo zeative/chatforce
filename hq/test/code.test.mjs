@@ -2,7 +2,7 @@
 // the agents' side (workspace/tools/code.mjs) and real repositories. Only the engine is a stand-in (desk.mjs).
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { make } from "./demo-home/make.mjs";
@@ -73,6 +73,17 @@ afterAll(async () => {
 });
 
 describe("files", () => {
+  test("agents of an older Chatforce, that don't have this", async () => {
+    const there = join(home, "agents/_code"), away = join(home, "agents/_code-away");
+    renameSync(there, away);
+    try {
+      expect((await ask(`${P}/git`)).status).toBe(404);
+      expect((await act("push")).status).toBe(404);
+      expect(readdirSync(join(dir, "outbox/code"))).toEqual([]);
+    } finally {
+      renameSync(away, there);
+    }
+  });
   test("a folder, names and text", async () => {
     put(".env", "KEY=1\n");
     const top = await get("files?path=");

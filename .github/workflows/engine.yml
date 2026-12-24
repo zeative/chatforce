@@ -108,6 +108,10 @@ jobs:
           jq -s --arg v "$v" --arg base "$base" '{version: $v, base: $base, files: add}' out/*-*.json > engine.json
           cat engine.json
           # A version is built once. What people already downloaded never changes under them.
-          if gh release view "engine-$v" > /dev/null 2>&1; then echo "::error::engine-$v is there already. Raise build in engine/version.json."; exit 1; fi
+          if gh release view "engine-$v" > /dev/null 2>&1; then
+            git fetch -q --depth 1 origin tag "engine-$v"
+            if git diff --quiet "engine-$v" HEAD -- engine/version.json engine/t3code.patch engine/pack.mjs; then echo "engine-$v is out already."; exit 0; fi
+            echo "::error::engine-$v is there already, and was made from something else. Raise build in engine/version.json."; exit 1
+          fi
           gh release create "engine-$v" out/chatforce-engine-* engine.json --latest=false --target "$GITHUB_SHA" --title "Engine $v" \
             --notes "What Chatforce's agents run on: the server of [T3 Code]($(jq -r .upstream engine/version.json)) $(jq -r .tag engine/version.json) (MIT) with [our changes](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/engine/t3code.patch). Chatforce downloads it by itself. Not affiliated with T3 Tools, Inc."
