@@ -51,7 +51,7 @@ jobs:
   phone:
     name: On Android (${{ matrix.part }})
     needs: js
-    strategy: { fail-fast: false, matrix: { part: [update, rest] } }
+    strategy: { fail-fast: false, matrix: { include: [{ part: update, api: 34 }, { part: rest, api: 34 }, { part: newest, api: 36 }, { part: oldest, api: 30 }] } }
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env: { PART: "${{ matrix.part }}", MAESTRO_CLI_NO_ANALYTICS: "1", MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: "true" }
@@ -71,7 +71,7 @@ jobs:
       - run: bash .phone/apk.sh
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
           profile: pixel_6

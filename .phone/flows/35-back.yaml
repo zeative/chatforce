@@ -1,0 +1,51 @@
+appId: app.chatforce.mobile
+---
+- launchApp
+- extendedWaitUntil: { visible: "Direct messages", timeout: 60000 }
+- extendedWaitUntil: { visible: "Kite Store", timeout: 30000 }
+- tapOn: "Kite Store"
+- extendedWaitUntil: { visible: "Message Kite Store", timeout: 30000 }
+- back
+- extendedWaitUntil: { visible: "Direct messages", timeout: 30000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: e0-back-from-project
+- tapOn: "Team"
+- extendedWaitUntil: { visible: "Graph", timeout: 30000 }
+- back
+- extendedWaitUntil: { visible: "Direct messages", timeout: 30000 }
+- tapOn: { text: "You", index: 0 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- scrollUntilVisible: { element: "Environments", direction: DOWN, timeout: 20000 }
+- tapOn: "Environments"
+- extendedWaitUntil: { visible: "Add environment", timeout: 30000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- tapOn: "Add environment"
+- extendedWaitUntil: { visible: "Enter address", timeout: 30000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- back
+- extendedWaitUntil: { notVisible: "Enter address", timeout: 15000 }
+- assertVisible: "Add environment"
+- waitForAnimationToEnd: { timeout: 2000 }
+- back
+- extendedWaitUntil: { visible: "Notify me when", timeout: 30000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: e1-back-on-you
+- back
+- extendedWaitUntil: { visible: "Direct messages", timeout: 30000 }
+- tapOn: "Kite Store"
+- extendedWaitUntil: { visible: "Message Kite Store", timeout: 30000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- tapOn: "Tasks"
+- waitForAnimationToEnd: { timeout: 2000 }
+- back
+- extendedWaitUntil: { visible: "Message Kite Store", timeout: 30000 }
+- back
+- extendedWaitUntil: { visible: "Direct messages", timeout: 30000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- back
+- extendedWaitUntil: { notVisible: "Direct messages", timeout: 15000 }
+- takeScreenshot: e2-back-on-home-leaves
+- launchApp: { stopApp: false }
+- extendedWaitUntil: { visible: "Direct messages", timeout: 30000 }
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: e3-opened-again

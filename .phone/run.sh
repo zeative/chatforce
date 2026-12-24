@@ -7,7 +7,7 @@ flow() {
   local t=$SECONDS ok=0; rm -rf ~/.maestro/tests
   (cd "$S" && timeout 420 maestro test "$R/.phone/flows/$1.yaml" > "$O/$1.log" 2>&1) && ok=1
   if [ $ok = 1 ]; then sum "ok   $1 ($((SECONDS-t)) s)"
-  else sum "FAIL $1 ($((SECONDS-t)) s): $(grep -aE "FAILED|rror:" "$O/$1.log" | head -3 | tr '\n' ' ' | cut -c1-300)"; adb exec-out screencap -p > "$S/FAIL-$1.png"; timeout 60 maestro hierarchy > "$O/$1.tree.txt" 2>/dev/null; fi
+  else sum "FAIL $1 ($((SECONDS-t)) s): $(grep -aE "FAILED|rror:" "$O/$1.log" | head -3 | tr '\n' ' ' | cut -c1-300)"; adb exec-out screencap -p > "$S/FAIL-$1.png"; timeout 60 maestro hierarchy > "$O/$1.tree.txt" 2>/dev/null; adb shell dumpsys activity activities | grep -E "ResumedActivity|Hist|Task\{" | head -20 > "$O/$1.top.txt"; fi
   # Wherever this version of Maestro puts them.
   find ~/.maestro/tests \( -name '*.png' -o -name '*.mp4' \) ! -name 'screenshot-*' -exec cp -n {} "$S/" \;
   find ~/.maestro/tests -name maestro.log -exec cp {} "$O/$1.maestro.log" \;
@@ -47,6 +47,7 @@ flow 31-question
 flow 32-piece
 flow 33-draft
 flow 34-manager
+flow 35-back
 flow 40-second
 flow 41-reopen
 flow 42-edit
@@ -56,12 +57,12 @@ serve stop one; flow 44-offline; serve start one 4030 "Kite Labs" "$R"; flow 45-
 serve forget one; serve start one 4030 "Kite Labs" "$R"; flow 46-signed-out
 flow 47-remove
 stop; kept end
-else
+elif [ "$PART" = rest ]; then
 # The new JavaScript first, then nothing set up.
 now new; adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1; sleep 45
 clear_app; flow 60-fresh
 flow 50-around
-adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1; flow 51-turned; adb shell settings put system user_rotation 0
+adb shell wm user-rotation lock 1; sleep 2; flow 51-turned; adb shell wm user-rotation lock 0; sleep 2
 adb shell settings put system font_scale 1.3; flow 52-large-type; adb shell settings put system font_scale 1.0
 adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton; sleep 3; flow 53-three-buttons; adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural; sleep 3
 clear_app; link "chatforce://pair?u=http%3A%2F%2F10.0.2.2%3A4030&c=$(serve code 4030)"; flow 61-link
@@ -69,12 +70,21 @@ clear_app; flow 62-demo
 clear_app; link "chatforce://channel/kite-store"; flow 63-link-without
 clear_app; flow 64-older-server
 flow 70-first-install
+else # another Android: the parts that differ from one to the next
+now new; adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1; sleep 45
+clear_app; flow 60-fresh
+flow 35-back
+flow 30-ask
+flow 31-question
+flow 32-piece
+flow 33-draft
+flow 50-around
 fi
 
 grep -aE "AndroidRuntime|E/ReactNative|FATAL|(E|W)/ReactNativeJS" "$O/logcat.txt" | cut -c1-300 | sort | uniq -c | sort -rn | head -40 > "$O/errors.txt"; sum "script errors: $(wc -l < "$O/errors.txt") kinds"
 cp /tmp/cf-*/server.log "$O/" 2>/dev/null
-cd "$S"; for f in *.mp4; do [ -f "$f" ] && mkdir -p "$O/film-${f%.mp4}" && ffmpeg -loglevel error -i "$f" -vf "fps=8,scale=270:-1" "$O/film-${f%.mp4}/%03d.png"; done
-for f in [0-9a-d]*.png FAIL*.png; do [ -f "$f" ] && convert "$f" -resize 400x "/tmp/s-$f"; done
+cd "$S"; for f in *.mp4; do [ -f "$f" ] && mkdir -p "$O/film-${f%.mp4}" && ffmpeg -loglevel error -i "$f" -vf "mpdecimate=hi=4000:lo=2000:frac=0.02,scale=270:-1" -vsync vfr "$O/film-${f%.mp4}/%03d.png"; done
+for f in [0-9a-e]*.png FAIL*.png; do [ -f "$f" ] && convert "$f" -resize 400x "/tmp/s-$f"; done
 mkdir -p "$O/sheets"; (cd /tmp && montage $(ls s-*.png) -tile 6x2 -geometry +10+10 -background '#666' -label '%t' "$O/sheets/%02d.png")
 for d in "$O"/film-*; do [ -d "$d" ] && montage $(ls "$d"/*.png | head -48) -tile 12x4 -geometry 150x+4+4 -background '#666' "$O/sheets/$(basename "$d").png"; done
 cat "$O/summary.txt"

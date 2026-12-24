@@ -7,7 +7,6 @@ appId: app.chatforce.mobile
 - extendedWaitUntil: { visible: "Allow", timeout: 30000 }
 - waitForAnimationToEnd: { timeout: 2000 }
 - takeScreenshot: 30-ask
-- startRecording: 30-keyboard
 - tapOn: "Message Kite Store"
 - waitForAnimationToEnd: { timeout: 2000 }
 - takeScreenshot: 31-keyboard
@@ -22,7 +21,6 @@ appId: app.chatforce.mobile
 - takeScreenshot: 34-to-designer
 - tapOn: "Send"
 - waitForAnimationToEnd: { timeout: 2000 }
-- stopRecording
 - takeScreenshot: 35-sent-keyboard
 - back
 - waitForAnimationToEnd: { timeout: 2000 }
