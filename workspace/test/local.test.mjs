@@ -15,7 +15,15 @@ beforeEach(() => {
 afterEach(async () => {
   for (const p of procs) p.stdin.end();
   await Promise.all(procs.map((p) => Promise.race([p.exited, Bun.sleep(12_000).then(() => p.kill("SIGKILL"))])));
-  rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 }); // Windows lets go of files a moment later
+  // Windows lets go of files a moment later, and Bun doesn't always wait as long as it is told to.
+  for (let left = 60; ; left--) {
+    try {
+      return rmSync(home, { recursive: true, force: true });
+    } catch (e) {
+      if (!left || !["EBUSY", "EPERM", "ENOTEMPTY"].includes(e.code)) throw e;
+      await Bun.sleep(250);
+    }
+  }
 });
 const ROOT = () => join(home, ".chatforce");
 async function open(more = {}) {
